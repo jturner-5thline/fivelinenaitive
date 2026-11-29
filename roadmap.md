@@ -1,5 +1,13 @@
 # Roadmap
 
+## Complete Insights Claude access
+- [ ] Trace and correct JT monthly/Q4 reads against UI storage.
+- [ ] Enforce server-side QuickBooks read-only protections; preserve preview, concurrency, audit/revert and caller permissions.
+- [ ] Add separate persistent report drafts, historical-version reads, custom ranges and audited submission controls.
+- [ ] Add non-QuickBooks overrides with UI flags, formula metrics, widget resolvers and safe refresh controls.
+- [ ] Extend supported page/layout/manual-content editing and document any genuinely unsupported areas.
+- [ ] Verify focused tests, SQL safeguards, signed-in desktop/mobile preview and extract MCP manifest; publish requires user action.
+
 ## Insights report MCP
 - [x] Investigated/report findings before implementation: existing per-period database reports, dynamic KPI inventory, manual source cells and code-defined tabs.
 - [x] Added four caller-scoped tools, preview/confirmed edits, tab layout and widget width/order edits, transactional audit/revert and submission locks; existing values unchanged.

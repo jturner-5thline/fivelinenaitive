@@ -18007,6 +18007,44 @@ export type Database = {
           },
         ]
       }
+      insights_metric_overrides: {
+        Row: {
+          company_id: string
+          reason: string
+          report_key: string
+          tile_id: string
+          updated_at: string
+          updated_by: string
+          value: number
+        }
+        Insert: {
+          company_id: string
+          reason: string
+          report_key: string
+          tile_id: string
+          updated_at?: string
+          updated_by: string
+          value: number
+        }
+        Update: {
+          company_id?: string
+          reason?: string
+          report_key?: string
+          tile_id?: string
+          updated_at?: string
+          updated_by?: string
+          value?: number
+        }
+        Relationships: [
+          {
+            foreignKeyName: "insights_metric_overrides_company_id_fkey"
+            columns: ["company_id"]
+            isOneToOne: false
+            referencedRelation: "companies"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       insights_metric_targets: {
         Row: {
           company_id: string | null
@@ -18047,6 +18085,41 @@ export type Database = {
         Relationships: [
           {
             foreignKeyName: "insights_metric_targets_company_id_fkey"
+            columns: ["company_id"]
+            isOneToOne: false
+            referencedRelation: "companies"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      insights_report_drafts: {
+        Row: {
+          base_content: Json | null
+          company_id: string
+          content: Json
+          report_key: string
+          updated_at: string
+          updated_by: string
+        }
+        Insert: {
+          base_content?: Json | null
+          company_id: string
+          content?: Json
+          report_key: string
+          updated_at?: string
+          updated_by: string
+        }
+        Update: {
+          base_content?: Json | null
+          company_id?: string
+          content?: Json
+          report_key?: string
+          updated_at?: string
+          updated_by?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "insights_report_drafts_company_id_fkey"
             columns: ["company_id"]
             isOneToOne: false
             referencedRelation: "companies"
@@ -30612,6 +30685,24 @@ export type Database = {
           },
         ]
       }
+      insights_dashboard_history: {
+        Row: {
+          actor_email: string | null
+          actor_id: string | null
+          company_id: string | null
+          created_at: string | null
+          id: string | null
+          new_value: Json | null
+          old_value: Json | null
+          origin: string | null
+          period_key: string | null
+          reversible: boolean | null
+          reverted_change_id: string | null
+          tab_id: string | null
+          target: string | null
+        }
+        Relationships: []
+      }
       lender_met_status: {
         Row: {
           call_meeting_count: number | null
@@ -31806,6 +31897,10 @@ export type Database = {
         }
         Returns: boolean
       }
+      insights_validate_report: {
+        Args: { _before: Json; _value: Json }
+        Returns: undefined
+      }
       internal_function_secret: { Args: never; Returns: string }
       is_5thline_user: { Args: { _user_id: string }; Returns: boolean }
       is_admin: { Args: { _user_id: string }; Returns: boolean }
@@ -32021,6 +32116,33 @@ export type Database = {
         Args: { p_deal_id: string; p_filters?: Json }
         Returns: Json
       }
+      mcp_manage_insights_formula: {
+        Args: {
+          _company_id: string
+          _confirm?: boolean
+          _dry_run?: boolean
+          _expected: Json
+          _id: string
+          _revert_id?: string
+          _value: Json
+        }
+        Returns: Json
+      }
+      mcp_manage_insights_report: {
+        Args: {
+          _action: string
+          _company_id: string
+          _confirm?: boolean
+          _dry_run?: boolean
+          _expected?: Json
+          _period: string
+          _revert_id?: string
+          _tab: string
+          _tile?: string
+          _value?: Json
+        }
+        Returns: Json
+      }
       mcp_merge_lenders: {
         Args: {
           p_change_reason?: string
@@ -32171,6 +32293,19 @@ export type Database = {
           p_expected_updated_at?: string
           p_id: string
           p_payload: Json
+        }
+        Returns: Json
+      }
+      mcp_write_insights_page: {
+        Args: {
+          _company_id: string
+          _confirm?: boolean
+          _dry_run?: boolean
+          _expected: Json
+          _key: string
+          _revert_id?: string
+          _target: string
+          _value: Json
         }
         Returns: Json
       }

@@ -95,7 +95,7 @@ function QuarterlyReportSlot({ reportKey, defaultAuthor, persona, onSaveReady, l
 
   const dataKey = `qir:${reportKey}:${periodSlug(selection)}`;
 
-  const { state, setState, reset, save, print, canEdit, isDirty, isSaving, activeCompositeKey, fetchedCompositeKey, unsavedChangesWarning } = useQuarterlyReportState(
+  const { state, setState, reset, save, print, canEdit, isDirty, isSaving, activeCompositeKey, fetchedCompositeKey, unsavedChangesWarning, draftSavedAt } = useQuarterlyReportState(
     initial,
     dataKey,
     // No onSelectionChange: the period is owned by the global header, not
@@ -130,6 +130,7 @@ function QuarterlyReportSlot({ reportKey, defaultAuthor, persona, onSaveReady, l
   return (
     <>
       {lockBanner}
+      {draftSavedAt && <div className="text-xs text-muted-foreground px-4 py-2">Draft · autosaved {new Date(draftSavedAt).toLocaleTimeString()} · not final</div>}
       {locked && (
         <style>{`
           .qir-locked .qir-ww-edit-trigger,

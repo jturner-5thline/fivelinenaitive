@@ -1,3 +1,6 @@
+import { persistInsightsDraft, finalizeInsightsDraft, reportDraftTarget } from '@/lib/insightsDrafts';
+import { canOverrideSource } from '@/lib/insightsAccess';
+import { useQuery } from '@tanstack/react-query';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { GoalRichEditor, GoalRichView, GOAL_RICH_CSS, goalHtmlIsEmpty, goalPlainText } from './qir/GoalRichText';
 import { Plus, Trash2, Printer, RotateCcw, RefreshCw, ExternalLink, Link2, SlidersHorizontal, Save as SaveIcon, Loader2, Pencil, X as XIcon, Check, ChevronRight, ChevronDown } from 'lucide-react';
@@ -597,6 +600,9 @@ export function useQuarterlyReportState(
   const [unsavedChangesWarning, setUnsavedChangesWarning] = useState<string | null>(null);
   const lastLoadedSnapshotRef = useRef<string>(JSON.stringify(seed));
   const latestStateRef = useRef<ReportState>(seed);
+  const draftContentRef = useRef<unknown>(null);
+  const draftWriteRef = useRef<Promise<unknown>>(Promise.resolve());
+  const [draftSavedAt, setDraftSavedAt] = useState<string | null>(null);
 
   useEffect(() => {
     latestStateRef.current = state;
@@ -660,6 +666,18 @@ export function useQuarterlyReportState(
         }
 
         next = applySwDefaultKpis(configKey, next);
+        let storedDraft: { content: unknown; updated_at: string } | null = null;
+        if (reportDraftTarget(configKey)) {
+          const { data: d, error: draftError } = await supabase.from('insights_report_drafts').select('content,updated_at').eq('company_id',company.id).eq('report_key',configKey).maybeSingle();
+          if (draftError) throw draftError;
+          storedDraft = d;
+        }
+        if (cancelled) return;
+        draftContentRef.current = storedDraft?.content ?? null;
+        setDraftSavedAt(storedDraft?.updated_at ?? null);
+        const savedSnapshot = JSON.stringify(next);
+        if (storedDraft) next = { ...next, ...(storedDraft.content as Partial<ReportState>) };
+
 
         console.log('[QIR] Fetch result:', {
           activeKey: configKey,
@@ -669,9 +687,9 @@ export function useQuarterlyReportState(
 
         setStateLocal(next);
         latestStateRef.current = next;
-        lastLoadedSnapshotRef.current = JSON.stringify(next);
+        lastLoadedSnapshotRef.current = savedSnapshot;
         setFetchedCompositeKey(exactRow !== undefined ? configKey : null);
-        setIsDirty(false);
+        setIsDirty(JSON.stringify(next) !== savedSnapshot);
       } catch (err) {
         console.error('[QIR] Error loading report config:', err);
         if (cancelled) return;
@@ -719,6 +737,23 @@ export function useQuarterlyReportState(
     });
   };
 
+  const saveDraft = async (content: ReportState) => {
+    if (!company?.id || !reportDraftTarget(configKey)) return;
+    const companyId = company.id;
+    const run = draftWriteRef.current.catch(() => undefined).then(async () => {
+      await persistInsightsDraft(supabase, companyId, configKey, content, draftContentRef.current);
+      draftContentRef.current = content;
+      setDraftSavedAt(new Date().toISOString());
+    });
+    draftWriteRef.current = run;
+    await run;
+  };
+  useEffect(() => {
+    if (!isLoaded || !isDirty || isSaving || !company?.id || !reportDraftTarget(configKey)) return;
+    const timer = setTimeout(() => { void saveDraft(latestStateRef.current).catch(e => sonnerToast.error(`Draft not saved: ${e.message}`)); }, 1200);
+    return () => clearTimeout(timer);
+  }, [state, isLoaded, isDirty, isSaving, company?.id, configKey]);
+
   const save = async (overrideState?: ReportState) => {
     if (!canEdit || !company?.id) {
       sonnerToast.error('You do not have permission to save this report');
@@ -730,7 +765,13 @@ export function useQuarterlyReportState(
     setIsSaving(true);
 
     try {
-      const { error: saveError } = await supabase.rpc('save_fpa_dashboard_config' as any, {
+      if (reportDraftTarget(configKey)) {
+        await saveDraft(payload);
+        await finalizeInsightsDraft(supabase, company.id, configKey, payload);
+        draftContentRef.current = null;
+        setDraftSavedAt(null);
+      }
+      const { error: saveError } = reportDraftTarget(configKey) ? { error: null } : await supabase.rpc('save_fpa_dashboard_config' as any, {
         _company_id: company.id,
         _config_key: configKey,
         _config_value: payload,
@@ -789,9 +830,9 @@ export function useQuarterlyReportState(
 
       setStateLocal(next);
       latestStateRef.current = next;
-      lastLoadedSnapshotRef.current = JSON.stringify(next);
+      lastLoadedSnapshotRef.current = JSON.stringify({ ...seed, ...exactRow });
       setFetchedCompositeKey(exactRow !== undefined ? configKey : null);
-      setIsDirty(false);
+      setIsDirty(JSON.stringify(next) !== lastLoadedSnapshotRef.current);
       setUnsavedChangesWarning(null);
       sonnerToast.success('Report saved');
 
@@ -804,11 +845,11 @@ export function useQuarterlyReportState(
           || (user?.user_metadata as any)?.full_name
           || user?.email
           || null) as string | null;
-        void supabase.from('qir_report_versions' as any).insert({
+        if (!reportDraftTarget(configKey)) await supabase.from('qir_report_versions' as any).insert({
           company_id: company.id,
           report_key: configKey,
           period_key: `${payload.period}:${payload.period === 'monthly' ? payload.month : payload.quarter}`,
-          content: next as any,
+          content: payload as any,
           source: overrideState ? 'reset' : 'save',
           saved_by: user?.id ?? null,
           saved_by_name: displayName,
@@ -849,6 +890,7 @@ export function useQuarterlyReportState(
     activeCompositeKey: configKey,
     fetchedCompositeKey,
     unsavedChangesWarning,
+    draftSavedAt,
   };
 }
 
@@ -924,6 +966,13 @@ function LiveMetricKpiCard({
     [reportState.period, reportState.quarter, reportState.month],
   );
   const resolution = useInsightsLiveMetricValue(cfg.metricSourceId ?? null, period);
+  const { company: overrideCompany } = useCompany();
+  const overridePeriod = reportState.period === 'monthly' ? `monthly:${reportState.month.replace(/\s+/g,'-').toLowerCase()}` : `quarterly:${reportState.quarter.replace(/\s+/g,'-').toLowerCase()}`;
+  const overrideQuery = useQuery({ queryKey:['insights-override',overrideCompany?.id,kpi.id,overridePeriod], enabled:!!overrideCompany?.id && canOverrideSource(cfg.metricSourceId ?? ''), queryFn: async () => {
+    const {data,error}=await supabase.from('insights_metric_overrides').select('value,reason').eq('company_id',overrideCompany?.id ?? '').eq('tile_id',kpi.id).like('report_key',`%:${overridePeriod}`).maybeSingle();
+    if(error)throw error;return data;
+  }, refetchInterval:30000 });
+
   const { planTarget } = useFinServPlanTarget(cfg.metricSourceId ?? null, period);
   // A manually typed target wins; otherwise fall back to the Master Plan.
   const manualTarget = Number(kpi.target);
@@ -1043,6 +1092,7 @@ function LiveMetricKpiCard({
         }}>{displayValue}</div>
       )}
 
+      {overrideQuery.data && <div className="text-xs text-primary" title={overrideQuery.data.reason}>Manual override {formatKPI(String(overrideQuery.data.value), effectiveFormat)} · Live {displayValue}</div>}
       <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 4, maxWidth: '100%' }}>
         <span style={{ fontSize: 10, color: TEXT_MUTED, fontVariantNumeric: 'tabular-nums', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', maxWidth: '100%' }}>
           {targetFromPlan ? 'Plan' : 'Target'} {formatKPI(effectiveTarget, effectiveFormat)}
@@ -1643,23 +1693,11 @@ function ReportNarrativeSection({ s, set, scopeKey, save, isSaving, reportLabel,
   readOnly?: boolean;
 }) {
   const attachments = s.narrativeAttachments ?? [];
-  const saveTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const [savedAt, setSavedAt] = useState<number | null>(null);
   const [addKpiOpen, setAddKpiOpen] = useState(false);
   const editorRef = useRef<import('@tiptap/core').Editor | null>(null);
 
-  // Debounced autosave that triggers the existing report save() so narrative
-  // changes + attachments persist without a manual "Save" click.
-  const scheduleSave = React.useCallback(() => {
-    if (!save) return;
-    if (saveTimerRef.current) clearTimeout(saveTimerRef.current);
-    saveTimerRef.current = setTimeout(async () => {
-      const ok = await save();
-      if (ok) setSavedAt(Date.now());
-    }, 1200);
-  }, [save]);
-
-  useEffect(() => () => { if (saveTimerRef.current) clearTimeout(saveTimerRef.current); }, []);
+  const scheduleSave = React.useCallback(() => { setSavedAt(null); }, []);
 
   /** Insert a KPI as an inline `kpiEmbed` node at the current caret. */
   const insertKpiNode = React.useCallback((attrs: {

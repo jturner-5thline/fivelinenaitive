@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { protectCalculatedBindings } from './insightsAccess';
 
 export const REPORT_TABS = [
   { id: "jt", label: "JT", owner: "James Turner", reportKey: "report-1" },
@@ -15,6 +16,11 @@ export const DEFAULT_REPORT_LAYOUT: { tabs: ReportTab[] } = { tabs: REPORT_TABS.
 export function reportKey(tab: string) { return REPORT_TABS.find(t => t.id === tab)?.reportKey ?? tab; }
 const names = ["January","February","March","April","May","June","July","August","September","October","November","December"];
 export function reportPeriod(period: string) {
+  if (/^20\d{2}-\d{2}-\d{2}\.\.20\d{2}-\d{2}-\d{2}$/.test(period)) {
+    const [start,end] = period.split('..');
+    if (start > end || [start,end].some(d => Number.isNaN(Date.parse(d)) || new Date(d).toISOString().slice(0,10) !== d)) throw new Error('Invalid custom date range');
+    return { period: 'monthly' as const, month: `${names[Number(start.slice(5,7))-1]} ${start.slice(0,4)}`, quarter: `Q${Math.ceil(Number(start.slice(5,7))/3)} ${start.slice(0,4)}`, slug: `custom:${period}` };
+  }
   const m = /^(20\d{2})-(0[1-9]|1[0-2]|Q[1-4])$/.exec(period);
   if (!m) throw new Error("Report period must be YYYY-MM or YYYY-QN");
   const year = Number(m[1]); const quarterly = m[2].startsWith("Q");
@@ -31,6 +37,7 @@ export function isCalculatedKpi(k: { template?: string; templateConfig?: Record<
 export function assertReportEdit(field: string, value: unknown, before: unknown) {
   if (!reportFields.includes(field as typeof reportFields[number])) throw new Error("Calculated or unsupported field is read-only");
   if (field === "kpis" || field === "narrativeKpis") {
+    protectCalculatedBindings(value,before);
     const rows = z.array(reportKpiSchema).max(field === "kpis" ? 8 : 5).parse(value);
     if (new Set(rows.map(k => k.id)).size !== rows.length) throw new Error("Duplicate widget IDs");
     for (const k of rows) {

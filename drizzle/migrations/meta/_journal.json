@@ -792,6 +792,27 @@
       "when": 1795969489616,
       "tag": "0112_insights_report_explicit_kpi_selection",
       "breakpoints": true
+    },
+    {
+      "idx": 113,
+      "version": "7",
+      "when": 1795970904525,
+      "tag": "0113_insights_drafts_overrides_and_locks",
+      "breakpoints": true
+    },
+    {
+      "idx": 114,
+      "version": "7",
+      "when": 1795971035150,
+      "tag": "0114_insights_history_and_formula_operations",
+      "breakpoints": true
+    },
+    {
+      "idx": 115,
+      "version": "7",
+      "when": 1795971202045,
+      "tag": "0115_insights_audited_page_editing",
+      "breakpoints": true
     }
   ]
 }

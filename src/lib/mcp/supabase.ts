@@ -1,5 +1,6 @@
 import { createClient, type SupabaseClient } from "@supabase/supabase-js";
 import type { JsonValue, ToolContext } from "@lovable.dev/mcp-js";
+import { assertQuickBooksRequest } from '../insightsAccess';
 
 /**
  * Build a user-scoped Supabase client from the verified OAuth bearer token.
@@ -24,7 +25,11 @@ export function supabaseForUser(ctx: ToolContext): SupabaseClient {
   if (!ctx.isAuthenticated() || !token) throw new Error("A verified OAuth caller is required.");
   if (!url || !anon) throw new Error("Funding-source service configuration is missing.");
   return createClient(url, anon, {
-    global: { headers: { Authorization: `Bearer ${token}` } },
+    global: { headers: { Authorization: `Bearer ${token}` }, fetch: async (input, init) => {
+      const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
+      assertQuickBooksRequest(url, init?.method ?? (input instanceof Request ? input.method : 'GET'));
+      return fetch(input, init);
+    } },
     auth: { persistSession: false, autoRefreshToken: false },
   });
 }

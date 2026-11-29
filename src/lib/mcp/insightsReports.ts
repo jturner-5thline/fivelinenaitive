@@ -1,3 +1,4 @@
+import { REPORT_DEAL_IDS, reportDealValue } from '../reportDealValues';
 import { readReportTtm } from "../reportTtm";
 import type { ToolContext } from "@lovable.dev/mcp-js";
 import type { SupabaseClient } from "@supabase/supabase-js";
@@ -31,7 +32,13 @@ export async function resolveReportKpi(sb:SupabaseClient, company:string,k:Repor
   const ttm=await readReportTtm(sb,company,k.templateConfig??{});
   actual=ttm.value;templateDetails=ttm;source='quickbooks_reports + weekly_time_entries';definition='Current-clock trailing 12-month Income / positive hours on configured pipelines, exactly as this report template currently anchors; independent of selected report period';
   if(ttm.missing_cache)reason='Exact runtime-clock P&L cache missing; connector never syncs QuickBooks';
- } else if(k.template || k.templateConfig?.customMetricId) { actual=null; reason="This template/custom formula resolver is not yet available server-side; stored actual is not used as a calculated value."; definition="Configured template/custom formula; read-only"; }
+ } else if(k.template === 'sales-clients') {
+  try { const {readSalesClients}=await import('./reportSalesClients');const sales=await readSalesClients(sb,company,k.templateConfig??{},p);actual=sales.current.count;templateDetails=sales;source=sales.data_source;definition=sales.definition; }
+  catch(e) { actual=null;reason=String((e as {message?:string})?.message??e); }
+ } else if(k.templateConfig?.customMetricId) {
+  try { const {resolveReportFormula}=await import('./reportFormulas');actual=await resolveReportFormula(sb,company,String(k.templateConfig.customMetricId),p);source='custom_metrics (read-only source evaluation)';definition='Existing formula AST evaluator; source dependencies are read-only'; }
+  catch(e) { actual=null;reason=String((e as {message?:string})?.message??e); }
+ } else if(k.template) { actual=null; reason="This template/custom formula resolver is not yet available server-side; stored actual is not used as a calculated value."; definition="Configured template/custom formula; read-only"; }
  else if(id.startsWith("ba-")) {
   if(!BA_IDS.includes(id)) { actual=null;reason="Unmapped metric"; } else {
    const quarters=[...new Set(p.months.map(m=>`${m.slice(0,4)}-Q${Math.ceil(Number(m.slice(5))/3)}`))];
@@ -78,6 +85,9 @@ export async function resolveReportKpi(sb:SupabaseClient, company:string,k:Repor
    }else actual=reportFinservValue(id,revenue,gp,opex,p.months.length,clients);
   }
   source="qbo_pnl_snapshots + FinServ clients";definition="Accrual P&L monthly sums; margin = gross profit/revenue; average revenue/client = period revenue/month count/end-period clients";
+ }else if(REPORT_DEAL_IDS.includes(id)) {
+  const rows=await allRows<Record<string,unknown>>((from,to)=>sb.from('deals').select('*').eq('company_id',company).gte('updated_at',p.start).lte('updated_at',p.end+'T23:59:59.999Z').order('id').range(from,to));
+  actual=reportDealValue(id,rows.filter(r=>!isExcludedDealName(String(r.company??''))));source='deals';definition='Report scalar reduction of updated-at period-scoped deals; mirrors the live report hook';
  }else if(id){actual=null;reason="Live source is not yet exposed server-side; no stored placeholder returned";definition="Live metric; read-only";source=String(k.templateConfig?.sourceArea??id);}
  let target:number|string=k.target;
  const map=FINSERV_SOURCE_TO_PLAN[id];
@@ -90,13 +100,14 @@ export async function resolveReportKpi(sb:SupabaseClient, company:string,k:Repor
  return {tile_key:k.id,tile_label:k.label,value:actual,target,stored_actual:k.actual,stored_target:k.target,unit:k.format,definition,data_source:source,calculated:!!(id||k.template||k.templateConfig?.customMetricId),...(templateDetails?{details:templateDetails}:{}),...(reason?{no_data_reason:reason}:{})};
 }
 export async function getReportTab(sb:SupabaseClient,company:string,tab:string,p:ResolvedPeriod,config:Record<string,unknown>) {
- const custom=!/^20\d{2}-(0[1-9]|1[0-2]|Q[1-4])$/.test(p.period);
- const period= /^20\d{2}-(0[1-9]|1[0-2]|Q[1-4])$/.test(p.period)?p.period:p.months[0];
+ const period=p.period;
  const slug=reportPeriod(period).slug;const key=`qir:${reportKey(tab)}:${slug}`;
- const saved=custom?{}:(config[key]??{}) as Record<string,unknown>;
+ const saved=(config[key]??{}) as Record<string,unknown>;
+ const {data:draft,error:draftError}=await sb.from('insights_report_drafts').select('content,base_content,updated_at,updated_by').eq('company_id',company).eq('report_key',key).maybeSingle();if(draftError)throw new Error(draftError.message);
+ const {data:overrides,error:overrideError}=await sb.from('insights_metric_overrides').select('tile_id,value,reason,updated_at').eq('company_id',company).eq('report_key',key);if(overrideError)throw new Error(overrideError.message);
  const state=hydrateReport(tab,period,saved);
  const tiles=[];
- for(const k of state.kpis.slice(0,8)) {
+ for(const k of [...state.kpis.slice(0,8), ...((state as {narrativeKpis?:ReportKpi[]}).narrativeKpis??[]).slice(0,5)]) {
   const tile=await resolveReportKpi(sb,company,k,p);
   const monthly_values=[];
   if(k.templateConfig?.metricSourceId === 'finserv-avg-revenue-per-client' && p.months.length>1) {
@@ -106,10 +117,10 @@ export async function getReportTab(sb:SupabaseClient,company:string,tab:string,p
     monthly_values.push({period:month,value:monthly.value,target:monthly.target});
    }
   }
-  tiles.push({...tile,...(monthly_values.length?{monthly_values}:{})});
+  tiles.push({...tile,live_value:tile.value,override:overrides?.find(o=>o.tile_id===k.id)??null,...(monthly_values.length?{monthly_values}:{})});
  }
 
- const {data:notes,error:notesError}=await sb.from("qir_section_notes").select("id,section_key,body,updated_at").eq("company_id",company).eq("report_key",reportKey(tab));if(notesError)throw new Error(notesError.message);
+ const {data:notes,error:notesError}=await sb.from("qir_section_notes").select("id,section_key,body,updated_at").eq("company_id",company).in("report_key",[reportKey(tab),`qir:${key}`]);if(notesError)throw new Error(notesError.message);
  const sourceKeys = [...new Set(state.kpis.map(k=>String(k.templateConfig?.metricSourceId??'')).filter(id=>BA_IDS.includes(id)))];
  if(tab === 'sw') sourceKeys.push('util_pct_scott','util_pct_siddhi','util_pct_kris','revenue_per_hour_hours');
  const quarters=[...new Set(p.months.map(m=>`${m.slice(0,4)}-Q${Math.ceil(Number(m.slice(5))/3)}`))];
@@ -120,6 +131,6 @@ export async function getReportTab(sb:SupabaseClient,company:string,tab:string,p
   sourceCells=data??[];
  }
  const {data:submission,error:submissionError}=await sb.from("insights_report_submissions").select("status,submitted_at").eq("company_id",company).eq("report_key",reportKey(tab)).eq("period_key",slug).maybeSingle();if(submissionError)throw new Error(submissionError.message);
- return {tab_id:tab,config_key:key,period:p.period,start:p.start,end:p.end,saved:!custom&&config[key]!==undefined,report:state,tiles,source_cells:sourceCells,section_notes:notes??[],locked:submission?.status==="submitted",layout:config["insights-report-layout"]??DEFAULT_REPORT_LAYOUT,
-  limitations:["Custom date ranges calculate selected report widgets only; there is no custom-date saved report in the UI.","Narrative embedded widgets and specialized templates are returned in the report content; unsupported live resolvers explicitly return null, not stored placeholders."],raw_report:saved};
+ return {tab_id:tab,config_key:key,period:p.period,start:p.start,end:p.end,saved:config[key]!==undefined,draft:draft??null,storage_source:"company_settings.fpa_dashboard_config",report:state,tiles,source_cells:sourceCells,section_notes:notes??[],locked:submission?.status==="submitted",layout:config["insights-report-layout"]??DEFAULT_REPORT_LAYOUT,
+  limitations:["Absent period reports stay empty; drafts and historical snapshots are explicitly separate, never substituted from another period.","Unsupported live resolvers remain explicitly unavailable, never fabricated values."],raw_report:saved};
 }
