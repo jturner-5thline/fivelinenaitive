@@ -771,6 +771,27 @@
       "when": 1795707715103,
       "tag": "0109_fix_merge_timestamps_and_note_names",
       "breakpoints": true
+    },
+    {
+      "idx": 110,
+      "version": "7",
+      "when": 1795968964131,
+      "tag": "0110_insights_report_mcp_audit",
+      "breakpoints": true
+    },
+    {
+      "idx": 111,
+      "version": "7",
+      "when": 1795969196376,
+      "tag": "0111_insights_report_write_validation",
+      "breakpoints": true
+    },
+    {
+      "idx": 112,
+      "version": "7",
+      "when": 1795969489616,
+      "tag": "0112_insights_report_explicit_kpi_selection",
+      "breakpoints": true
     }
   ]
 }

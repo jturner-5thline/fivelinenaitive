@@ -1,3 +1,4 @@
+import { DEFAULT_REPORT_LAYOUT, reportLayoutSchema, reportKey as reportKeyForTab } from "@/lib/insightsReports";
 import { useState, useCallback, useRef, useEffect, useMemo, TouchEvent } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { Save as SaveIcon, Check, Send, Loader2, Lock, Unlock, Eye, X as XIcon } from 'lucide-react';
@@ -168,6 +169,14 @@ export function ManagementReviewCarousel({ isEditMode = false, onExitEditMode }:
   // Default to the Dashboard tab (index 1); Agenda (index 0) is opt-in.
   const [activeIndex, setActiveIndex] = useState(1);
   const [searchParams] = useSearchParams();
+  const { config: savedReportLayout, isLoaded: reportLayoutLoaded } = useCompanyDashboardConfig('insights-report-layout', DEFAULT_REPORT_LAYOUT);
+  const reportTabs = useMemo(() => {
+    const parsed = reportLayoutSchema.safeParse(savedReportLayout);
+    return parsed.success ? parsed.data.tabs : DEFAULT_REPORT_LAYOUT.tabs;
+  }, [savedReportLayout]);
+  const customTabs = useMemo(() => reportTabs.filter(t => !['jt','jm','sw'].includes(t.id)), [reportTabs]);
+  const tabIndex = useCallback((id: string) => ({ jt:4,jm:5,sw:6 }[id] ?? (7 + customTabs.findIndex(t => t.id === id))), [customTabs]);
+
   // Deep-link: /insights?tab=jt|jm|sw|agenda|dashboard|forecasts|key-metrics
   // opens the matching carousel tab (used by the Submit-for-review email CTA).
   useEffect(() => {
@@ -183,7 +192,8 @@ export function ManagementReviewCarousel({ isEditMode = false, onExitEditMode }:
       sw: 6,
     };
     if (slug in map) setActiveIndex(map[slug]);
-  }, [searchParams]);
+    else if (slug.startsWith('custom-')) { const i = customTabs.findIndex(t => t.id === slug); if(i >= 0) setActiveIndex(7+i); }
+  }, [searchParams, reportLayoutLoaded, customTabs]);
   const touchStartX = useRef<number | null>(null);
   const [reportSave, setReportSave] = useState<{ fn: (() => Promise<boolean>) | null; canEdit: boolean; hasUnsavedChanges: boolean }>({ fn: null, canEdit: false, hasUnsavedChanges: false });
   const [justSaved, setJustSaved] = useState(false);
@@ -348,7 +358,8 @@ export function ManagementReviewCarousel({ isEditMode = false, onExitEditMode }:
         borderRadius: 8,
       }}
     >
-      {PAGE_META.map((p, i) => {
+      {[...PAGE_META.slice(0,4).map((p,i)=>({...p,index:i})), ...reportTabs.filter(t=>!t.hidden).map(t=>({ title:`Insights Report — ${t.label}`,tabLabel:t.label,index:tabIndex(t.id) }))].map((p) => {
+        const i = p.index;
         const active = i === activeIndex;
         return (
           <button
@@ -403,14 +414,17 @@ export function ManagementReviewCarousel({ isEditMode = false, onExitEditMode }:
         <KeyMetricsPage isEditMode={isEditMode} />
       </InsightsContextualSurface>
     ) },
-    { title: 'Quarterly Insights Report — JT', tabLabel: 'JT', render: () => <QuarterlyReportSlot key="qir-slot-JT" reportKey="report-1" defaultAuthor="James Turner"   persona="JT" onSaveReady={handleSaveReady} locked={activeIndex === 4 && isLocked} lockBanner={activeIndex === 4 ? lockBanner : null} /> },
-    { title: 'Quarterly Insights Report — JM', tabLabel: 'JM', render: () => <QuarterlyReportSlot key="qir-slot-JM" reportKey="report-2" defaultAuthor="John Moffitt"   persona="JM" onSaveReady={handleSaveReady} locked={activeIndex === 5 && isLocked} lockBanner={activeIndex === 5 ? lockBanner : null} /> },
-    { title: 'Quarterly Insights Report — SW', tabLabel: 'SW', render: () => <QuarterlyReportSlot key="qir-slot-SW" reportKey="report-3" defaultAuthor="Scott Williams" persona="SW" onSaveReady={handleSaveReady} locked={activeIndex === 6 && isLocked} lockBanner={activeIndex === 6 ? lockBanner : null} /> },
+    { title: 'Quarterly Insights Report — JT', tabLabel: 'JT', render: () => <QuarterlyReportSlot key="qir-slot-JT" reportKey="report-1" defaultAuthor="James Turner"   persona={reportTabs.find(t=>t.id==='jt')?.label ?? 'JT'} onSaveReady={handleSaveReady} locked={activeIndex === 4 && isLocked} lockBanner={activeIndex === 4 ? lockBanner : null} /> },
+    { title: 'Quarterly Insights Report — JM', tabLabel: 'JM', render: () => <QuarterlyReportSlot key="qir-slot-JM" reportKey="report-2" defaultAuthor="John Moffitt"   persona={reportTabs.find(t=>t.id==='jm')?.label ?? 'JM'} onSaveReady={handleSaveReady} locked={activeIndex === 5 && isLocked} lockBanner={activeIndex === 5 ? lockBanner : null} /> },
+    { title: 'Quarterly Insights Report — SW', tabLabel: 'SW', render: () => <QuarterlyReportSlot key="qir-slot-SW" reportKey="report-3" defaultAuthor="Scott Williams" persona={reportTabs.find(t=>t.id==='sw')?.label ?? 'SW'} onSaveReady={handleSaveReady} locked={activeIndex === 6 && isLocked} lockBanner={activeIndex === 6 ? lockBanner : null} /> },
+    ...customTabs.map(t=>({title:`Insights Report — ${t.label}`,tabLabel:t.label,render:()=> <QuarterlyReportSlot key={t.id} reportKey={reportKeyForTab(t.id)} defaultAuthor={t.owner || 'James Turner'} persona={t.label} onSaveReady={handleSaveReady} /> })),
   ];
 
   const goTo = useCallback((dir: -1 | 1) => {
-    attemptSetActiveIndex(prev => (prev + dir + PAGES.length) % PAGES.length);
-  }, [PAGES.length, attemptSetActiveIndex]);
+    const indices = [0,1,2,3,...reportTabs.filter(t=>!t.hidden).map(t=>tabIndex(t.id))];
+    const next = (indices.indexOf(activeIndex) + dir + indices.length) % indices.length;
+    attemptSetActiveIndex(indices[next]);
+  }, [reportTabs, activeIndex, attemptSetActiveIndex, tabIndex]);
 
   // Keyboard left/right navigation (skip when typing in inputs)
   useEffect(() => {
@@ -432,7 +446,7 @@ export function ManagementReviewCarousel({ isEditMode = false, onExitEditMode }:
     touchStartX.current = null;
   };
 
-  const activePage = PAGES[activeIndex];
+  const activePage = PAGES[activeIndex] ?? PAGES[1];
   const isReportTab = activeIndex >= 4;
 
   const submittedAtLabel = submission.row?.submitted_at

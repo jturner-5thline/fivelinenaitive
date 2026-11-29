@@ -324,6 +324,8 @@ export interface KPI {
   template?: KpiTemplateId;
   /** Template-specific config blob (shape depends on `template`). */
   templateConfig?: Record<string, unknown>;
+  /** Optional grid-track span, configured by the report layout tools. */
+  width?: number;
 }
 export interface Goal { id: string; title: string; owner: string; status: string; due: string; }
 export interface Initiative { id: string; title: string; status: string; progress: number; owner: string; }
@@ -1381,6 +1383,7 @@ function ReportKpisSection({ s, set, reportLabel, sliceKey = 'kpis', title = 'KP
           gridTemplateColumns: 'repeat(auto-fit, minmax(160px, 1fr))',
         }}>
           {visibleKpis.map(kpi => {
+            const renderKpi = () => {
             // Templated KPIs render their own card (live data, dual metrics).
             if (kpi.template === 'sales-clients') {
               const cfg = (kpi.templateConfig ?? {}) as unknown as Partial<SalesClientsConfig>;
@@ -1602,6 +1605,10 @@ function ReportKpisSection({ s, set, reportLabel, sliceKey = 'kpis', title = 'KP
                 )}
               </div>
             );
+            };
+            return kpi.width && kpi.width > 1
+              ? <div key={kpi.id} className="qir-resized-kpi min-w-0" style={{ gridColumn: `span ${Math.min(4, Math.max(1, kpi.width))}` }}>{renderKpi()}</div>
+              : renderKpi();
           })}
         </div>
       </div>
@@ -3971,6 +3978,7 @@ export function QuarterlyReportPrintStyles() {
     el.id = id;
     el.innerHTML = `
       [id^="qir-section-"] { scroll-margin-top: 96px; }
+      @media (max-width: 700px) { .qir-resized-kpi { grid-column: auto !important; } }
       /* Report header — clean horizontal row on desktop, stacked on mobile. */
       .qir-report-header {
         padding: 22px 24px;

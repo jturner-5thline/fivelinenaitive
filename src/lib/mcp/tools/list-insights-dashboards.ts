@@ -1,3 +1,4 @@
+import { DEFAULT_REPORT_LAYOUT } from "../../insightsReports";
 import { defineTool } from "@lovable.dev/mcp-js";
 import { z } from "zod";
 import { supabaseForUser, requireAuth, textResult, errorResult } from "../supabase";
@@ -22,7 +23,7 @@ export default defineTool({
       .select("id, dashboard_id, layout, updated_at")
       .order("updated_at", { ascending: false })
       .limit(100);
-    if (dashboard_id) layoutQuery = layoutQuery.eq("dashboard_id", dashboard_id);
+    if (dashboard_id) layoutQuery = layoutQuery.eq("dashboard_id", dashboard_id === "management-review" ? "insights-management-review-v20" : dashboard_id);
 
     const [{ data: layouts, error: layoutError }, { data: custom, error: customError }] = await Promise.all([
       layoutQuery,
@@ -31,8 +32,20 @@ export default defineTool({
     if (layoutError) return errorResult(layoutError.message);
     if (customError) return errorResult(customError.message);
 
+    const { data: membership, error: memberError } = await sb.from("company_members").select("company_id").eq("user_id",ctx.getUserId()).maybeSingle();
+    if(memberError)return errorResult(memberError.message);
+    let reportLayout: unknown = DEFAULT_REPORT_LAYOUT;
+    if(membership?.company_id){
+      const {data:settings,error}=await sb.from("company_settings").select("fpa_dashboard_config").eq("company_id",membership.company_id).maybeSingle();
+      if(error)return errorResult(error.message);
+      const config=settings?.fpa_dashboard_config as Record<string,unknown>|null;
+      reportLayout=config?.["insights-report-layout"]??DEFAULT_REPORT_LAYOUT;
+    }
+    const dashboards = (dashboard_id ? DASHBOARD_OPTIONS.filter((d) => d.id === dashboard_id) : DASHBOARD_OPTIONS).map(d=>({ ...d,
+      tabs:d.id === "management-review" ? [{id:"agenda",label:"Agenda"},{id:"dashboard",label:"Dashboard"},{id:"forecasts",label:"Forecasts"},{id:"key-metrics",label:"Key Metrics"}, ...((reportLayout as typeof DEFAULT_REPORT_LAYOUT).tabs)] : [],
+    }));
     const payload = {
-      dashboards: dashboard_id ? DASHBOARD_OPTIONS.filter((d) => d.id === dashboard_id) : DASHBOARD_OPTIONS,
+      dashboards,
       saved_layouts: layouts ?? [],
       custom_metrics: custom ?? [],
     };

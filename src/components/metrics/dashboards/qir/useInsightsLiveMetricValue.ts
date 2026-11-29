@@ -1,3 +1,4 @@
+import { brandAwarenessValue, reportFinservValue } from "@/lib/insightsReports";
 import { finservClientKey, isFinServActiveClientAt, countsTowardFinServMrrAt } from '@/lib/finservActiveAt';
 /**
  * Live KPI metric resolver.
@@ -336,34 +337,7 @@ export function useInsightsLiveMetricValue(
       q = company?.id ? q.eq('company_id', company.id) : q.is('company_id', null);
       const { data, error } = await q;
       if (error) throw error;
-      const isScore =
-        metricSourceId === 'ba-ai-search-readiness-score' ||
-        metricSourceId === 'ba-market-awareness-score';
-      const collect = (keys: string[]): number[] => {
-        const keySet = new Set(keys);
-        const vals: number[] = [];
-        for (const row of data ?? []) {
-          if (!keySet.has(row.month_key)) continue;
-          if (row.value === null || row.value === undefined) continue;
-          const n = Number(row.value);
-          if (Number.isFinite(n)) vals.push(n);
-        }
-        return vals;
-      };
-      const reduce = (vals: number[]): number | undefined => {
-        if (vals.length === 0) return undefined;
-        if (isScore) return vals.reduce((a, b) => a + b, 0) / vals.length;
-        return vals.reduce((a, b) => a + b, 0);
-      };
-      // Prefer the quarterly workbook cell for the selected quarter
-      // (e.g. `2026-Q2`). Fall back to aggregating the matching monthly
-      // cells (Apr+May+Jun) only when no quarterly value has been entered.
-      // Prevents double-counting when both are present.
-      const pick = (monthKeys: string[], quarterKeys: string[]) => {
-        const quarterly = collect(quarterKeys);
-        if (quarterly.length > 0) return reduce(quarterly);
-        return reduce(collect(monthKeys));
-      };
+      const pick = (monthKeys: string[], quarterKeys: string[]) => brandAwarenessValue(metricSourceId ?? '', data ?? [], monthKeys, quarterKeys);
       return {
         current: pick(baKeys.currentMonths, baKeys.currentQuarters),
         prior: pick(baKeys.priorMonths, baKeys.priorQuarters),
@@ -770,8 +744,7 @@ export function useInsightsLiveMetricValue(
       // Report the AVERAGE of each month's (revenue / clients), not the
       // sum across the period. Equivalent to (totalRev / months) / clients.
       const months = Math.max(1, perHourMonthKeys.length);
-      const monthlyAvgRev = (finservRev.total ?? 0) / months;
-      const v = clients > 0 ? monthlyAvgRev / clients : 0;
+      const v = reportFinservValue('finserv-avg-revenue-per-client', finservRev.total ?? 0, 0, 0, months, clients);
       return { supported: true, status: 'ready', value: v, sourceSurface: 'FinServ Financial Metrics' };
     }
 

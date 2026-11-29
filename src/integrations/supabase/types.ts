@@ -17891,6 +17891,63 @@ export type Database = {
           },
         ]
       }
+      insights_dashboard_changes: {
+        Row: {
+          actor_email: string | null
+          actor_id: string
+          company_id: string
+          created_at: string
+          id: string
+          new_value: Json | null
+          old_value: Json | null
+          period_key: string | null
+          reverted_change_id: string | null
+          tab_id: string
+          target: string
+        }
+        Insert: {
+          actor_email?: string | null
+          actor_id: string
+          company_id: string
+          created_at?: string
+          id?: string
+          new_value?: Json | null
+          old_value?: Json | null
+          period_key?: string | null
+          reverted_change_id?: string | null
+          tab_id: string
+          target: string
+        }
+        Update: {
+          actor_email?: string | null
+          actor_id?: string
+          company_id?: string
+          created_at?: string
+          id?: string
+          new_value?: Json | null
+          old_value?: Json | null
+          period_key?: string | null
+          reverted_change_id?: string | null
+          tab_id?: string
+          target?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "insights_dashboard_changes_company_id_fkey"
+            columns: ["company_id"]
+            isOneToOne: false
+            referencedRelation: "companies"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "insights_dashboard_changes_reverted_change_id_fkey"
+            columns: ["reverted_change_id"]
+            isOneToOne: false
+            referencedRelation: "insights_dashboard_changes"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       insights_history: {
         Row: {
           active_deals: number | null
@@ -32114,6 +32171,20 @@ export type Database = {
           p_expected_updated_at?: string
           p_id: string
           p_payload: Json
+        }
+        Returns: Json
+      }
+      mcp_write_insights_report: {
+        Args: {
+          _company_id: string
+          _confirm?: boolean
+          _dry_run?: boolean
+          _expected: Json
+          _period_key: string
+          _revert_id?: string
+          _tab_id: string
+          _target: string
+          _value: Json
         }
         Returns: Json
       }

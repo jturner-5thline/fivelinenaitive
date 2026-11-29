@@ -1,0 +1,16 @@
+import { defineTool } from "@lovable.dev/mcp-js";
+import { z } from "zod";
+import { requireAuth,supabaseForUser,textResult,errorResult } from "../supabase";
+import { getReportTab,reportCompany,readReportConfig } from "../insightsReports";
+import { resolvePeriod,resolveCustom } from "../dashboardPeriods";
+import { reportTabSchema,DEFAULT_REPORT_LAYOUT } from "../../insightsReports";
+export default defineTool({name:"get_insights_dashboard_tab",title:"Read Insights report tabs",description:"Read JT/JM/SW or a custom report tab in management-review. Returns saved report content, visible KPI values/targets, sources, definitions, notes and submission locks for a month/quarter. Custom dates recalculate the specified report's widgets; pass report_period to choose its saved widget configuration. Cached reads only, no sync. Unsupported templates/embedded resolvers explicitly report null; never treat stored placeholders as actuals.",inputSchema:{tab:z.union([reportTabSchema,z.literal("all")]).default("all"),view:z.enum(["month","quarter","custom"]).default("month"),period:z.string().optional(),report_period:z.string().optional(),from:z.string().optional(),to:z.string().optional()},annotations:{readOnlyHint:true,idempotentHint:true,openWorldHint:false},handler:async({tab,view,period,report_period,from,to},ctx)=>{const err=requireAuth(ctx);if(err)return err;try{
+const sb=supabaseForUser(ctx);const company=await reportCompany(sb,ctx);const config=await readReportConfig(sb,company);
+if(view==="custom"&&(!from||!to||!report_period))return errorResult("Custom dates require from, to and report_period (saved month/quarter configuration)");
+if(view!=="custom"&&!period)return errorResult("Provide period YYYY-MM or YYYY-QN");
+const p=view==="custom"?resolveCustom(from??"",to??""):resolvePeriod(period??"");
+if(view!=="custom"&&((view==="quarter")!==p.period.includes("Q")))return errorResult("Period does not match view");
+const layout=(config["insights-report-layout"]??DEFAULT_REPORT_LAYOUT) as typeof DEFAULT_REPORT_LAYOUT;
+const ids=tab==="all"?layout.tabs.map(t=>t.id):[tab];const results=[];
+for(const id of ids){const sourceP=view==="custom"?resolvePeriod(report_period??""):p;const r=await getReportTab(sb,company,id,sourceP,config);if(view==="custom"){const {resolveReportKpi}=await import("../insightsReports");r.tiles=[];for(const k of r.report.kpis.slice(0,8))r.tiles.push(await resolveReportKpi(sb,company,k,p));r.start=p.start;r.end=p.end;r.period=p.period;}results.push(r);}
+return textResult({dashboard_id:"management-review",tabs:results},{dashboard_id:"management-review"});}catch(e){return errorResult(e instanceof Error?e.message:String(e));}}});

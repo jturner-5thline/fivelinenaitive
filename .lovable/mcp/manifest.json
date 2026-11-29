@@ -17,6 +17,224 @@
     },
     "tools": [
       {
+        "name": "get_insights_dashboard_tab",
+        "title": "Read Insights report tabs",
+        "description": "Read JT/JM/SW or a custom report tab in management-review. Returns saved report content, visible KPI values/targets, sources, definitions, notes and submission locks for a month/quarter. Custom dates recalculate the specified report's widgets; pass report_period to choose its saved widget configuration. Cached reads only, no sync. Unsupported templates/embedded resolvers explicitly report null; never treat stored placeholders as actuals.",
+        "annotations": {
+          "readOnlyHint": true,
+          "idempotentHint": true,
+          "openWorldHint": false
+        },
+        "inputSchema": {
+          "type": "object",
+          "properties": {
+            "tab": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "pattern": "^(jt|jm|sw|custom-[a-z0-9-]{1,60})$"
+                },
+                {
+                  "type": "string",
+                  "const": "all"
+                }
+              ],
+              "default": "all"
+            },
+            "view": {
+              "type": "string",
+              "enum": [
+                "month",
+                "quarter",
+                "custom"
+              ],
+              "default": "month"
+            },
+            "period": {
+              "type": "string"
+            },
+            "report_period": {
+              "type": "string"
+            },
+            "from": {
+              "type": "string"
+            },
+            "to": {
+              "type": "string"
+            }
+          },
+          "additionalProperties": false,
+          "$schema": "http://json-schema.org/draft-07/schema#"
+        },
+        "outputSchema": null
+      },
+      {
+        "name": "update_insights_dashboard_tab",
+        "title": "Edit an Insights report value",
+        "description": "Preview (default) or save one user-entered report field, manual source cell or section note on JT/JM/SW/custom reports. target is a report field (narrative, kpis, goalsPriorities, risks, authors, etc.), manual:<metric_key> (JM Brand Awareness or SW utilization/hour input), or note:<section_key>. Read raw_report first and pass expected_before (null if absent). kpis replaces the list, preserving calculated actual placeholders; live actuals are read-only. period is YYYY-MM/YYYY-QN. Explicit confirm required for save. Every saved change is atomically audited; revert_change_id restores its prior value only if unchanged since. Shared source cells can affect other dashboards. Use existing upsert_master_plan_targets for plan targets.",
+        "annotations": {
+          "readOnlyHint": false,
+          "destructiveHint": false,
+          "idempotentHint": false,
+          "openWorldHint": false
+        },
+        "inputSchema": {
+          "type": "object",
+          "properties": {
+            "tab": {
+              "type": "string",
+              "pattern": "^(jt|jm|sw|custom-[a-z0-9-]{1,60})$"
+            },
+            "period": {
+              "type": "string",
+              "pattern": "^20\\d{2}-(0[1-9]|1[0-2]|Q[1-4])$"
+            },
+            "target": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 120
+            },
+            "value": {},
+            "expected_before": {},
+            "mode": {
+              "type": "string",
+              "enum": [
+                "preview",
+                "save"
+              ],
+              "default": "preview"
+            },
+            "confirm": {
+              "type": "boolean",
+              "default": false
+            },
+            "revert_change_id": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          "required": [
+            "tab",
+            "period",
+            "target"
+          ],
+          "additionalProperties": false,
+          "$schema": "http://json-schema.org/draft-07/schema#"
+        },
+        "outputSchema": null
+      },
+      {
+        "name": "manage_insights_dashboard_layout",
+        "title": "Manage Insights report tabs and widgets",
+        "description": "Preview/save the ordered JT/JM/SW/custom report tab layout. layout.tabs adds custom-<slug> tabs, renames labels, reorders or hides/removes tabs without deleting saved reports. James-only layout editing. Read current layout, pass expected_before (null if never saved), confirm to save. Revert using an audit change ID. Widget add/remove/rename/reorder/resize is managed through update_insights_dashboard_tab target kpis/narrativeKpis (width 1–4 grid tracks); content remains intact. Does not alter Agenda/Dashboard/Forecasts/Key Metrics.",
+        "annotations": {
+          "readOnlyHint": false,
+          "destructiveHint": false,
+          "idempotentHint": false,
+          "openWorldHint": false
+        },
+        "inputSchema": {
+          "type": "object",
+          "properties": {
+            "layout": {
+              "type": "object",
+              "properties": {
+                "tabs": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "id": {
+                        "type": "string",
+                        "pattern": "^(jt|jm|sw|custom-[a-z0-9-]{1,60})$"
+                      },
+                      "label": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 80
+                      },
+                      "owner": {
+                        "type": "string",
+                        "maxLength": 120
+                      },
+                      "hidden": {
+                        "type": "boolean"
+                      }
+                    },
+                    "required": [
+                      "id",
+                      "label"
+                    ],
+                    "additionalProperties": false
+                  },
+                  "maxItems": 20
+                }
+              },
+              "required": [
+                "tabs"
+              ],
+              "additionalProperties": false
+            },
+            "expected_before": {},
+            "mode": {
+              "type": "string",
+              "enum": [
+                "preview",
+                "save"
+              ],
+              "default": "preview"
+            },
+            "confirm": {
+              "type": "boolean",
+              "default": false
+            },
+            "revert_change_id": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          "additionalProperties": false,
+          "$schema": "http://json-schema.org/draft-07/schema#"
+        },
+        "outputSchema": null
+      },
+      {
+        "name": "list_insights_dashboard_changes",
+        "title": "Read Insights report change history",
+        "description": "Read paginated atomic MCP change history for management-review report content, manual source inputs, section notes and tab layout: actor, before/after, timestamp and reversal links. History starts when these tools were installed; older UI report snapshots remain in qir_report_versions and are not synthesized. Use each change ID with its write tool's revert_change_id; stale reversals fail rather than overwrite later edits.",
+        "annotations": {
+          "readOnlyHint": true,
+          "idempotentHint": true,
+          "openWorldHint": false
+        },
+        "inputSchema": {
+          "type": "object",
+          "properties": {
+            "tab": {
+              "type": "string",
+              "pattern": "^(jt|jm|sw|custom-[a-z0-9-]{1,60})$"
+            },
+            "period": {
+              "type": "string"
+            },
+            "limit": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 200,
+              "default": 50
+            },
+            "offset": {
+              "type": "integer",
+              "minimum": 0,
+              "default": 0
+            }
+          },
+          "additionalProperties": false,
+          "$schema": "http://json-schema.org/draft-07/schema#"
+        },
+        "outputSchema": null
+      },
+      {
         "name": "update_deal_fees",
         "title": "Update deal agreement fees",
         "description": "Partially update agreement fees, exclusivity and contract dates. Omitted fields are unchanged; null clears. Total and closing fees are derived and cannot be written. dry_run defaults true; writes require explicit user approval. Stale expected_updated_at returns conflict and current row. Changes and activity are audited atomically.",
@@ -1820,7 +2038,7 @@
       {
         "name": "get_dashboard_tile_values",
         "title": "Get Insights dashboard tile values",
-        "description": "Read-only. Returns the values shown on Insights dashboard tiles for one or more periods, using the same shared queries the dashboards use: sales-bd-page (Meetings w/ Existing Referral Sources, New Referral Sources Added, Deals & Dollars on the Board, Conversion Rate), sales-dashboard-v2 (Sales Calls, Deals on Board, Proposals Issued, Avg. New Deal on Board, FinServ KPI tiles, and every Sales Model row with forecast/actual/variance; untracked actuals return null with no_data_reason), finserv-financial-metrics (Total Clients, Total MRR, Avg. Revenue / Client, Clients Signed, MRR Signed, Net Revenue Retention, Total Revenue), consolidated-debt-pipeline = Debt Advisory Metrics SALES section (Deals on the Board, Proposals Issued, Debt Deals Signed / Dollars Signed, Terms Issued, Terms Signed, Deals Closed, Average Deal on the Board, Average Deal Signed, Average Revenue per Deal Signed, Average Deal Closed, Average Revenue per Deal Closed, Revenue per Deal Hour; Owner = All / Manager = All). Each tile includes a one-sentence definition and time-zone basis. Stage spellings are matched at read time; stored data is never changed. Set include_rows for paginated drill rows.",
+        "description": "Read-only. management-review returns JT/JM/SW report KPI values, targets, definitions and sources (tab defaults all); unsupported live resolvers explicitly return null. Returns the values shown on Insights dashboard tiles for one or more periods, using the same shared queries the dashboards use: sales-bd-page (Meetings w/ Existing Referral Sources, New Referral Sources Added, Deals & Dollars on the Board, Conversion Rate), sales-dashboard-v2 (Sales Calls, Deals on Board, Proposals Issued, Avg. New Deal on Board, FinServ KPI tiles, and every Sales Model row with forecast/actual/variance; untracked actuals return null with no_data_reason), finserv-financial-metrics (Total Clients, Total MRR, Avg. Revenue / Client, Clients Signed, MRR Signed, Net Revenue Retention, Total Revenue), consolidated-debt-pipeline = Debt Advisory Metrics SALES section (Deals on the Board, Proposals Issued, Debt Deals Signed / Dollars Signed, Terms Issued, Terms Signed, Deals Closed, Average Deal on the Board, Average Deal Signed, Average Revenue per Deal Signed, Average Deal Closed, Average Revenue per Deal Closed, Revenue per Deal Hour; Owner = All / Manager = All). Each tile includes a one-sentence definition and time-zone basis. Stage spellings are matched at read time; stored data is never changed. Set include_rows for paginated drill rows.",
         "annotations": {
           "readOnlyHint": true,
           "idempotentHint": true,
@@ -1829,9 +2047,21 @@
         "inputSchema": {
           "type": "object",
           "properties": {
+            "tab": {
+              "type": "string",
+              "enum": [
+                "jt",
+                "jm",
+                "sw",
+                "all"
+              ],
+              "default": "all",
+              "description": "Report tab for management-review."
+            },
             "dashboard_id": {
               "type": "string",
               "enum": [
+                "management-review",
                 "sales-bd-page",
                 "sales-dashboard-v2",
                 "finserv-financial-metrics",

@@ -1,5 +1,12 @@
 # Roadmap
 
+## Insights report MCP
+- [x] Investigated/report findings before implementation: existing per-period database reports, dynamic KPI inventory, manual source cells and code-defined tabs.
+- [x] Added four caller-scoped tools, preview/confirmed edits, tab layout and widget width/order edits, transactional audit/revert and submission locks; existing values unchanged.
+- [x] Extended discovery/tile reads; 218 connector tests passed (232 total with related report tests, one pre-existing PeriodPicker assertion failed). New-file lint, automatic type/build, diff check and 169-tool manifest passed. Isolated PostgreSQL save/audit/revert/lock/isolation passed; signed-in Q3 JT/JM/SW values matched at 1530×845; 390×844 tiles checked, existing mobile header overlap remains. Live dry-run only; zero live report changes.
+- [ ] Complete unsupported generic/custom/embedded-widget resolvers and collaboration-comment editing; not implemented in this pass, requires additional scoped implementation. Default/current report KPI sources are covered; missing exact TTM cache returns null without sync. Tab-layout save/reopen was not exercised against live records.
+- [ ] Publish updated MCP revision and refresh Claude connector (requires user publishing).
+
 ## Master Plan TTM row placement
 - [x] Remove the five calculated TTM sum rows from every KPIs & Metrics group and its MCP catalog; retain Financials calculations and all saved figures.
 - [x] 208 tests passed, including an all-group placement regression; automatic build OK and diff check passed. Signed-in 1198×726 and 390×844 preview confirmed KPI efficiency rows and retained Financials sums without writes. Two existing Financials grid lint errors and existing mobile control clipping remain; published app not checked.

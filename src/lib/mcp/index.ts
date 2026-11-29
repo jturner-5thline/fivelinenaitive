@@ -1,3 +1,7 @@
+import getInsightsDashboardTab from "./tools/get-insights-dashboard-tab";
+import updateInsightsDashboardTab from "./tools/update-insights-dashboard-tab";
+import manageInsightsDashboardLayout from "./tools/manage-insights-dashboard-layout";
+import listInsightsDashboardChanges from "./tools/list-insights-dashboard-changes";
 import listDealMilestones from "./tools/list-deal-milestones";
 import createDealMilestone from "./tools/create-deal-milestone";
 import updateDealMilestone from "./tools/update-deal-milestone";
@@ -181,7 +185,7 @@ export default defineMcp({
     issuer: `https://${projectRef}.supabase.co/auth/v1`,
     acceptedAudiences: "authenticated",
   }),
-  tools: [ updateDealFees, getDealQualifiers, upsertDealQualifiers, logLenderEngagement, listLenderEngagements, listLenderMetStatus, addLenderDealHistory, updateLenderDealHistory, listLenderDealHistory, addLenderIntroPath, updateLenderIntroPath, listLenderIntroPaths, addLenderCompanyOwner, listLenderCompanyOwners, listWorkspaceUsers, listAllLenderCompanyOwners, listLenderStageEvents, upsertLenderPerformance, listLenderPerformance,
+  tools: [ getInsightsDashboardTab, updateInsightsDashboardTab, manageInsightsDashboardLayout, listInsightsDashboardChanges, updateDealFees, getDealQualifiers, upsertDealQualifiers, logLenderEngagement, listLenderEngagements, listLenderMetStatus, addLenderDealHistory, updateLenderDealHistory, listLenderDealHistory, addLenderIntroPath, updateLenderIntroPath, listLenderIntroPaths, addLenderCompanyOwner, listLenderCompanyOwners, listWorkspaceUsers, listAllLenderCompanyOwners, listLenderStageEvents, upsertLenderPerformance, listLenderPerformance,
     getMasterPlan,
     upsertMasterPlanTargets,
     upsertHeadcount,

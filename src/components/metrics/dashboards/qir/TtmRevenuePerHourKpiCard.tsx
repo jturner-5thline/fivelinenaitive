@@ -1,3 +1,4 @@
+import { reportTtmWindow, reportTtmIncome } from '@/lib/reportTtm';
 import React, { useMemo, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { Pencil, Trash2, X as XIcon, Info } from 'lucide-react';
@@ -40,14 +41,6 @@ function fmtDollarsPerHour(n: number | null): string {
 }
 
 /* ─── Trailing-12-month window from reporting date ──────────────── */
-function ttmWindow(reportingDate: Date): { start: Date; end: Date } {
-  const end = new Date(reportingDate);
-  const start = new Date(reportingDate);
-  start.setMonth(start.getMonth() - 12);
-  start.setHours(0, 0, 0, 0);
-  return { start, end };
-}
-
 /* ─── Numerator: TTM Income for realm from QBO P&L cache ────────── */
 function useTtmRevenue(realmId: string, start: Date, end: Date) {
   const { user } = useAuth();
@@ -92,14 +85,7 @@ function useTtmRevenue(realmId: string, start: Date, end: Date) {
         }
       }
       if (!report) return { revenue: null as number | null };
-      const rows: any[] = report?.Rows?.Row ?? [];
-      for (const row of rows) {
-        if (row?.type === 'Section' && row?.group === 'Income') {
-          const v = parseFloat(row?.Summary?.ColData?.[1]?.value ?? '0');
-          return { revenue: Number.isFinite(v) ? v : null };
-        }
-      }
-      return { revenue: null };
+      return { revenue: reportTtmIncome(report) };
     },
   });
 }
@@ -196,7 +182,7 @@ export function TtmRevenuePerHourKpiCard({
   isEditing, onToggleEdit, onClose, onPatchTitle, onPatchConfig, onRemove,
 }: TtmRevenuePerHourKpiCardProps) {
   const refDate = reportingDate ?? new Date();
-  const { start, end } = useMemo(() => ttmWindow(refDate), [refDate.getTime()]);
+  const { start, end } = useMemo(() => reportTtmWindow(refDate), [refDate.getTime()]);
 
   const revQ = useTtmRevenue(config.revenueRealmId, start, end);
   const hoursQ = useTtmDealHours(config.pipelineNames, start, end);
