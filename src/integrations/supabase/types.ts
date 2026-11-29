@@ -31897,6 +31897,11 @@ export type Database = {
         }
         Returns: boolean
       }
+      insights_mcp_guard_revision: { Args: never; Returns: string }
+      insights_validate_formula_ast: {
+        Args: { _depth?: number; _node: Json }
+        Returns: undefined
+      }
       insights_validate_report: {
         Args: { _before: Json; _value: Json }
         Returns: undefined

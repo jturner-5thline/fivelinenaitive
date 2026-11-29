@@ -3,12 +3,12 @@ import { z } from 'zod';
 import { requireAuth,supabaseForUser,textResult,errorResult } from '../supabase';
 import { reportCompany } from '../insightsReports';
 export default defineTool({
- name:'refresh_insights_data',title:'Inspect Insights data freshness (sync held)',
- description:'Read-only freshness status for QuickBooks, Harvest, deals or manual inputs. Provider refresh is currently DISABLED because James requested no data impact: pulling providers changes local caches. Refresh requests return an explicit error even if confirmed. This tool never writes to QuickBooks, never changes any local figures, never starts an import, and never reports an unexecuted sync as completed. Existing provider sync history/state is returned as-is.',
+ name:'refresh_insights_data',title:'Inspect Insights data freshness',
+ description:'Read-only freshness status for QuickBooks, Harvest, deals or manual inputs. QuickBooks and Harvest provider refresh/re-pull is permanently DISABLED for Claude: existing naitive source data is authoritative. Refresh requests return an explicit error even if confirmed. This tool never writes to QuickBooks or Harvest, never changes any local figures, never starts an import, and never reports an unexecuted sync as completed. Existing provider sync history/state is returned as-is.',
  inputSchema:{source:z.enum(['quickbooks','harvest','deals','manual_inputs']),action:z.enum(['status','refresh']).default('status'),realm_id:z.string().regex(/^\d{1,30}$/).optional(),period:z.string().regex(/^20\d{2}-(0[1-9]|1[0-2])$/).optional(),confirm:z.boolean().default(false)},
  annotations:{readOnlyHint:true,idempotentHint:true,openWorldHint:false},handler:async(a,ctx)=>{
   const err=requireAuth(ctx);if(err)return err;
-  if(a.action==='refresh')return errorResult('Provider refresh is disabled: it updates local data caches and James requested no data impact');
+  if(a.action==='refresh')return errorResult('QuickBooks/Harvest refresh and re-pull are disabled: existing naitive source data is the source of truth');
   try {
    const sb=supabaseForUser(ctx),company=await reportCompany(sb,ctx);
    if(a.source==='harvest'){const {data,error}=await sb.from('harvest_sync_state').select('active_run,pending_run,next_page,last_synced_at,last_error,total_entries').eq('company_id',company).maybeSingle();if(error)throw error;return textResult({source:a.source,state:data??null,sync_started:false},{});}

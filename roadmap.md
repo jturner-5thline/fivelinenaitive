@@ -1,11 +1,18 @@
 # Roadmap
 
+## Insights guarded saves and source protection
+- [x] Enabled five guarded save tools and server-side QuickBooks/Harvest source protections, including complete reversible draft/finalization/discard snapshots; preview-only descriptions removed.
+- [x] 258 MCP tests passed (33 focused regressions), changed-file lint and automatic build passed; exact applied functions passed all-five-save/audit/revert/isolation SQL tests. Signed-in 1580×845 read-only previews verified draft/lock/formula/page and denied unknown overrides/provider operations; no runtime errors. No live save, data migration, sync or communication ran.
+- [x] User confirmed newest database backup: November 29, 2026, 04:04:14 UTC; no new backup was created by tools.
+- [x] Applied function-only safeguards after isolated tests; seven live-store fingerprints unchanged and zero draft/override/audit rows verified afterward. No existing application rows changed; no new services/dependencies.
+- [ ] Publish MCP revision and refresh Claude connector — app publication requires user action; new hosted MCP catalog and production save execution not verified.
+
 ## Complete Insights Claude access
 - [x] Confirmed exact JT storage matches UI: Oct/Nov/Q4 missing, Q3 populated/locked; no guessed period fallback or data changes.
 - [x] Added OAuth accounting-table write rejection and old/new calculated-binding checks; 234 connector tests and modified-file lint/automatic build passed.
 - [x] Added seven tools in read/preview-only mode, original snapshots unified into read-only history, Sales & Clients/deal/formula readers; 176-tool manifest generated.
 - [x] Removed unfinished automatic draft UI writes after James's stop; existing UI behavior restored. Zero new live draft/override/audit rows; no sync/communications. Signed-in 1530×845 and 390×844 read-only preview checked; existing phone header overlap remains.
-- [ ] Persistent draft autosave/finalization/revert repairs, override flags, lock/formula/page saves and provider refresh — blocked by James's explicit no-data-impact instruction; no further database changes without renewed authorization.
+- [ ] Persistent draft autosave and override UI flags remain outside this request; five MCP saves are newly authorized with safeguards. QuickBooks/Harvest provider refresh must remain disabled.
 - [ ] Complete embedded/generic provider resolvers, all code-defined tab/widget editing, custom-range UI and collaboration edits — incomplete, additional implementation/verification requires renewed authorization for data-dependent work. Details in docs/insights-report-mcp.md.
 - [ ] Publish MCP revision and refresh Claude connector — user action required; not published.
 

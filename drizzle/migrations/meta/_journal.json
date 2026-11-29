@@ -813,6 +813,13 @@
       "when": 1795971202045,
       "tag": "0115_insights_audited_page_editing",
       "breakpoints": true
+    },
+    {
+      "idx": 116,
+      "version": "7",
+      "when": 1795972709241,
+      "tag": "0116_insights_guarded_saves_provider_protection",
+      "breakpoints": true
     }
   ]
 }

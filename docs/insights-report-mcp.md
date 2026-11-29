@@ -1,6 +1,23 @@
 # Insights report MCP
 
-## November 29 expansion — held at read/preview
+## November 29 guarded-save update
+
+James authorized live saves on the five tools below while keeping QuickBooks and Harvest immutable. His existing daily database backup was confirmed as **2026-11-29 04:04:14 UTC**; no new backup was created by the agent. Deployment changes only function definitions, not existing rows. No live write tests, provider pulls or communications are permitted during implementation.
+
+- `manage_insights_report_draft`: preview/edit/finalize/discard and reverse each action. Complete audit snapshots preserve the draft content, base saved report and saved report together; reversals reject intervening edits. Historical incomplete audit entries are not rewritten or treated as complete reversible snapshots.
+- `set_insights_metric_override`: preview/save/remove a separate flagged alternative for known non-provider sources only. QuickBooks, Harvest, mixed-source, formula/template and unknown-lineage tiles are blocked both in the MCP handler and the transaction, including on revert. Utilization is conservatively excluded because its source can be provider-derived. Brand Awareness inputs, Debt stage metrics and FinServ client count/MRR remain eligible.
+- `set_insights_report_lock`: read/preview/save submitted/draft state and reverse it; James-only, no submission email.
+- `manage_insights_formula`: preview/save/reverse definitions; nested AST validation allows source reads but no executable or provider-write nodes. Definitions referenced by submitted reports cannot change.
+- `manage_insights_page`: read/preview/save/reverse Agenda and saved widget-grid layout. Duplicate grid IDs, fractional coordinates and out-of-bounds sizes are rejected.
+- Each save requires explicit confirmation and `expected_before` from a read/preview (including explicit null for an absent value). Revert uses the original audit's expected state atomically. Save activation fails closed until the matching server guard revision is deployed.
+- `refresh_insights_data` remains freshness-only. QuickBooks and Harvest refresh/re-pull requests fail even with confirmation. The shared MCP client rejects non-read Data API access to `quickbooks_*`, `qbo_*` and `harvest_*`, as well as provider-named function/RPC calls. No source record is editable through these tools.
+
+### Verification
+258 MCP tests passed, including 33 focused provider/save regressions; changed-file lint and automatic preview build passed. Isolated PostgreSQL tests against the exact applied functions exercise all five saves, read-back, audit/revert, preview, confirmation, stale input, invalid formulas/grids and denied identities without touching the application database. Before/after fingerprints match for company settings, submissions, formulas, Agenda, widget grids, manual inputs and report versions; live drafts, overrides and MCP audit rows remain zero. Signed-in 1580×845 browser verification confirmed installed guard revision, draft/lock/formula/Agenda dry-run responses and denied unknown-source overrides; all live writes/provider calls were blocked and no runtime errors occurred. No layout was changed, so mobile checks were not repeated. Hosted OAuth save execution is intentionally not tested against production data; publication remains a user action.
+
+Reproduce the isolated SQL tests in a clean **insights_guard_test** database using `sql/insights-guard-fixture.sql`, then `sql/insights-guarded-saves.sql`. The fixture and assertions refuse other database names and should be run only on a local temporary PostgreSQL instance. Global authenticated/anon/service_role test roles must already exist.
+
+## Previous November 29 expansion — historical read/preview state
 
 James stopped further data-impacting work. No production reports, accounting figures, draft rows, overrides, formulas, locks or Agenda records were changed during verification; no provider sync or communications ran. Three additive database changes were applied before that instruction, adding empty draft/override stores, read-only unified history and narrow operation functions. The later repair migration was declined and was not executed. Automatic draft UI changes were removed; existing report UI behavior was restored. No new services or dependencies were enabled.
 
@@ -19,7 +36,7 @@ Existing tools remain available with their established confirmation/permissions.
 UI and connector use identical keys in `company_settings.fpa_dashboard_config`. October 2026, November 2026 and Q4 2026 have no saved JT blob and are also empty in the signed-in preview. Q3 2026 is populated and locked; the actual caller-scoped connector reader returned 2,908 narrative characters and six KPI values: 18, 3, $92,000,000, $15,500,000, 2, $9,800,000. The UI displayed its saved narrative. No prior period was copied into a missing period. In-memory edits are inaccessible to remote MCP until a separate draft store is safely enabled.
 
 ### Remaining gaps / blockers
-- Automatic persistent drafts, finalization/revert hardening, non-QuickBooks override UI flags, lock/formula/Agenda/grid saves and provider pulls are held by the explicit no-data-impact instruction. Backend repairs and live write verification require renewed authorization; no refused migration is retried.
+- Automatic draft UI saving and override UI flags remain outside this update. The five MCP save tools above are now authorized; production write tests remain prohibited and provider pulls remain disabled.
 - Embedded full dashboards/charts and generic QuickBooks/HubSpot tile sources still require canonical server fetch/compute extraction; missing caches or unsupported sources remain explicit null with a reason, never fabricated zero. Both specialized templates now have readers (TTM and Sales & Clients); deal scalar/chart reductions and report formula reads were extended.
 - Formula source/widget references and deal fields can be resolved; raw accounting field formulas without an exact shared resolver are explicitly unavailable. Formula tile rendering in the existing UI has not been redesigned.
 - Forecasts/Key Metrics and other code-defined tabs/widgets cannot yet be added/removed/renamed via the grid store. Grid IDs are reconciled with code-defined widget inventories. Collaboration comments remain separate and unsupported for edits.
