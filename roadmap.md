@@ -1,12 +1,13 @@
 # Roadmap
 
 ## Complete Insights Claude access
-- [ ] Trace and correct JT monthly/Q4 reads against UI storage.
-- [ ] Enforce server-side QuickBooks read-only protections; preserve preview, concurrency, audit/revert and caller permissions.
-- [ ] Add separate persistent report drafts, historical-version reads, custom ranges and audited submission controls.
-- [ ] Add non-QuickBooks overrides with UI flags, formula metrics, widget resolvers and safe refresh controls.
-- [ ] Extend supported page/layout/manual-content editing and document any genuinely unsupported areas.
-- [ ] Verify focused tests, SQL safeguards, signed-in desktop/mobile preview and extract MCP manifest; publish requires user action.
+- [x] Confirmed exact JT storage matches UI: Oct/Nov/Q4 missing, Q3 populated/locked; no guessed period fallback or data changes.
+- [x] Added OAuth accounting-table write rejection and old/new calculated-binding checks; 234 connector tests and modified-file lint/automatic build passed.
+- [x] Added seven tools in read/preview-only mode, original snapshots unified into read-only history, Sales & Clients/deal/formula readers; 176-tool manifest generated.
+- [x] Removed unfinished automatic draft UI writes after James's stop; existing UI behavior restored. Zero new live draft/override/audit rows; no sync/communications. Signed-in 1530×845 and 390×844 read-only preview checked; existing phone header overlap remains.
+- [ ] Persistent draft autosave/finalization/revert repairs, override flags, lock/formula/page saves and provider refresh — blocked by James's explicit no-data-impact instruction; no further database changes without renewed authorization.
+- [ ] Complete embedded/generic provider resolvers, all code-defined tab/widget editing, custom-range UI and collaboration edits — incomplete, additional implementation/verification requires renewed authorization for data-dependent work. Details in docs/insights-report-mcp.md.
+- [ ] Publish MCP revision and refresh Claude connector — user action required; not published.
 
 ## Insights report MCP
 - [x] Investigated/report findings before implementation: existing per-period database reports, dynamic KPI inventory, manual source cells and code-defined tabs.

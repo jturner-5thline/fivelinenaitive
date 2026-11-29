@@ -663,15 +663,6 @@ var init_reportPlanMapping = __esm({
 });
 
 // src/lib/mcp/dashboardPeriods.ts
-var dashboardPeriods_exports = {};
-__export(dashboardPeriods_exports, {
-  monthKeysBetween: () => monthKeysBetween,
-  resolveCustom: () => resolveCustom,
-  resolvePeriod: () => resolvePeriod,
-  salesV2DataYears: () => salesV2DataYears,
-  zoneOffsetMinutes: () => zoneOffsetMinutes,
-  zonedTime: () => zonedTime
-});
 function monthKeysBetween(start, end) {
   let [y, m] = start.slice(0, 7).split("-").map(Number);
   const [ey, em] = end.slice(0, 7).split("-").map(Number);
@@ -1380,7 +1371,7 @@ init_insightsAccess();
 var manage_insights_report_draft_default = defineTool({
   name: "manage_insights_report_draft",
   title: "Read, edit, finalize or discard report drafts",
-  description: "Separate persistent JT/JM/SW/custom-date draft, never the saved report. Read returns draft content and base saved content. Edit replaces the complete draft with expected_before; finalize saves it atomically only if its base saved report has not changed; discard removes only the draft. Preview default and explicit confirmation required for mutations. Caller must be James for OAuth writes; all actions preserve workspace permissions and submission locks. Monthly/quarterly/custom period YYYY-MM, YYYY-QN or YYYY-MM-DD..YYYY-MM-DD.",
+  description: "READ/PREVIEW ONLY in this revision. Live saves are disabled under James\u2019s no-data-impact instruction; do not claim they succeeded. Separate persistent JT/JM/SW/custom-date draft, never the saved report. Read returns draft content and base saved content. Edit replaces the complete draft with expected_before; finalize saves it atomically only if its base saved report has not changed; discard removes only the draft. Preview default and explicit confirmation required for mutations. Caller must be James for OAuth writes; all actions preserve workspace permissions and submission locks. Monthly/quarterly/custom period YYYY-MM, YYYY-QN or YYYY-MM-DD..YYYY-MM-DD.",
   inputSchema: { tab: reportTabSchema, period: reportPeriodSchema, action: z3.enum(["read", "edit", "finalize", "discard"]).default("read"), content: z3.record(z3.unknown()).optional(), expected_before: z3.unknown().optional(), mode: z3.enum(["preview", "save"]).default("preview"), confirm: z3.boolean().default(false), revert_change_id: z3.string().uuid().optional() },
   annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: false },
   handler: async (a, ctx) => {
@@ -1393,7 +1384,7 @@ var manage_insights_report_draft_default = defineTool({
         if (error2) throw error2;
         return textResult({ draft: data2 ?? null, saved_report_changed: void 0 }, {});
       }
-      if (a.mode === "save" && !a.confirm) return errorResult("Explicit confirmation required");
+      if (a.mode === "save") return errorResult("Live draft writes are disabled: James requested no data impact; only read and preview are available");
       const { data, error } = await sb.rpc("mcp_manage_insights_report", { _company_id: company, _tab: a.tab, _period: period, _action: a.action === "edit" ? "draft" : a.action, _value: a.content ?? null, _expected: a.expected_before ?? null, _dry_run: a.mode === "preview", _confirm: a.confirm, _tile: null, _revert_id: a.revert_change_id ?? null });
       if (error) throw error;
       return textResult(data, {});
@@ -1410,10 +1401,11 @@ import { z as z4 } from "npm:zod@^3.23.0";
 init_insightsReports2();
 init_insightsReports();
 init_insightsAccess();
-var set_insights_metric_override_default = defineTool2({ name: "set_insights_metric_override", title: "Set or remove a non-QuickBooks override", description: "Preview/save an explicitly flagged manual alternative for an existing report tile. Does not change its live actual. Only verified non-QuickBooks sources (Brand Awareness, Debt stage metrics, utilization, FinServ client count/MRR) are eligible. QuickBooks sources, accounting ratios, formulas and unknown source lineage are rejected server-side, including on revert. value=null removes an override. Read override and live value in get_insights_dashboard_tab; pass expected_before as {value,reason} or null. Requires confirmation, James OAuth identity, current unlocked report and atomic audit.", inputSchema: { tab: reportTabSchema, period: reportPeriodSchema, tile_id: z4.string().min(1).max(100), value: z4.number().finite().nullable(), reason: z4.string().max(2e3).default(""), expected_before: z4.unknown().optional(), mode: z4.enum(["preview", "save"]).default("preview"), confirm: z4.boolean().default(false), revert_change_id: z4.string().uuid().optional() }, annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: false }, handler: async (a, ctx) => {
+var set_insights_metric_override_default = defineTool2({ name: "set_insights_metric_override", title: "Set or remove a non-QuickBooks override", description: "READ/PREVIEW ONLY in this revision. Live saves are disabled under James\u2019s no-data-impact instruction; do not claim they succeeded. Preview/save an explicitly flagged manual alternative for an existing report tile. Does not change its live actual. Only verified non-QuickBooks sources (Brand Awareness, Debt stage metrics, utilization, FinServ client count/MRR) are eligible. QuickBooks sources, accounting ratios, formulas and unknown source lineage are rejected server-side, including on revert. value=null removes an override. Read override and live value in get_insights_dashboard_tab; pass expected_before as {value,reason} or null. Requires confirmation, James OAuth identity, current unlocked report and atomic audit.", inputSchema: { tab: reportTabSchema, period: reportPeriodSchema, tile_id: z4.string().min(1).max(100), value: z4.number().finite().nullable(), reason: z4.string().max(2e3).default(""), expected_before: z4.unknown().optional(), mode: z4.enum(["preview", "save"]).default("preview"), confirm: z4.boolean().default(false), revert_change_id: z4.string().uuid().optional() }, annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: false }, handler: async (a, ctx) => {
   const err = requireAuth(ctx);
   if (err) return err;
   try {
+    if (a.mode === "save") return errorResult("Live overrides are disabled pending explicit authorization and complete server-side validation");
     if (a.value !== null && !a.reason && !a.revert_change_id) return errorResult("Provide an override reason");
     const sb = supabaseForUser(ctx), company = await reportCompany(sb, ctx);
     const { data, error } = await sb.rpc("mcp_manage_insights_report", { _company_id: company, _tab: a.tab, _period: reportPeriod(a.period).slug, _action: "override", _value: a.value === null ? null : { value: a.value, reason: a.reason }, _expected: a.expected_before ?? null, _dry_run: a.mode === "preview", _confirm: a.confirm, _tile: a.tile_id, _revert_id: a.revert_change_id ?? null });
@@ -1431,7 +1423,7 @@ import { z as z5 } from "npm:zod@^3.23.0";
 init_insightsReports2();
 init_insightsReports();
 init_insightsAccess();
-var set_insights_report_lock_default = defineTool3({ name: "set_insights_report_lock", title: "Read, lock or unlock an Insights report", description: "Read submission status or preview/save a submitted lock or draft unlock for one report period. James-only lock changes, expected_before is current status string or null. Every change is atomic/audited and can be reverted with its change ID. No submission email is sent. Locked reports cannot be edited, overridden, drafted or finalized.", inputSchema: { tab: reportTabSchema, period: reportPeriodSchema, status: z5.enum(["draft", "submitted"]).optional(), expected_before: z5.string().nullable().optional(), mode: z5.enum(["read", "preview", "save"]).default("read"), confirm: z5.boolean().default(false), revert_change_id: z5.string().uuid().optional() }, annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: false }, handler: async (a, ctx) => {
+var set_insights_report_lock_default = defineTool3({ name: "set_insights_report_lock", title: "Read, lock or unlock an Insights report", description: "READ/PREVIEW ONLY in this revision. Live saves are disabled under James\u2019s no-data-impact instruction; do not claim they succeeded. Read submission status or preview/save a submitted lock or draft unlock for one report period. James-only lock changes, expected_before is current status string or null. Every change is atomic/audited and can be reverted with its change ID. No submission email is sent. Locked reports cannot be edited, overridden, drafted or finalized.", inputSchema: { tab: reportTabSchema, period: reportPeriodSchema, status: z5.enum(["draft", "submitted"]).optional(), expected_before: z5.string().nullable().optional(), mode: z5.enum(["read", "preview", "save"]).default("read"), confirm: z5.boolean().default(false), revert_change_id: z5.string().uuid().optional() }, annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: false }, handler: async (a, ctx) => {
   const err = requireAuth(ctx);
   if (err) return err;
   try {
@@ -1442,6 +1434,7 @@ var set_insights_report_lock_default = defineTool3({ name: "set_insights_report_
       if (error2) throw error2;
       return textResult({ submission: data2 ?? null, locked: data2?.status === "submitted" }, {});
     }
+    if (a.mode === "save") return errorResult("Live lock changes are disabled: only read and preview are available");
     if (!a.status && !a.revert_change_id) return errorResult("Provide lock status");
     const { data, error } = await sb.rpc("mcp_manage_insights_report", { _company_id: company, _tab: a.tab, _period: p, _action: "lock", _value: a.status ?? null, _expected: a.expected_before ?? null, _dry_run: a.mode === "preview", _confirm: a.confirm, _tile: null, _revert_id: a.revert_change_id ?? null });
     if (error) throw error;
@@ -1478,40 +1471,39 @@ init_define_import_meta_env();
 import { defineTool as defineTool5 } from "npm:@lovable.dev/mcp-js@3.0.0";
 import { z as z7 } from "npm:zod@^3.23.0";
 init_insightsReports2();
-var refresh_insights_data_default = defineTool5({ name: "refresh_insights_data", title: "Refresh or inspect Insights data freshness", description: "Read status by default. With explicit confirm, pull one bounded QuickBooks realm/month P&L refresh or one Harvest import page using existing authenticated provider sync functions. Never sends data to QuickBooks; only refreshes local caches from provider reads. Harvest done=false means pending: call again to continue, dashboard totals switch only after done=true. Deals/manual-input refresh is a fresh database read, not an external import or write. No success is reported for pending or failed work; status includes original provider response. Does not send emails, execute agents or route deals.", inputSchema: { source: z7.enum(["quickbooks", "harvest", "deals", "manual_inputs"]), action: z7.enum(["status", "refresh"]).default("status"), realm_id: z7.string().regex(/^\d{1,30}$/).optional(), period: z7.string().regex(/^20\d{2}-(0[1-9]|1[0-2])$/).optional(), confirm: z7.boolean().default(false) }, annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: true }, handler: async (a, ctx) => {
-  const err = requireAuth(ctx);
-  if (err) return err;
-  try {
-    const sb = supabaseForUser(ctx), company = await reportCompany(sb, ctx);
-    if (a.action === "refresh" && !a.confirm) return errorResult("Explicit confirmation required before a provider pull");
-    if (a.source === "harvest") {
-      const { data: data2, error: error2 } = await sb.functions.invoke("sync-harvest", { body: { action: a.action === "refresh" ? "sync" : "status" } });
-      if (error2) throw error2;
-      return textResult({ source: a.source, completed: a.action === "refresh" && data2?.done === true, pending: data2?.done === false, result: data2 }, {});
-    }
-    if (a.source === "quickbooks") {
-      if (a.action === "status") {
-        const { data: data3, error: error3 } = await sb.from("quickbooks_sync_history").select("id,realm_id,status,started_at,completed_at").eq("user_id", ctx.getUserId()).order("started_at", { ascending: false }).limit(20);
-        if (error3) throw error3;
-        return textResult({ source: a.source, history: data3 ?? [] }, {});
+var refresh_insights_data_default = defineTool5({
+  name: "refresh_insights_data",
+  title: "Inspect Insights data freshness (sync held)",
+  description: "Read-only freshness status for QuickBooks, Harvest, deals or manual inputs. Provider refresh is currently DISABLED because James requested no data impact: pulling providers changes local caches. Refresh requests return an explicit error even if confirmed. This tool never writes to QuickBooks, never changes any local figures, never starts an import, and never reports an unexecuted sync as completed. Existing provider sync history/state is returned as-is.",
+  inputSchema: { source: z7.enum(["quickbooks", "harvest", "deals", "manual_inputs"]), action: z7.enum(["status", "refresh"]).default("status"), realm_id: z7.string().regex(/^\d{1,30}$/).optional(), period: z7.string().regex(/^20\d{2}-(0[1-9]|1[0-2])$/).optional(), confirm: z7.boolean().default(false) },
+  annotations: { readOnlyHint: true, idempotentHint: true, openWorldHint: false },
+  handler: async (a, ctx) => {
+    const err = requireAuth(ctx);
+    if (err) return err;
+    if (a.action === "refresh") return errorResult("Provider refresh is disabled: it updates local data caches and James requested no data impact");
+    try {
+      const sb = supabaseForUser(ctx), company = await reportCompany(sb, ctx);
+      if (a.source === "harvest") {
+        const { data: data2, error: error2 } = await sb.from("harvest_sync_state").select("active_run,pending_run,next_page,last_synced_at,last_error,total_entries").eq("company_id", company).maybeSingle();
+        if (error2) throw error2;
+        return textResult({ source: a.source, state: data2 ?? null, sync_started: false }, {});
       }
-      if (!a.realm_id || !a.period) return errorResult("QuickBooks pull requires one realm_id and monthly period");
-      const { resolvePeriod: resolvePeriod2 } = await Promise.resolve().then(() => (init_dashboardPeriods(), dashboardPeriods_exports));
-      const p = resolvePeriod2(a.period);
-      const { data: data2, error: error2 } = await sb.functions.invoke("quickbooks-sync", { body: { company_id: company, realmId: a.realm_id, scopes: ["profit_and_loss"], periods: [{ start_date: p.start, end_date: p.end }], start_date: p.start, end_date: p.end, accounting_method: "Accrual" } });
-      if (error2) throw error2;
-      const entries = Object.values(data2?.results ?? {});
-      const complete = data2?.success === true && entries.length > 0 && entries.every((r) => typeof r.synced === "number" && (r.errors ?? 0) === 0);
-      return textResult({ source: a.source, completed: complete, result: data2, finished_at: complete ? (/* @__PURE__ */ new Date()).toISOString() : null }, {});
+      if (a.source === "quickbooks") {
+        let q = sb.from("quickbooks_sync_history").select("id,realm_id,status,started_at,completed_at").eq("user_id", ctx.getUserId()).order("started_at", { ascending: false }).limit(20);
+        if (a.realm_id) q = q.eq("realm_id", a.realm_id);
+        const { data: data2, error: error2 } = await q;
+        if (error2) throw error2;
+        return textResult({ source: a.source, history: data2 ?? [], sync_started: false }, {});
+      }
+      const table = a.source === "deals" ? "deals" : "metric_manual_inputs";
+      const { data, error } = await sb.from(table).select("updated_at").eq("company_id", company).order("updated_at", { ascending: false }).limit(1);
+      if (error) throw error;
+      return textResult({ source: a.source, read_at: (/* @__PURE__ */ new Date()).toISOString(), latest_update: data?.[0]?.updated_at ?? null, no_write: true }, {});
+    } catch (e) {
+      return errorResult(String(e?.message ?? e));
     }
-    const table = a.source === "deals" ? "deals" : "metric_manual_inputs";
-    const { data, error } = await sb.from(table).select("updated_at").eq("company_id", company).order("updated_at", { ascending: false }).limit(1);
-    if (error) throw error;
-    return textResult({ source: a.source, completed: true, read_at: (/* @__PURE__ */ new Date()).toISOString(), latest_update: data?.[0]?.updated_at ?? null, no_write: true }, {});
-  } catch (e) {
-    return errorResult(String(e?.message ?? e));
   }
-} });
+});
 
 // src/lib/mcp/tools/manage-insights-formula.ts
 init_define_import_meta_env();
@@ -1519,7 +1511,7 @@ import { defineTool as defineTool6 } from "npm:@lovable.dev/mcp-js@3.0.0";
 import { z as z8 } from "npm:zod@^3.23.0";
 init_insightsReports2();
 init_insightsAccess();
-var manage_insights_formula_default = defineTool6({ name: "manage_insights_formula", title: "Read, create, edit or delete custom formulas", description: "Read an existing custom_metrics definition or preview/save a full replacement with a stable metric_id. value=null deletes an unreferenced metric; remove it from tiles first. Formula AST uses number, source, widget, field, operator or function nodes from the app formula builder. Formulas only READ their source values, including QuickBooks; never write accounting records or override live tiles. Expected_before is the previous editable definition, null for create; explicit confirmation, James identity, existing owner permissions and atomic reversible audit apply. Use customMetricId in a new report KPI templateConfig to reference it. Unsupported dependencies return a clear missing-data reason, not a guessed value.", inputSchema: { metric_id: z8.string().uuid(), action: z8.enum(["read", "write"]).default("read"), value: z8.object({ name: z8.string().min(1).max(160), description: z8.string().nullable(), formula: z8.unknown(), result_type: z8.enum(["number", "currency", "percentage"]), format_options: z8.record(z8.unknown()) }).strict().nullable().optional(), expected_before: z8.unknown().optional(), mode: z8.enum(["preview", "save"]).default("preview"), confirm: z8.boolean().default(false), revert_change_id: z8.string().uuid().optional() }, annotations: { readOnlyHint: false, destructiveHint: true, openWorldHint: false }, handler: async (a, ctx) => {
+var manage_insights_formula_default = defineTool6({ name: "manage_insights_formula", title: "Read, create, edit or delete custom formulas", description: "READ/PREVIEW ONLY in this revision. Live saves are disabled under James\u2019s no-data-impact instruction; do not claim they succeeded. Read an existing custom_metrics definition or preview/save a full replacement with a stable metric_id. value=null deletes an unreferenced metric; remove it from tiles first. Formula AST uses number, source, widget, field, operator or function nodes from the app formula builder. Formulas only READ their source values, including QuickBooks; never write accounting records or override live tiles. Expected_before is the previous editable definition, null for create; explicit confirmation, James identity, existing owner permissions and atomic reversible audit apply. Use customMetricId in a new report KPI templateConfig to reference it. Unsupported dependencies return a clear missing-data reason, not a guessed value.", inputSchema: { metric_id: z8.string().uuid(), action: z8.enum(["read", "write"]).default("read"), value: z8.object({ name: z8.string().min(1).max(160), description: z8.string().nullable(), formula: z8.unknown(), result_type: z8.enum(["number", "currency", "percentage"]), format_options: z8.record(z8.unknown()) }).strict().nullable().optional(), expected_before: z8.unknown().optional(), mode: z8.enum(["preview", "save"]).default("preview"), confirm: z8.boolean().default(false), revert_change_id: z8.string().uuid().optional() }, annotations: { readOnlyHint: false, destructiveHint: true, openWorldHint: false }, handler: async (a, ctx) => {
   const err = requireAuth(ctx);
   if (err) return err;
   try {
@@ -1529,6 +1521,7 @@ var manage_insights_formula_default = defineTool6({ name: "manage_insights_formu
       if (error2) throw error2;
       return textResult({ metric: data2 ?? null }, {});
     }
+    if (a.mode === "save") return errorResult("Live formula changes are disabled: only read and preview are available");
     if (a.value) assertFormula(a.value.formula);
     if (a.value === void 0 && !a.revert_change_id) return errorResult("Provide value (null to delete)");
     const { data, error } = await sb.rpc("mcp_manage_insights_formula", { _company_id: company, _id: a.metric_id, _value: a.value ?? null, _expected: a.expected_before ?? null, _dry_run: a.mode === "preview", _confirm: a.confirm, _revert_id: a.revert_change_id ?? null });
@@ -1545,17 +1538,18 @@ import { defineTool as defineTool7 } from "npm:@lovable.dev/mcp-js@3.0.0";
 import { z as z9 } from "npm:zod@^3.23.0";
 init_insightsReports2();
 var gridSchema = z9.array(z9.object({ i: z9.string().min(1).max(100), x: z9.number().int().min(0).max(11), y: z9.number().int().min(0).max(1e4), w: z9.number().int().min(1).max(12), h: z9.number().int().min(1).max(100), minW: z9.number().int().min(1).max(12).optional(), minH: z9.number().int().min(1).max(100).optional(), maxW: z9.number().int().min(1).max(12).optional(), maxH: z9.number().int().min(1).max(100).optional(), static: z9.boolean().optional(), isDraggable: z9.boolean().optional(), isResizable: z9.boolean().optional() }).strict().refine((r) => r.x + r.w <= 12, "Grid item exceeds 12 columns")).max(200).refine((rows) => new Set(rows.map((r) => r.i)).size === rows.length, "Duplicate grid IDs");
-var manage_insights_page_default = defineTool7({ name: "manage_insights_page", title: "Read or edit Agenda and saved widget grids", description: "Agenda reads/edits its exact month/quarter editor JSON in insights_agenda. Grid reads/edits existing dashboard_grid_layouts positions and sizes, including management-review, respecting existing dashboard IDs and widget IDs; discover them with list_insights_dashboards. Does not create code-defined widgets, change calculation sources or override any QuickBooks actual. UI may reconcile unrecognized widget IDs, so preserve IDs. Preview default, expected_before, James-only confirmed writes and atomic audit/revert. key=YYYY-MM/YYYY-QN for Agenda, dashboard grid ID for grid. Existing report tabs use manage_insights_dashboard_layout and report content tools. Forecasts/Key Metrics code-defined structure is not editable here.", inputSchema: { target: z9.enum(["agenda", "grid"]), key: z9.string().min(1).max(100), action: z9.enum(["read", "edit"]).default("read"), value: z9.unknown().optional(), expected_before: z9.unknown().optional(), mode: z9.enum(["preview", "save"]).default("preview"), confirm: z9.boolean().default(false), revert_change_id: z9.string().uuid().optional() }, annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: false }, handler: async (a, ctx) => {
+var manage_insights_page_default = defineTool7({ name: "manage_insights_page", title: "Read or edit Agenda and saved widget grids", description: "READ/PREVIEW ONLY in this revision. Live saves are disabled under James\u2019s no-data-impact instruction; do not claim they succeeded. Agenda reads/edits its exact month/quarter editor JSON in insights_agenda. Grid reads/edits existing dashboard_grid_layouts positions and sizes, including management-review, respecting existing dashboard IDs and widget IDs; discover them with list_insights_dashboards. Does not create code-defined widgets, change calculation sources or override any QuickBooks actual. UI may reconcile unrecognized widget IDs, so preserve IDs. Preview default, expected_before, James-only confirmed writes and atomic audit/revert. key=YYYY-MM/YYYY-QN for Agenda, dashboard grid ID for grid. Existing report tabs use manage_insights_dashboard_layout and report content tools. Forecasts/Key Metrics code-defined structure is not editable here.", inputSchema: { target: z9.enum(["agenda", "grid"]), key: z9.string().min(1).max(100), action: z9.enum(["read", "edit"]).default("read"), value: z9.unknown().optional(), expected_before: z9.unknown().optional(), mode: z9.enum(["preview", "save"]).default("preview"), confirm: z9.boolean().default(false), revert_change_id: z9.string().uuid().optional() }, annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: false }, handler: async (a, ctx) => {
   const err = requireAuth(ctx);
   if (err) return err;
   try {
     const sb = supabaseForUser(ctx), company = await reportCompany(sb, ctx);
     if (a.action === "read") {
-      let q = a.target === "grid" ? sb.from("dashboard_grid_layouts").select("*").eq("company_id", company).eq("dashboard_id", a.key) : sb.from("insights_agenda").select("*").eq("company_id", company).eq("period_key", a.key).eq("period_type", a.key.includes("Q") ? "quarter" : "month");
+      const q = a.target === "grid" ? sb.from("dashboard_grid_layouts").select("*").eq("company_id", company).eq("dashboard_id", a.key) : sb.from("insights_agenda").select("*").eq("company_id", company).eq("period_key", a.key).eq("period_type", a.key.includes("Q") ? "quarter" : "month");
       const { data: data2, error: error2 } = await q.maybeSingle();
       if (error2) throw error2;
       return textResult({ target: a.target, key: a.key, record: data2 ?? null, expected_before: a.target === "grid" ? data2?.layout ?? null : data2?.content_json ?? null }, {});
     }
+    if (a.mode === "save") return errorResult("Live page changes are disabled: only read and preview are available");
     if (!a.revert_change_id) {
       if (a.value === void 0) return errorResult("Provide a value");
       if (a.target === "grid") gridSchema.parse(a.value);
@@ -1576,7 +1570,7 @@ import { z as z10 } from "npm:zod@^3.23.0";
 init_insightsReports2();
 init_dashboardPeriods();
 init_insightsReports();
-var get_insights_dashboard_tab_default = defineTool8({ name: "get_insights_dashboard_tab", title: "Read Insights report tabs", description: "Read JT/JM/SW or a custom report tab in management-review. Returns saved report content, visible KPI values/targets, sources, definitions, notes and submission locks for a month/quarter. Custom dates recalculate the specified report's widgets; pass report_period to choose its saved widget configuration. Cached reads only, no sync. Unsupported templates/embedded resolvers explicitly report null; never treat stored placeholders as actuals.", inputSchema: { tab: z10.union([reportTabSchema, z10.literal("all")]).default("all"), view: z10.enum(["month", "quarter", "custom"]).default("month"), period: z10.string().optional(), report_period: z10.string().optional(), from: z10.string().optional(), to: z10.string().optional() }, annotations: { readOnlyHint: true, idempotentHint: true, openWorldHint: false }, handler: async ({ tab, view, period, report_period, from, to }, ctx) => {
+var get_insights_dashboard_tab_default = defineTool8({ name: "get_insights_dashboard_tab", title: "Read Insights report tabs", description: "Read JT/JM/SW or a custom report tab in management-review. Returns saved report content, visible KPI values/targets, sources, definitions, notes and submission locks for a month/quarter. Custom dates read a separate custom-range report; optionally pass report_period to borrow a saved month/quarter widget configuration, with original configuration provenance. Drafts are returned separately, never substituted for saved content. Cached reads only, no sync. Unsupported templates/embedded resolvers explicitly report null; never treat stored placeholders as actuals.", inputSchema: { tab: z10.union([reportTabSchema, z10.literal("all")]).default("all"), view: z10.enum(["month", "quarter", "custom"]).default("month"), period: z10.string().optional(), report_period: z10.string().optional(), from: z10.string().optional(), to: z10.string().optional() }, annotations: { readOnlyHint: true, idempotentHint: true, openWorldHint: false }, handler: async ({ tab, view, period, report_period, from, to }, ctx) => {
   const err = requireAuth(ctx);
   if (err) return err;
   try {

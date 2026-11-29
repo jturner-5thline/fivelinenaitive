@@ -1,5 +1,34 @@
 # Insights report MCP
 
+## November 29 expansion — held at read/preview
+
+James stopped further data-impacting work. No production reports, accounting figures, draft rows, overrides, formulas, locks or Agenda records were changed during verification; no provider sync or communications ran. Three additive database changes were applied before that instruction, adding empty draft/override stores, read-only unified history and narrow operation functions. The later repair migration was declined and was not executed. Automatic draft UI changes were removed; existing report UI behavior was restored. No new services or dependencies were enabled.
+
+### New tools
+- `list_insights_report_versions`: reads original retained snapshots by exact UI report key, including full content, author and date.
+- `manage_insights_report_draft`: reads separate drafts and previews edits/finalization/discard; **live mutations are disabled**.
+- `set_insights_report_lock`: reads submission status and previews lock changes; **live mutations are disabled**.
+- `set_insights_metric_override`: previews alternatives for known non-accounting sources; **live mutations are disabled**, so no override flags have been enabled in the UI.
+- `manage_insights_formula`: reads or previews app-formula definitions; **live mutations are disabled**.
+- `manage_insights_page`: reads/previews Agenda editor JSON and existing widget-grid positions/sizes; **live mutations are disabled**.
+- `refresh_insights_data`: reads freshness/history only; **provider refresh is disabled** because a pull changes local caches.
+
+Existing tools remain available with their established confirmation/permissions. The shared OAuth Data API client now rejects any non-read request to `quickbooks_*` or `qbo_*` tables. Report validation checks old and new source bindings so an accounting tile cannot become manual by stripping its source metadata. Accounting and unknown-lineage overrides are not enabled. This is server-side enforcement, not only tool copy; it does not promise a completed audit of every possible indirect source dependency in the application.
+
+### JT missing-period finding
+UI and connector use identical keys in `company_settings.fpa_dashboard_config`. October 2026, November 2026 and Q4 2026 have no saved JT blob and are also empty in the signed-in preview. Q3 2026 is populated and locked; the actual caller-scoped connector reader returned 2,908 narrative characters and six KPI values: 18, 3, $92,000,000, $15,500,000, 2, $9,800,000. The UI displayed its saved narrative. No prior period was copied into a missing period. In-memory edits are inaccessible to remote MCP until a separate draft store is safely enabled.
+
+### Remaining gaps / blockers
+- Automatic persistent drafts, finalization/revert hardening, non-QuickBooks override UI flags, lock/formula/Agenda/grid saves and provider pulls are held by the explicit no-data-impact instruction. Backend repairs and live write verification require renewed authorization; no refused migration is retried.
+- Embedded full dashboards/charts and generic QuickBooks/HubSpot tile sources still require canonical server fetch/compute extraction; missing caches or unsupported sources remain explicit null with a reason, never fabricated zero. Both specialized templates now have readers (TTM and Sales & Clients); deal scalar/chart reductions and report formula reads were extended.
+- Formula source/widget references and deal fields can be resolved; raw accounting field formulas without an exact shared resolver are explicitly unavailable. Formula tile rendering in the existing UI has not been redesigned.
+- Forecasts/Key Metrics and other code-defined tabs/widgets cannot yet be added/removed/renamed via the grid store. Grid IDs are reconciled with code-defined widget inventories. Collaboration comments remain separate and unsupported for edits.
+- Custom-range report reads use their own exact key; `report_period` optionally borrows a saved configuration. Custom-range editing/UI selection is not fully implemented or verified.
+- The existing published MCP revision is unchanged until republish and connector refresh. No publish was run.
+
+### Verification in this expansion
+234 connector tests passed, including 16 new no-write/provenance/date/formula regression tests. Changed-file lint and automatic type/build passed. Signed-in preview checked at 1530×845 and 390×844 with browser write requests blocked; November/Q4 empty, Q3 populated/locked, no runtime errors. Mobile app header overlap is pre-existing. Production readback confirmed zero new draft/override/audit rows. The first new transaction definitions compiled in an isolated PostgreSQL database before application; later live mutation/revert/tenant flows were not exercised after the stop instruction. This expansion is **implemented partially, not fully verified or complete**.
+
 Four new tools extend the existing authenticated server; no new auth, backend, provider, or external service was enabled.
 
 - `get_insights_dashboard_tab`: read `management-review` report content, visible KPIs/targets, sources, definition, section notes, lock state and raw saved fields. `tab`: jt, jm, sw, all, or custom-<slug>. `view`: month/quarter/custom. For custom dates provide `report_period` to select the saved widget configuration.

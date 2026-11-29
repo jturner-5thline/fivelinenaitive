@@ -19,7 +19,7 @@
       {
         "name": "manage_insights_report_draft",
         "title": "Read, edit, finalize or discard report drafts",
-        "description": "Separate persistent JT/JM/SW/custom-date draft, never the saved report. Read returns draft content and base saved content. Edit replaces the complete draft with expected_before; finalize saves it atomically only if its base saved report has not changed; discard removes only the draft. Preview default and explicit confirmation required for mutations. Caller must be James for OAuth writes; all actions preserve workspace permissions and submission locks. Monthly/quarterly/custom period YYYY-MM, YYYY-QN or YYYY-MM-DD..YYYY-MM-DD.",
+        "description": "READ/PREVIEW ONLY in this revision. Live saves are disabled under James’s no-data-impact instruction; do not claim they succeeded. Separate persistent JT/JM/SW/custom-date draft, never the saved report. Read returns draft content and base saved content. Edit replaces the complete draft with expected_before; finalize saves it atomically only if its base saved report has not changed; discard removes only the draft. Preview default and explicit confirmation required for mutations. Caller must be James for OAuth writes; all actions preserve workspace permissions and submission locks. Monthly/quarterly/custom period YYYY-MM, YYYY-QN or YYYY-MM-DD..YYYY-MM-DD.",
         "annotations": {
           "readOnlyHint": false,
           "destructiveHint": false,
@@ -80,7 +80,7 @@
       {
         "name": "set_insights_metric_override",
         "title": "Set or remove a non-QuickBooks override",
-        "description": "Preview/save an explicitly flagged manual alternative for an existing report tile. Does not change its live actual. Only verified non-QuickBooks sources (Brand Awareness, Debt stage metrics, utilization, FinServ client count/MRR) are eligible. QuickBooks sources, accounting ratios, formulas and unknown source lineage are rejected server-side, including on revert. value=null removes an override. Read override and live value in get_insights_dashboard_tab; pass expected_before as {value,reason} or null. Requires confirmation, James OAuth identity, current unlocked report and atomic audit.",
+        "description": "READ/PREVIEW ONLY in this revision. Live saves are disabled under James’s no-data-impact instruction; do not claim they succeeded. Preview/save an explicitly flagged manual alternative for an existing report tile. Does not change its live actual. Only verified non-QuickBooks sources (Brand Awareness, Debt stage metrics, utilization, FinServ client count/MRR) are eligible. QuickBooks sources, accounting ratios, formulas and unknown source lineage are rejected server-side, including on revert. value=null removes an override. Read override and live value in get_insights_dashboard_tab; pass expected_before as {value,reason} or null. Requires confirmation, James OAuth identity, current unlocked report and atomic audit.",
         "annotations": {
           "readOnlyHint": false,
           "destructiveHint": false,
@@ -149,7 +149,7 @@
       {
         "name": "set_insights_report_lock",
         "title": "Read, lock or unlock an Insights report",
-        "description": "Read submission status or preview/save a submitted lock or draft unlock for one report period. James-only lock changes, expected_before is current status string or null. Every change is atomic/audited and can be reverted with its change ID. No submission email is sent. Locked reports cannot be edited, overridden, drafted or finalized.",
+        "description": "READ/PREVIEW ONLY in this revision. Live saves are disabled under James’s no-data-impact instruction; do not claim they succeeded. Read submission status or preview/save a submitted lock or draft unlock for one report period. James-only lock changes, expected_before is current status string or null. Every change is atomic/audited and can be reverted with its change ID. No submission email is sent. Locked reports cannot be edited, overridden, drafted or finalized.",
         "annotations": {
           "readOnlyHint": false,
           "destructiveHint": false,
@@ -253,12 +253,12 @@
       },
       {
         "name": "refresh_insights_data",
-        "title": "Refresh or inspect Insights data freshness",
-        "description": "Read status by default. With explicit confirm, pull one bounded QuickBooks realm/month P&L refresh or one Harvest import page using existing authenticated provider sync functions. Never sends data to QuickBooks; only refreshes local caches from provider reads. Harvest done=false means pending: call again to continue, dashboard totals switch only after done=true. Deals/manual-input refresh is a fresh database read, not an external import or write. No success is reported for pending or failed work; status includes original provider response. Does not send emails, execute agents or route deals.",
+        "title": "Inspect Insights data freshness (sync held)",
+        "description": "Read-only freshness status for QuickBooks, Harvest, deals or manual inputs. Provider refresh is currently DISABLED because James requested no data impact: pulling providers changes local caches. Refresh requests return an explicit error even if confirmed. This tool never writes to QuickBooks, never changes any local figures, never starts an import, and never reports an unexecuted sync as completed. Existing provider sync history/state is returned as-is.",
         "annotations": {
-          "readOnlyHint": false,
-          "destructiveHint": false,
-          "openWorldHint": true
+          "readOnlyHint": true,
+          "idempotentHint": true,
+          "openWorldHint": false
         },
         "inputSchema": {
           "type": "object",
@@ -304,7 +304,7 @@
       {
         "name": "manage_insights_formula",
         "title": "Read, create, edit or delete custom formulas",
-        "description": "Read an existing custom_metrics definition or preview/save a full replacement with a stable metric_id. value=null deletes an unreferenced metric; remove it from tiles first. Formula AST uses number, source, widget, field, operator or function nodes from the app formula builder. Formulas only READ their source values, including QuickBooks; never write accounting records or override live tiles. Expected_before is the previous editable definition, null for create; explicit confirmation, James identity, existing owner permissions and atomic reversible audit apply. Use customMetricId in a new report KPI templateConfig to reference it. Unsupported dependencies return a clear missing-data reason, not a guessed value.",
+        "description": "READ/PREVIEW ONLY in this revision. Live saves are disabled under James’s no-data-impact instruction; do not claim they succeeded. Read an existing custom_metrics definition or preview/save a full replacement with a stable metric_id. value=null deletes an unreferenced metric; remove it from tiles first. Formula AST uses number, source, widget, field, operator or function nodes from the app formula builder. Formulas only READ their source values, including QuickBooks; never write accounting records or override live tiles. Expected_before is the previous editable definition, null for create; explicit confirmation, James identity, existing owner permissions and atomic reversible audit apply. Use customMetricId in a new report KPI templateConfig to reference it. Unsupported dependencies return a clear missing-data reason, not a guessed value.",
         "annotations": {
           "readOnlyHint": false,
           "destructiveHint": true,
@@ -397,7 +397,7 @@
       {
         "name": "manage_insights_page",
         "title": "Read or edit Agenda and saved widget grids",
-        "description": "Agenda reads/edits its exact month/quarter editor JSON in insights_agenda. Grid reads/edits existing dashboard_grid_layouts positions and sizes, including management-review, respecting existing dashboard IDs and widget IDs; discover them with list_insights_dashboards. Does not create code-defined widgets, change calculation sources or override any QuickBooks actual. UI may reconcile unrecognized widget IDs, so preserve IDs. Preview default, expected_before, James-only confirmed writes and atomic audit/revert. key=YYYY-MM/YYYY-QN for Agenda, dashboard grid ID for grid. Existing report tabs use manage_insights_dashboard_layout and report content tools. Forecasts/Key Metrics code-defined structure is not editable here.",
+        "description": "READ/PREVIEW ONLY in this revision. Live saves are disabled under James’s no-data-impact instruction; do not claim they succeeded. Agenda reads/edits its exact month/quarter editor JSON in insights_agenda. Grid reads/edits existing dashboard_grid_layouts positions and sizes, including management-review, respecting existing dashboard IDs and widget IDs; discover them with list_insights_dashboards. Does not create code-defined widgets, change calculation sources or override any QuickBooks actual. UI may reconcile unrecognized widget IDs, so preserve IDs. Preview default, expected_before, James-only confirmed writes and atomic audit/revert. key=YYYY-MM/YYYY-QN for Agenda, dashboard grid ID for grid. Existing report tabs use manage_insights_dashboard_layout and report content tools. Forecasts/Key Metrics code-defined structure is not editable here.",
         "annotations": {
           "readOnlyHint": false,
           "destructiveHint": false,
@@ -457,7 +457,7 @@
       {
         "name": "get_insights_dashboard_tab",
         "title": "Read Insights report tabs",
-        "description": "Read JT/JM/SW or a custom report tab in management-review. Returns saved report content, visible KPI values/targets, sources, definitions, notes and submission locks for a month/quarter. Custom dates recalculate the specified report's widgets; pass report_period to choose its saved widget configuration. Cached reads only, no sync. Unsupported templates/embedded resolvers explicitly report null; never treat stored placeholders as actuals.",
+        "description": "Read JT/JM/SW or a custom report tab in management-review. Returns saved report content, visible KPI values/targets, sources, definitions, notes and submission locks for a month/quarter. Custom dates read a separate custom-range report; optionally pass report_period to borrow a saved month/quarter widget configuration, with original configuration provenance. Drafts are returned separately, never substituted for saved content. Cached reads only, no sync. Unsupported templates/embedded resolvers explicitly report null; never treat stored placeholders as actuals.",
         "annotations": {
           "readOnlyHint": true,
           "idempotentHint": true,
