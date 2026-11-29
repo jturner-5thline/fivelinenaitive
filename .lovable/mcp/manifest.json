@@ -17,6 +17,444 @@
     },
     "tools": [
       {
+        "name": "manage_insights_report_draft",
+        "title": "Read, edit, finalize or discard report drafts",
+        "description": "Separate persistent JT/JM/SW/custom-date draft, never the saved report. Read returns draft content and base saved content. Edit replaces the complete draft with expected_before; finalize saves it atomically only if its base saved report has not changed; discard removes only the draft. Preview default and explicit confirmation required for mutations. Caller must be James for OAuth writes; all actions preserve workspace permissions and submission locks. Monthly/quarterly/custom period YYYY-MM, YYYY-QN or YYYY-MM-DD..YYYY-MM-DD.",
+        "annotations": {
+          "readOnlyHint": false,
+          "destructiveHint": false,
+          "openWorldHint": false
+        },
+        "inputSchema": {
+          "type": "object",
+          "properties": {
+            "tab": {
+              "type": "string",
+              "pattern": "^(jt|jm|sw|custom-[a-z0-9-]{1,60})$"
+            },
+            "period": {
+              "type": "string",
+              "pattern": "^(20\\d{2}-(0[1-9]|1[0-2]|Q[1-4])|20\\d{2}-\\d{2}-\\d{2}\\.\\.20\\d{2}-\\d{2}-\\d{2})$"
+            },
+            "action": {
+              "type": "string",
+              "enum": [
+                "read",
+                "edit",
+                "finalize",
+                "discard"
+              ],
+              "default": "read"
+            },
+            "content": {
+              "type": "object",
+              "additionalProperties": {}
+            },
+            "expected_before": {},
+            "mode": {
+              "type": "string",
+              "enum": [
+                "preview",
+                "save"
+              ],
+              "default": "preview"
+            },
+            "confirm": {
+              "type": "boolean",
+              "default": false
+            },
+            "revert_change_id": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          "required": [
+            "tab",
+            "period"
+          ],
+          "additionalProperties": false,
+          "$schema": "http://json-schema.org/draft-07/schema#"
+        },
+        "outputSchema": null
+      },
+      {
+        "name": "set_insights_metric_override",
+        "title": "Set or remove a non-QuickBooks override",
+        "description": "Preview/save an explicitly flagged manual alternative for an existing report tile. Does not change its live actual. Only verified non-QuickBooks sources (Brand Awareness, Debt stage metrics, utilization, FinServ client count/MRR) are eligible. QuickBooks sources, accounting ratios, formulas and unknown source lineage are rejected server-side, including on revert. value=null removes an override. Read override and live value in get_insights_dashboard_tab; pass expected_before as {value,reason} or null. Requires confirmation, James OAuth identity, current unlocked report and atomic audit.",
+        "annotations": {
+          "readOnlyHint": false,
+          "destructiveHint": false,
+          "openWorldHint": false
+        },
+        "inputSchema": {
+          "type": "object",
+          "properties": {
+            "tab": {
+              "type": "string",
+              "pattern": "^(jt|jm|sw|custom-[a-z0-9-]{1,60})$"
+            },
+            "period": {
+              "type": "string",
+              "pattern": "^(20\\d{2}-(0[1-9]|1[0-2]|Q[1-4])|20\\d{2}-\\d{2}-\\d{2}\\.\\.20\\d{2}-\\d{2}-\\d{2})$"
+            },
+            "tile_id": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 100
+            },
+            "value": {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "reason": {
+              "type": "string",
+              "maxLength": 2000,
+              "default": ""
+            },
+            "expected_before": {},
+            "mode": {
+              "type": "string",
+              "enum": [
+                "preview",
+                "save"
+              ],
+              "default": "preview"
+            },
+            "confirm": {
+              "type": "boolean",
+              "default": false
+            },
+            "revert_change_id": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          "required": [
+            "tab",
+            "period",
+            "tile_id",
+            "value"
+          ],
+          "additionalProperties": false,
+          "$schema": "http://json-schema.org/draft-07/schema#"
+        },
+        "outputSchema": null
+      },
+      {
+        "name": "set_insights_report_lock",
+        "title": "Read, lock or unlock an Insights report",
+        "description": "Read submission status or preview/save a submitted lock or draft unlock for one report period. James-only lock changes, expected_before is current status string or null. Every change is atomic/audited and can be reverted with its change ID. No submission email is sent. Locked reports cannot be edited, overridden, drafted or finalized.",
+        "annotations": {
+          "readOnlyHint": false,
+          "destructiveHint": false,
+          "openWorldHint": false
+        },
+        "inputSchema": {
+          "type": "object",
+          "properties": {
+            "tab": {
+              "type": "string",
+              "pattern": "^(jt|jm|sw|custom-[a-z0-9-]{1,60})$"
+            },
+            "period": {
+              "type": "string",
+              "pattern": "^(20\\d{2}-(0[1-9]|1[0-2]|Q[1-4])|20\\d{2}-\\d{2}-\\d{2}\\.\\.20\\d{2}-\\d{2}-\\d{2})$"
+            },
+            "status": {
+              "type": "string",
+              "enum": [
+                "draft",
+                "submitted"
+              ]
+            },
+            "expected_before": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "mode": {
+              "type": "string",
+              "enum": [
+                "read",
+                "preview",
+                "save"
+              ],
+              "default": "read"
+            },
+            "confirm": {
+              "type": "boolean",
+              "default": false
+            },
+            "revert_change_id": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          "required": [
+            "tab",
+            "period"
+          ],
+          "additionalProperties": false,
+          "$schema": "http://json-schema.org/draft-07/schema#"
+        },
+        "outputSchema": null
+      },
+      {
+        "name": "list_insights_report_versions",
+        "title": "Read original report version snapshots",
+        "description": "Read immutable original qir_report_versions with original author, timestamp, source and complete content. Exact UI key qir:report-N:<period slug>, not report-N alone. Historical snapshots are not current saved reports and not invented field-level change events. Pagination supports the complete retained history; version_id reads a specific snapshot. Existing snapshots may be absent because older UI history writes were not awaited.",
+        "annotations": {
+          "readOnlyHint": true,
+          "idempotentHint": true,
+          "openWorldHint": false
+        },
+        "inputSchema": {
+          "type": "object",
+          "properties": {
+            "tab": {
+              "type": "string",
+              "pattern": "^(jt|jm|sw|custom-[a-z0-9-]{1,60})$"
+            },
+            "period": {
+              "type": "string",
+              "pattern": "^(20\\d{2}-(0[1-9]|1[0-2]|Q[1-4])|20\\d{2}-\\d{2}-\\d{2}\\.\\.20\\d{2}-\\d{2}-\\d{2})$"
+            },
+            "version_id": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "limit": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 200,
+              "default": 50
+            },
+            "offset": {
+              "type": "integer",
+              "minimum": 0,
+              "default": 0
+            }
+          },
+          "required": [
+            "tab",
+            "period"
+          ],
+          "additionalProperties": false,
+          "$schema": "http://json-schema.org/draft-07/schema#"
+        },
+        "outputSchema": null
+      },
+      {
+        "name": "refresh_insights_data",
+        "title": "Refresh or inspect Insights data freshness",
+        "description": "Read status by default. With explicit confirm, pull one bounded QuickBooks realm/month P&L refresh or one Harvest import page using existing authenticated provider sync functions. Never sends data to QuickBooks; only refreshes local caches from provider reads. Harvest done=false means pending: call again to continue, dashboard totals switch only after done=true. Deals/manual-input refresh is a fresh database read, not an external import or write. No success is reported for pending or failed work; status includes original provider response. Does not send emails, execute agents or route deals.",
+        "annotations": {
+          "readOnlyHint": false,
+          "destructiveHint": false,
+          "openWorldHint": true
+        },
+        "inputSchema": {
+          "type": "object",
+          "properties": {
+            "source": {
+              "type": "string",
+              "enum": [
+                "quickbooks",
+                "harvest",
+                "deals",
+                "manual_inputs"
+              ]
+            },
+            "action": {
+              "type": "string",
+              "enum": [
+                "status",
+                "refresh"
+              ],
+              "default": "status"
+            },
+            "realm_id": {
+              "type": "string",
+              "pattern": "^\\d{1,30}$"
+            },
+            "period": {
+              "type": "string",
+              "pattern": "^20\\d{2}-(0[1-9]|1[0-2])$"
+            },
+            "confirm": {
+              "type": "boolean",
+              "default": false
+            }
+          },
+          "required": [
+            "source"
+          ],
+          "additionalProperties": false,
+          "$schema": "http://json-schema.org/draft-07/schema#"
+        },
+        "outputSchema": null
+      },
+      {
+        "name": "manage_insights_formula",
+        "title": "Read, create, edit or delete custom formulas",
+        "description": "Read an existing custom_metrics definition or preview/save a full replacement with a stable metric_id. value=null deletes an unreferenced metric; remove it from tiles first. Formula AST uses number, source, widget, field, operator or function nodes from the app formula builder. Formulas only READ their source values, including QuickBooks; never write accounting records or override live tiles. Expected_before is the previous editable definition, null for create; explicit confirmation, James identity, existing owner permissions and atomic reversible audit apply. Use customMetricId in a new report KPI templateConfig to reference it. Unsupported dependencies return a clear missing-data reason, not a guessed value.",
+        "annotations": {
+          "readOnlyHint": false,
+          "destructiveHint": true,
+          "openWorldHint": false
+        },
+        "inputSchema": {
+          "type": "object",
+          "properties": {
+            "metric_id": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "action": {
+              "type": "string",
+              "enum": [
+                "read",
+                "write"
+              ],
+              "default": "read"
+            },
+            "value": {
+              "anyOf": [
+                {
+                  "type": "object",
+                  "properties": {
+                    "name": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 160
+                    },
+                    "description": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "formula": {},
+                    "result_type": {
+                      "type": "string",
+                      "enum": [
+                        "number",
+                        "currency",
+                        "percentage"
+                      ]
+                    },
+                    "format_options": {
+                      "type": "object",
+                      "additionalProperties": {}
+                    }
+                  },
+                  "required": [
+                    "name",
+                    "description",
+                    "result_type",
+                    "format_options"
+                  ],
+                  "additionalProperties": false
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "expected_before": {},
+            "mode": {
+              "type": "string",
+              "enum": [
+                "preview",
+                "save"
+              ],
+              "default": "preview"
+            },
+            "confirm": {
+              "type": "boolean",
+              "default": false
+            },
+            "revert_change_id": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          "required": [
+            "metric_id"
+          ],
+          "additionalProperties": false,
+          "$schema": "http://json-schema.org/draft-07/schema#"
+        },
+        "outputSchema": null
+      },
+      {
+        "name": "manage_insights_page",
+        "title": "Read or edit Agenda and saved widget grids",
+        "description": "Agenda reads/edits its exact month/quarter editor JSON in insights_agenda. Grid reads/edits existing dashboard_grid_layouts positions and sizes, including management-review, respecting existing dashboard IDs and widget IDs; discover them with list_insights_dashboards. Does not create code-defined widgets, change calculation sources or override any QuickBooks actual. UI may reconcile unrecognized widget IDs, so preserve IDs. Preview default, expected_before, James-only confirmed writes and atomic audit/revert. key=YYYY-MM/YYYY-QN for Agenda, dashboard grid ID for grid. Existing report tabs use manage_insights_dashboard_layout and report content tools. Forecasts/Key Metrics code-defined structure is not editable here.",
+        "annotations": {
+          "readOnlyHint": false,
+          "destructiveHint": false,
+          "openWorldHint": false
+        },
+        "inputSchema": {
+          "type": "object",
+          "properties": {
+            "target": {
+              "type": "string",
+              "enum": [
+                "agenda",
+                "grid"
+              ]
+            },
+            "key": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 100
+            },
+            "action": {
+              "type": "string",
+              "enum": [
+                "read",
+                "edit"
+              ],
+              "default": "read"
+            },
+            "value": {},
+            "expected_before": {},
+            "mode": {
+              "type": "string",
+              "enum": [
+                "preview",
+                "save"
+              ],
+              "default": "preview"
+            },
+            "confirm": {
+              "type": "boolean",
+              "default": false
+            },
+            "revert_change_id": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          "required": [
+            "target",
+            "key"
+          ],
+          "additionalProperties": false,
+          "$schema": "http://json-schema.org/draft-07/schema#"
+        },
+        "outputSchema": null
+      },
+      {
         "name": "get_insights_dashboard_tab",
         "title": "Read Insights report tabs",
         "description": "Read JT/JM/SW or a custom report tab in management-review. Returns saved report content, visible KPI values/targets, sources, definitions, notes and submission locks for a month/quarter. Custom dates recalculate the specified report's widgets; pass report_period to choose its saved widget configuration. Cached reads only, no sync. Unsupported templates/embedded resolvers explicitly report null; never treat stored placeholders as actuals.",
@@ -87,7 +525,7 @@
             },
             "period": {
               "type": "string",
-              "pattern": "^20\\d{2}-(0[1-9]|1[0-2]|Q[1-4])$"
+              "pattern": "^(20\\d{2}-(0[1-9]|1[0-2]|Q[1-4])|20\\d{2}-\\d{2}-\\d{2}\\.\\.20\\d{2}-\\d{2}-\\d{2})$"
             },
             "target": {
               "type": "string",
@@ -201,7 +639,7 @@
       {
         "name": "list_insights_dashboard_changes",
         "title": "Read Insights report change history",
-        "description": "Read paginated atomic MCP change history for management-review report content, manual source inputs, section notes and tab layout: actor, before/after, timestamp and reversal links. History starts when these tools were installed; older UI report snapshots remain in qir_report_versions and are not synthesized. Use each change ID with its write tool's revert_change_id; stale reversals fail rather than overwrite later edits.",
+        "description": "Read paginated atomic MCP change history for management-review report content, manual source inputs, section notes and tab layout: actor, before/after, timestamp and reversal links. Includes all retained qir_report_versions as historical_snapshot entries with original dates/authors, not invented field-level changes. Those snapshots are read-only and reversible=false. Use each change ID with its write tool's revert_change_id; stale reversals fail rather than overwrite later edits.",
         "annotations": {
           "readOnlyHint": true,
           "idempotentHint": true,
