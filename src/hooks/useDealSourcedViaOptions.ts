@@ -3,6 +3,7 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { supabase } from '@/integrations/supabase/client';
 import { useAdminCompanyOverride } from '@/contexts/AdminCompanyOverrideContext';
 import { DEFAULT_DEAL_SOURCED_VIA_OPTIONS } from '@/constants/dealSourcedVia';
+import { resolveSourcedViaOptions, sanitizeSourcedViaOptions } from '@/lib/deals/dealOptions';
 
 const QUERY_KEY = ['deal-sourced-via-options'];
 
@@ -18,16 +19,7 @@ async function resolveCompanyId(override: string | null): Promise<string | null>
   return data?.company_id ?? null;
 }
 
-function sanitize(list: unknown): string[] {
-  if (!Array.isArray(list)) return [];
-  return Array.from(
-    new Set(
-      list
-        .map((v) => (typeof v === 'string' ? v.trim() : ''))
-        .filter((v) => v.length > 0),
-    ),
-  );
-}
+const sanitize = sanitizeSourcedViaOptions;
 
 /**
  * Returns the per-workspace "Sourced Via" options. Falls back to the built-in
@@ -57,8 +49,7 @@ export function useDealSourcedViaOptions() {
         .eq('company_id', companyId!)
         .maybeSingle();
       if (error) throw error;
-      const sanitized = sanitize((data as any)?.deal_sourced_via_options);
-      return sanitized.length > 0 ? sanitized : [...DEFAULT_DEAL_SOURCED_VIA_OPTIONS];
+      return resolveSourcedViaOptions((data as any)?.deal_sourced_via_options);
     },
   });
 

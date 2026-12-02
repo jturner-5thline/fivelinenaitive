@@ -20648,6 +20648,49 @@ export type Database = {
         }
         Relationships: []
       }
+      mcp_deal_create_log: {
+        Row: {
+          company_id: string | null
+          created_at: string
+          deal_id: string | null
+          id: string
+          idempotency_key: string
+          user_id: string
+        }
+        ComputedFields: never
+        Insert: {
+          company_id?: string | null
+          created_at?: string
+          deal_id?: string | null
+          id?: string
+          idempotency_key: string
+          user_id: string
+        }
+        Update: {
+          company_id?: string | null
+          created_at?: string
+          deal_id?: string | null
+          id?: string
+          idempotency_key?: string
+          user_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "mcp_deal_create_log_deal_id_fkey"
+            columns: ["deal_id"]
+            isOneToOne: false
+            referencedRelation: "deals"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "mcp_deal_create_log_deal_id_fkey"
+            columns: ["deal_id"]
+            isOneToOne: false
+            referencedRelation: "v_deal_owner_resolution"
+            referencedColumns: ["deal_id"]
+          },
+        ]
+      }
       mcp_lender_write_log: {
         Row: {
           action: string
@@ -32663,6 +32706,20 @@ export type Database = {
           p_mode?: string
           p_rows: Json
           p_source?: string
+        }
+        Returns: Json
+      }
+      mcp_create_deal: {
+        Args: {
+          p_aliases?: Json
+          p_allow_duplicate?: boolean
+          p_claap_meeting_id?: string
+          p_contacts?: Json
+          p_dry_run?: boolean
+          p_idempotency_key?: string
+          p_milestones?: Json
+          p_request?: Json
+          p_row: Json
         }
         Returns: Json
       }

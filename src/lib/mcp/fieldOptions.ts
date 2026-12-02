@@ -9,6 +9,10 @@ import { LOAN_TYPE_OPTIONS } from "../../constants/loanTypes";
 import { INDUSTRY_OPTIONS } from "../../constants/industries";
 import { GEO_OPTIONS } from "../../constants/geoOptions";
 import { LENDER_ATTACHMENT_CATEGORIES } from "./lenderAttachments";
+import { DEAL_OPTION_FIELDS, dealOptionList, loadDealSettings, type DealOptionField } from "./dealFieldOptions";
+
+/** Option keys whose lists are configured per workspace (need the caller's company). */
+export const WORKSPACE_OPTION_KEYS: readonly string[] = ["contacts.contact_type", "deals.deal_type", "deals.engagement_type", "deals.sourced_via", "deals.business_model"];
 
 export const DEFAULT_LENDER_TYPES = ["Bank", "Family Office", "Private Credit", "Revenue-Based", "Asset-Based", "SBA", "Buyer"] as const;
 export const APPETITE_STATUSES = ["active", "paused", "unknown"] as const;
@@ -23,6 +27,10 @@ export const FIELD_OPTION_KEYS = [
   "master_lenders.refinancing", "master_lenders.sub_debt", "master_lenders.appetite_status", "master_lenders.tier",
   "contacts.contact_type", "contacts.lifecycle_stage", "contacts.status", "lender_attachments.category",
   "channel_partners.stage", "deals.stage",
+  "deals.deal_type", "deals.engagement_type", "deals.sourced_via", "deals.business_model", "deals.exclusivity",
+  "deals.status", "deals.deal_class", "deals.client_type", "deals.opportunity_type", "deals.fee_type",
+  "deals.services_offered", "deals.lead_source", "deals.icp_category", "deals.prospect_type", "deals.owned_by",
+  "deals.dm_present", "deals.outcome", "deals.why_not_moving_forward",
 ] as const;
 export type FieldOptionKey = (typeof FIELD_OPTION_KEYS)[number];
 
@@ -81,6 +89,11 @@ async function distinctLenderValues(sb: SupabaseClient, column: string, csv: boo
 export interface FieldOptionList { key: FieldOptionKey; values: string[]; source: string; labels?: Record<string, string> }
 
 export async function loadFieldOptions(sb: SupabaseClient, key: FieldOptionKey, companyId?: string | null): Promise<FieldOptionList> {
+  if (key.startsWith("deals.") && key.slice(6) in DEAL_OPTION_FIELDS) {
+    const field = key.slice(6) as DealOptionField;
+    const settings = WORKSPACE_OPTION_KEYS.includes(key) ? await loadDealSettings(sb, companyId) : null;
+    return { key, ...dealOptionList(field, settings) };
+  }
   switch (key) {
     case "master_lenders.loan_types": return { key, values: [...LOAN_TYPE_OPTIONS], source: "Canonical loan type list used by the funding-source forms and filters." };
     case "master_lenders.industries":

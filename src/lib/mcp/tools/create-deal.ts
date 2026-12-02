@@ -1,0 +1,163 @@
+import { defineTool } from "@lovable.dev/mcp-js";
+import { z } from "zod";
+import { supabaseForUser, requireAuth, textResult, errorResult, withStageLabels } from "../supabase";
+import { callerCompanyId } from "../channelPartners";
+import { DATABASE_SIDE_EFFECTS, prepareCreateDeal, runPostCreateEffects, type CreateDealInput } from "../dealCreate";
+
+const uuid = z.string().uuid();
+const text = (max: number) => z.string().trim().max(max);
+const isoDate = z.string().regex(/^\d{4}-\d{2}-\d{2}/, "Use an ISO date (YYYY-MM-DD).");
+const money = z.number().nonnegative().max(1e12);
+
+export default defineTool({
+  name: "create_deal",
+  title: "Create deal",
+  description:
+    "Create a NEW deal exactly as the app's Create Deal form does: same defaults (Active pipeline, the workspace default stage or the pipeline's first stage), the same default milestones, Outstanding Items and data-room checklists, workflows, HubSpot sync, notifications and webhooks. dry_run defaults to TRUE and returns the exact row, milestones, stage history, links and side effects without saving or notifying anyone; call again with dry_run:false after the user approves. Refuses when a deal with the same company name or alias exists (returns the matches) unless allow_duplicate:true. Pass idempotency_key so retries return the first result instead of creating twice. Option fields are validated against list_field_options (deals.*) with closest-match suggestions; allow_new_options:true saves an unlisted value for workspace-configurable lists without changing the list. Workspace and owner come from the signed-in user. Client contacts must already exist (create_contact first). Use update_deal for existing deals. Requires user approval.",
+  inputSchema: {
+    company: z.string().trim().min(1).max(300).describe("Deal / client company name (the deal title)."),
+    pipeline_id: uuid.optional().describe("Pipeline UUID (list_pipelines). Default: the workspace default (Active) pipeline."),
+    stage: z.string().trim().min(1).max(100).optional().describe("Stage id or display label within the chosen pipeline. Default: workspace default stage, else the pipeline's first stage."),
+    value: money.optional().describe("Deal amount in dollars (the form requires a non-zero amount)."),
+    status: z.string().trim().max(40).nullable().optional().describe("Deal status id or label (list_field_options deals.status); omit or null = No status."),
+    deal_type: z.array(z.string().trim().min(1).max(100)).max(20).optional().describe("Deal Type ids or labels (deals.deal_type). Drives the default checklists."),
+    engagement_type: text(100).optional().describe("Engagement id or label (deals.engagement_type). Default: first workspace option."),
+    sourced_via: text(120).optional().describe("Sourced Via (deals.sourced_via). Defaults to Referral when a referral source is given."),
+    business_model: text(120).optional().describe("Business Model (deals.business_model)."),
+    exclusivity: text(40).nullable().optional().describe("exclusive, non-exclusive or modified-exclusive (labels accepted)."),
+    deal_class: z.enum(["standard", "naitive", "finserv", "distressed"]).optional().describe("Default standard; distressed is required in, and only allowed in, the Distressed Debt pipeline."),
+    deal_owner: text(200).optional().describe("Deal Owner name or email; stored with the same label the form uses."),
+    deal_owner_user_id: uuid.optional().describe("Deal Owner workspace user id (list_workspace_users)."),
+    manager: text(200).optional().describe("Deal Manager name or email."),
+    analyst: text(200).optional(),
+    notes: z.string().trim().min(1).max(2000).optional().describe("Initial Status Note (the form requires one)."),
+    narrative: z.string().max(20000).optional(),
+    referred_by: text(200).optional().describe("Referral source display name (filled from referred_by_contact_id when omitted)."),
+    referred_by_contact_id: uuid.optional().describe("CRM contact who referred the deal."),
+    referred_by_crm_company_id: uuid.optional(),
+    referral_source_id: uuid.optional(),
+    referral_source_contact_id: uuid.optional(),
+    crm_company_id: uuid.optional().describe("CRM company to link (same workspace)."),
+    company_url: text(500).optional(),
+    contact: text(200).optional().describe("Primary contact name (defaults to the first client contact)."),
+    contact_info: text(300).optional(),
+    contact_email: text(300).optional(),
+    contact_title: text(200).optional(),
+    client_contacts: z.array(z.object({
+      contact_id: uuid.optional(),
+      email: z.string().trim().email().optional(),
+      role: text(100).optional(),
+    }).strict()).max(25).optional().describe("Existing CRM contacts to link as client contacts (by contact_id or email). Never creates contacts."),
+    aliases: z.array(z.string().trim().min(1).max(200)).max(25).optional().describe("Alternate names for meeting/email matching."),
+    claap_meeting_id: uuid.optional().describe("Claap meeting to link to the new deal (organizer/admin permission applies)."),
+    retainer_fee: money.optional(),
+    milestone_fee: money.optional(),
+    success_fee_percent: z.number().min(0).max(100).optional().describe("Percentage points (2.5 = 2.5%)."),
+    success_fee_minimum: money.nullable().optional(),
+    pre_signing_hours: z.number().min(0).max(100000).optional(),
+    post_signing_hours: z.number().min(0).max(100000).optional(),
+    closing_date: isoDate.nullable().optional(),
+    projected_close_date: isoDate.nullable().optional(),
+    is_flagged: z.boolean().optional(),
+    flag_notes: z.string().max(2000).nullable().optional(),
+    on_hold: z.boolean().optional(),
+    current_lender_id: uuid.optional().describe("Current funding source (master_lenders id)."),
+    tags: z.array(z.string().trim().min(1).max(60)).max(30).optional(),
+    // FinServ pipeline fields
+    client_type: text(100).optional(),
+    opportunity_type: text(100).optional(),
+    services_offered: z.array(z.string().trim().min(1).max(100)).max(20).optional(),
+    fee_type: text(100).optional(),
+    mrr: money.optional(),
+    one_time_revenue: money.optional(),
+    contract_start_date: isoDate.nullable().optional(),
+    contract_end_date: isoDate.nullable().optional(),
+    lead_source: text(100).optional(),
+    // naitive pipeline fields
+    icp_category: text(100).optional(),
+    prospect_type: text(100).optional(),
+    owned_by: text(100).optional(),
+    next_step: text(1000).optional(),
+    next_step_date: isoDate.nullable().optional(),
+    dm_present: text(40).optional(),
+    dm_name: text(200).optional(),
+    outcome: text(100).optional(),
+    why_not_moving_forward: z.array(z.string().trim().min(1).max(100)).max(3).optional(),
+    pain_points_confirmed: z.string().max(5000).optional(),
+    objections_raised: z.string().max(5000).optional(),
+    competitors_mentioned: z.string().max(2000).optional(),
+    key_signal: z.string().max(2000).optional(),
+    product_gap_flagged: z.string().max(2000).optional(),
+    // controls
+    allow_new_options: z.boolean().optional().describe("Save values outside workspace-configurable option lists (list unchanged)."),
+    allow_duplicate: z.boolean().optional().describe("Create even when a deal with the same name or alias exists."),
+    idempotency_key: z.string().trim().min(1).max(200).optional().describe("Retry key; the same key returns the first create's result."),
+    dry_run: z.boolean().optional().describe("Default true: preview only, nothing saved or sent."),
+  },
+  annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: true },
+  handler: async (input, ctx) => {
+    const denied = requireAuth(ctx);
+    if (denied) return denied;
+    const userId = ctx.getUserId();
+    if (!userId) return errorResult("Not authenticated");
+    const dryRun = input.dry_run !== false;
+    const sb = supabaseForUser(ctx);
+    try {
+      const companyId = await callerCompanyId(sb, userId);
+      const { prepared, errors, optionErrors } = await prepareCreateDeal(sb, userId, input as CreateDealInput, companyId);
+      if (!prepared) {
+        return {
+          content: [{ type: "text" as const, text: JSON.stringify({ created: false, error: "validation_failed", field_errors: errors ?? [], option_errors: optionErrors ?? [], hint: "Use list_field_options (deals.*), list_pipelines and list_workspace_users for valid values." }, null, 2) }],
+          isError: true,
+        };
+      }
+      const { data, error } = await sb.rpc("mcp_create_deal", {
+        p_row: prepared.row,
+        p_milestones: prepared.milestones,
+        p_contacts: prepared.contacts,
+        p_aliases: prepared.aliases,
+        p_claap_meeting_id: input.claap_meeting_id ?? null,
+        p_idempotency_key: input.idempotency_key ?? null,
+        p_allow_duplicate: input.allow_duplicate ?? false,
+        p_dry_run: dryRun,
+        p_request: { tool: "create_deal", company: input.company, pipeline_id: prepared.pipeline.id, stage: prepared.stage.id },
+      });
+      if (error) return errorResult(error.message);
+      const res = data as Record<string, unknown>;
+      if (res.error === "duplicate_deal") {
+        const dups = await withStageLabels(sb, (res.duplicates as Array<{ stage?: string | null; pipeline_id?: string | null }>) ?? []);
+        return { content: [{ type: "text" as const, text: JSON.stringify({ ...res, duplicates: dups }, null, 2) }], isError: true };
+      }
+      const deal = res.deal as Record<string, unknown> | null;
+      const base = {
+        ...res,
+        pipeline: prepared.pipeline,
+        stage: prepared.stage,
+        deal_types: prepared.dealTypes,
+        warnings: prepared.warnings,
+        database_side_effects: DATABASE_SIDE_EFFECTS,
+      };
+      if (res.idempotent_replay || dryRun || !deal) {
+        return textResult({
+          ...base,
+          ...(dryRun && !res.idempotent_replay ? {
+            note: "Preview only: the deal was built inside a transaction and rolled back, so nothing was saved and no emails, webhooks, workflows or follow-ups were queued. The id and timestamps are illustrative.",
+            post_create_effects_planned: ["user activity log", "new_deal workflows", "HubSpot deal sync", "Outstanding Items (Active Pipeline deal-type rounds)", "data-room checklist", "Outstanding Items (deal-type or Standard Checklist)", "Demo-tenant funding-source seed (Demo Access only)"],
+          } : {}),
+        }, { created: false, dry_run: dryRun, idempotent_replay: !!res.idempotent_replay, deal_id: (deal?.id as string) ?? (res.deal_id as string) ?? null });
+      }
+      const effects = await runPostCreateEffects(sb, userId, companyId, deal, prepared.dealTypes);
+      const { data: fresh } = await sb.from("deals").select("*").eq("id", deal.id as string).maybeSingle();
+      const [labeled] = await withStageLabels(sb, [(fresh ?? deal) as { stage?: string | null; pipeline_id?: string | null }]);
+      const failed = effects.filter((e) => e.status === "failed");
+      return textResult({
+        ...base,
+        deal: labeled,
+        post_create_effects: effects,
+        ...(failed.length ? { partial_failure: `The deal was created, but ${failed.length} follow-on step(s) failed; the deal was kept. See post_create_effects.` } : {}),
+      }, { created: true, dry_run: false, deal_id: deal.id as string, failed_effects: failed.length });
+    } catch (e) {
+      return errorResult(e instanceof Error ? e.message : String(e));
+    }
+  },
+});

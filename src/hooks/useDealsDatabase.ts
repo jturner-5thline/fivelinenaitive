@@ -2,8 +2,7 @@ import { useState, useEffect, useCallback, useRef } from 'react';
 import { supabase } from '@/integrations/supabase/client';
 import { Deal, DealLender, DealStatus, DealStage, DealClass, EngagementType, ExclusivityType, Referrer, LenderNoteHistory, LenderTrackingStatus } from '@/types/deal';
 import { toast } from '@/hooks/use-toast';
-import type { TriggerType, WorkflowAction } from '@/components/workflows/WorkflowBuilder';
-import { addDays } from 'date-fns';
+import type { TriggerType } from '@/components/workflows/WorkflowBuilder';
 import { getNaitivePipelineId, excludeNaitivePipelineDeals } from '@/utils/naitivePipelineExclusion';
 import { autoPopulateOutstandingItems, isActivePipeline, isFinalCreditItemsStage, isNdaNeedsListSentStage } from '@/utils/autoPopulateOutstandingItems';
 import { checkStageChangeWorkflows } from '@/lib/emailWorkflowTrigger';
@@ -11,12 +10,11 @@ import { isFlexHiddenStage, prettyStageLabel } from '@/lib/flexVisibility';
 import { syncFinServValuePatch, warnIfFinServValueMismatch } from '@/lib/finservValue';
 import { seedDemoDealFundingSources } from '@/utils/seedDemoDealFundingSources';
 import { applyLifecycleFollowUp } from '@/lib/deals/lifecycleFollowUp';
-
-type MilestoneTimingType = 'from_creation' | 'after_previous';
-type WebhookEventType = 'INSERT' | 'UPDATE' | 'DELETE';
+import { buildDefaultMilestoneRows, loadDefaultMilestones } from '@/lib/deals/dealCreationDefaults';
+import { dispatchWorkflows, invokeHubSpotCreateDeal, invokeWebhookSync, type WebhookEventType } from '@/lib/deals/dealCreatedEffects';
 
 // Helper function to trigger webhooks
-async function triggerWebhookSync(
+function triggerWebhookSync(
   userId: string,
   table: string,
   type: WebhookEventType,
@@ -25,16 +23,7 @@ async function triggerWebhookSync(
 ) {
   try {
     // Fire and forget - don't await to not block the main operation
-    supabase.functions.invoke('webhook-sync', {
-      body: {
-        type,
-        table,
-        record,
-        old_record: oldRecord,
-        user_id: userId,
-        timestamp: new Date().toISOString(),
-      },
-    }).then(({ error }) => {
+    invokeWebhookSync(supabase, userId, table, type, record, oldRecord).then(({ error }) => {
       if (error) {
         console.error('Webhook trigger failed:', error);
       }
@@ -45,71 +34,13 @@ async function triggerWebhookSync(
   }
 }
 
-interface DefaultMilestone {
-  id: string;
-  title: string;
-  days_from_creation: number | null;
-  timing_type?: MilestoneTimingType;
-  position: number;
-}
-
-// Fetch default milestones from the company-scoped DB table
-async function getDefaultMilestonesForCompany(companyId: string): Promise<DefaultMilestone[]> {
-  try {
-    const { data, error } = await supabase
-      .from('default_milestones' as any)
-      .select('id, title, days_from_creation, timing_type, position')
-      .eq('company_id', companyId)
-      .order('position', { ascending: true });
-
-    if (error) {
-      console.error('Failed to load default milestones:', error);
-      return [];
-    }
-    return (data || []) as unknown as DefaultMilestone[];
-  } catch (error) {
-    console.error('Failed to load default milestones:', error);
-    return [];
-  }
-}
-
-// Create default milestones for a new deal
+// Create default milestones for a new deal (shared with the MCP create_deal tool)
 async function createDefaultMilestones(dealId: string, userId: string, companyId?: string) {
   if (!companyId) return;
-  const defaultMilestones = await getDefaultMilestonesForCompany(companyId);
+  const defaultMilestones = await loadDefaultMilestones(supabase, companyId);
   if (defaultMilestones.length === 0) return;
 
-  const now = new Date();
-  const sortedMilestones = [...defaultMilestones].sort((a, b) => a.position - b.position);
-  
-  // Calculate due dates based on timing type
-  const milestonesToInsert = sortedMilestones.map((m, index) => {
-    const timingType = m.timing_type || 'from_creation';
-    
-    // For "after previous" milestones (except the first one), set due date as null
-    // The due date will be set when the previous milestone is completed
-    if (timingType === 'after_previous' && index > 0) {
-      return {
-        deal_id: dealId,
-        user_id: userId,
-        title: m.title,
-        due_date: null as string | null,
-        completed: false,
-        position: index,
-      };
-    }
-    
-    // For "from creation" or first milestone, calculate from deal creation
-    const dueDate = m.days_from_creation !== null ? addDays(now, m.days_from_creation) : null;
-    return {
-      deal_id: dealId,
-      user_id: userId,
-      title: m.title,
-      due_date: dueDate ? dueDate.toISOString() : null as string | null,
-      completed: false,
-      position: index,
-    };
-  });
+  const milestonesToInsert = buildDefaultMilestoneRows(defaultMilestones, dealId, userId, new Date());
 
   try {
     await supabase.from('deal_milestones').insert(milestonesToInsert);
@@ -185,38 +116,13 @@ async function triggerWorkflow(
   triggerData: Record<string, any>
 ) {
   try {
-    // Fetch active workflows matching this trigger type
-    const { data: workflows, error } = await supabase
-      .from('workflows')
-      .select('*')
-      .eq('trigger_type', triggerType)
-      .eq('is_active', true);
-
-    if (error || !workflows || workflows.length === 0) return;
-
-    // Filter and execute matching workflows
-    for (const workflow of workflows) {
-      const config = workflow.trigger_config as Record<string, any>;
-      
-      // Check stage-based triggers
-      if (triggerType === 'deal_stage_change' || triggerType === 'lender_stage_change') {
-        if (config.fromStage && config.fromStage !== triggerData.fromStage) continue;
-        if (config.toStage && config.toStage !== triggerData.toStage) continue;
-      }
-
-      // Execute the workflow
-      supabase.functions.invoke('execute-workflow', {
-        body: {
-          workflowId: workflow.id,
-          triggerType,
-          triggerData,
-          actions: workflow.actions as unknown as WorkflowAction[],
-        },
-      }).then(({ error: execError }) => {
+    const runs = await dispatchWorkflows(supabase, triggerType, triggerData);
+    for (const run of runs) {
+      run.result.then(({ error: execError }) => {
         if (execError) {
-          console.error(`Error executing workflow ${workflow.name}:`, execError);
+          console.error(`Error executing workflow ${run.name}:`, execError);
         } else {
-          console.log(`Workflow ${workflow.name} triggered`);
+          console.log(`Workflow ${run.name} triggered`);
         }
       });
     }
@@ -700,9 +606,7 @@ export function useDealsDatabase() {
       triggerWebhookSync(userId, 'deals', 'INSERT', data as unknown as Record<string, unknown>);
 
       // ── HubSpot deal sync (forward-only, fire-and-forget) ──
-      supabase.functions.invoke('hubspot-create-deal', {
-        body: { deal_id: data.id },
-      }).then(({ error: hsErr }) => {
+      invokeHubSpotCreateDeal(supabase, data.id).then(({ error: hsErr }) => {
         if (hsErr) {
           console.error('[HubSpot sync] Edge function error:', hsErr);
         }

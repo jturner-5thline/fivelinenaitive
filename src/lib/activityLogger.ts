@@ -1,4 +1,5 @@
 import { supabase } from "@/integrations/supabase/client";
+import { insertUserActivity } from "@/lib/activityLogInsert";
 
 /**
  * Lightweight, fire-and-forget activity logger that writes to public.user_activity_log.
@@ -23,25 +24,7 @@ export function logActivity(input: LogActivityInput): void {
       const userId = auth?.user?.id;
       if (!userId) return;
 
-      let companyId = input.company_id ?? null;
-      if (!companyId) {
-        const { data: member } = await supabase
-          .from("company_members")
-          .select("company_id")
-          .eq("user_id", userId)
-          .limit(1)
-          .maybeSingle();
-        companyId = member?.company_id ?? null;
-      }
-
-      await supabase.from("user_activity_log").insert([
-        {
-          user_id: userId,
-          company_id: companyId ?? undefined,
-          event_type: input.event_type,
-          event_data: (input.event_data ?? {}) as never,
-        },
-      ]);
+      await insertUserActivity(supabase, userId, input);
     } catch {
       // best-effort
     }

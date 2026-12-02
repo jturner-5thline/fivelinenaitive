@@ -17,21 +17,22 @@ import { DealStageOption } from '@/contexts/DealStagesContext';
 import { FIFTH_LINE_COMPANY_ID } from '@/hooks/useNaitivePipelineAccess';
 import { isOverlayClickSuppressed } from '@/lib/overlayClickSuppression';
 import { ADVANCE_REASON_LABELS, AdvanceReasonCategory } from '@/types/deal';
+import {
+  NAITIVE_DM_PRESENT_OPTIONS, NAITIVE_ICP_OPTIONS, NAITIVE_MAX_WHY_NOT, NAITIVE_OUTCOME_OPTIONS,
+  NAITIVE_OWNED_BY_OPTIONS, NAITIVE_PROSPECT_TYPE_OPTIONS, NAITIVE_SOURCE_OPTIONS, NAITIVE_WHY_NOT_OPTIONS,
+} from '@/config/naitivePipelineOptions';
 
-const ICP_OPTIONS = ['Debt Advisory', 'M&A', 'Equity', 'Placement Agent', 'Broker', 'Other'];
-const PROSPECT_TYPE_OPTIONS = ['Decision Maker', 'Gatekeeper', 'Connector', 'Market Intelligence'];
-const OWNED_BY_OPTIONS = ['Paz', 'Flor', 'James'];
-const SOURCE_OPTIONS = ['LinkedIn Outreach', 'Email Outreach', 'Warm Outreach', 'Referral', 'Inbound', 'Internal'];
-const DM_PRESENT_OPTIONS = ['Yes', 'Gatekeeper', 'Unknown'];
-const OUTCOME_OPTIONS = ['Moved forward', 'Not a fit', 'Tabled', 'Feedback only', 'Disqualified'];
-const WHY_NOT_OPTIONS = [
-  'Wrong persona', 'Wrong segment', 'Built own solution', 'Entrenched stack',
-  'Product gap', 'Timing', 'No close attempt made',
-];
+const ICP_OPTIONS = NAITIVE_ICP_OPTIONS;
+const PROSPECT_TYPE_OPTIONS = NAITIVE_PROSPECT_TYPE_OPTIONS;
+const OWNED_BY_OPTIONS = NAITIVE_OWNED_BY_OPTIONS;
+const SOURCE_OPTIONS = NAITIVE_SOURCE_OPTIONS;
+const DM_PRESENT_OPTIONS = NAITIVE_DM_PRESENT_OPTIONS;
+const OUTCOME_OPTIONS = NAITIVE_OUTCOME_OPTIONS;
+const WHY_NOT_OPTIONS = NAITIVE_WHY_NOT_OPTIONS;
 const ADVANCE_OPTIONS = Object.keys(ADVANCE_REASON_LABELS) as AdvanceReasonCategory[];
 const ADVANCING_OUTCOMES = new Set(['Moved forward']);
 const NEEDS_REASON = new Set(['Not a fit', 'Tabled', 'Disqualified']);
-const MAX_WHY_NOT = 3;
+const MAX_WHY_NOT = NAITIVE_MAX_WHY_NOT;
 const MAX_BULLETS = 3;
 
 function limitBullets(text: string, max = MAX_BULLETS): string {

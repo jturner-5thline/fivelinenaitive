@@ -2,11 +2,9 @@ import React, { createContext, useContext, useState, useEffect, useCallback, Rea
 import { supabase } from '@/integrations/supabase/client';
 import { useCompany } from '@/hooks/useCompany';
 import { Json } from '@/integrations/supabase/types';
+import { DEFAULT_DEAL_TYPES, parseDealTypesFromJson, type DealTypeOption } from '@/lib/deals/dealOptions';
 
-export interface DealTypeOption {
-  id: string;
-  label: string;
-}
+export type { DealTypeOption };
 
 interface DealTypesContextType {
   dealTypes: DealTypeOption[];
@@ -20,27 +18,7 @@ interface DealTypesContextType {
 
 const DealTypesContext = createContext<DealTypesContextType | undefined>(undefined);
 
-const defaultDealTypes: DealTypeOption[] = [
-  { id: 'growth-capital', label: 'Growth Capital' },
-  { id: 'capex-financing', label: 'CapEx Financing' },
-  { id: 'abl', label: 'ABL' },
-  { id: 'acquisition-financing', label: 'Acquisition Financing' },
-  { id: 'refinancing', label: 'Refinancing' },
-  { id: 'micro-debt', label: 'Micro Debt' },
-];
-
-const parseDealTypesFromJson = (json: Json | null): DealTypeOption[] | null => {
-  if (!json || !Array.isArray(json)) return null;
-  const valid = json.filter((item): item is { id: string; label: string } => {
-    return (
-      typeof item === 'object' &&
-      item !== null &&
-      typeof (item as Record<string, unknown>).id === 'string' &&
-      typeof (item as Record<string, unknown>).label === 'string'
-    );
-  });
-  return valid.length > 0 ? valid : null;
-};
+const defaultDealTypes: DealTypeOption[] = DEFAULT_DEAL_TYPES;
 
 export function DealTypesProvider({ children }: { children: ReactNode }) {
   const { company } = useCompany();

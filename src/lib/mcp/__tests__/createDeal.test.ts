@@ -1,0 +1,151 @@
+import { beforeEach, describe, expect, it, vi } from "vitest";
+vi.mock("@lovable.dev/mcp-js", () => ({ defineTool: (tool: unknown) => tool }));
+vi.mock("../supabase", () => ({
+  supabaseForUser: vi.fn(), requireAuth: vi.fn(() => null),
+  errorResult: (message: string) => ({ isError: true, message }),
+  textResult: (data: unknown) => ({ data }),
+  withStageLabels: vi.fn(async (_sb: unknown, rows: unknown[]) => rows),
+}));
+vi.mock("../dealCreate", async (orig) => {
+  const actual = await orig<typeof import("../dealCreate")>();
+  return { ...actual, runPostCreateEffects: vi.fn(async () => [{ effect: "workflows (new_deal)", status: "ok" }]) };
+});
+import tool from "../tools/create-deal";
+import { requireAuth, supabaseForUser } from "../supabase";
+import { resolvePipeline, resolveStage, runPostCreateEffects } from "../dealCreate";
+import { dealOptionList, validateDealOption } from "../dealFieldOptions";
+import { closestMatches } from "../fieldOptions";
+
+const USER = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
+const COMPANY = "cccccccc-cccc-4ccc-8ccc-cccccccccccc";
+const ACTIVE = "11111111-1111-4111-8111-111111111111";
+const DEV = "22222222-2222-4222-8222-222222222222";
+const DISTRESSED = "33333333-3333-4333-8333-333333333333";
+const pipelines = [
+  { id: ACTIVE, name: "Active Deals", is_default: true, position: 0, stages: [{ id: "nda-sent", label: "NDA / Needs List Sent" }, { id: "final-credit-items", label: "Final Credit Items" }] },
+  { id: DEV, name: "In Development", is_default: false, position: 1, stages: [{ id: "closed-won", label: "Indication of Interest" }] },
+  { id: DISTRESSED, name: "Distressed Debt", is_default: false, position: 2, stages: [{ id: "intake", label: "Intake" }] },
+];
+const contacts = [{ id: "dddddddd-dddd-4ddd-8ddd-dddddddddddd", first_name: "Ann", last_name: "Lee", full_name: null, email: "ann@client.com" }];
+let tables: Record<string, unknown[]>;
+const rpc = vi.fn();
+
+function builder(rows: unknown[]) {
+  let filtered = rows;
+  const b: Record<string, unknown> = {};
+  const self = () => b;
+  b.select = self; b.order = self; b.limit = self; b.in = self;
+  b.eq = (col: string, v: unknown) => { filtered = filtered.filter((r) => !(col in (r as object)) || (r as Record<string, unknown>)[col] === v); return b; };
+  b.ilike = (col: string, v: string) => { filtered = filtered.filter((r) => String((r as Record<string, unknown>)[col] ?? "").toLowerCase() === v.toLowerCase()); return b; };
+  b.maybeSingle = async () => ({ data: filtered[0] ?? null, error: null });
+  b.then = (res: (v: unknown) => unknown) => Promise.resolve({ data: filtered, error: null }).then(res);
+  return b;
+}
+const ctx = { getUserId: () => USER } as Parameters<typeof tool.handler>[1];
+const invoke = (input: Record<string, unknown>) => tool.handler(input as Parameters<typeof tool.handler>[0], ctx);
+const parse = (r: unknown) => JSON.parse((r as { content: Array<{ text: string }> }).content[0].text);
+
+beforeEach(() => {
+  vi.clearAllMocks();
+  tables = {
+    company_members: [{ company_id: COMPANY, user_id: USER }],
+    company_settings: [{ company_id: COMPANY, deal_types: null, deal_sourced_via_options: null, deal_info_layout: null, industry_options: null, default_deal_stage_id: "final-credit-items" }],
+    deal_pipelines: pipelines.map((p) => ({ ...p, company_id: COMPANY })),
+    default_milestones: [{ id: "m1", title: "Kick-off", days_from_creation: 7, timing_type: "from_creation", position: 0, company_id: COMPANY }],
+    contacts: contacts.map((c) => ({ ...c, org_company_id: COMPANY })),
+    profiles: [], master_lenders: [], deals: [],
+  };
+  vi.mocked(supabaseForUser).mockReturnValue({ rpc, from: (t: string) => builder(tables[t] ?? []) } as unknown as ReturnType<typeof supabaseForUser>);
+  rpc.mockImplementation(async (_fn: string, args: Record<string, unknown>) => ({ data: { created: !args.p_dry_run, dry_run: args.p_dry_run, deal: { id: "new-deal", ...(args.p_row as object) } }, error: null }));
+});
+
+describe("create_deal pipeline and stage defaults", () => {
+  it("defaults to the default pipeline and the workspace default stage", () => {
+    const { pipeline } = resolvePipeline(pipelines, undefined);
+    expect(pipeline?.id).toBe(ACTIVE);
+    expect(resolveStage(pipeline!, undefined, "final-credit-items").stage?.id).toBe("final-credit-items");
+  });
+  it("falls back to the first stage when the default stage is not in the pipeline", () => {
+    expect(resolveStage(pipelines[1], undefined, "final-credit-items").stage?.id).toBe("closed-won");
+  });
+  it("resolves overloaded labels only within the chosen pipeline", () => {
+    expect(resolveStage(pipelines[1], "Indication of Interest", null).stage?.id).toBe("closed-won");
+    const miss = resolveStage(pipelines[0], "Indication of Interest", null);
+    expect(miss.error?.field).toBe("stage");
+  });
+  it("rejects a pipeline outside the workspace", () => {
+    expect(resolvePipeline(pipelines, "99999999-9999-4999-8999-999999999999").error?.field).toBe("pipeline_id");
+  });
+});
+
+describe("create_deal option validation", () => {
+  it("accepts deal type labels case-insensitively and stores ids", () => {
+    const list = dealOptionList("deal_type", null);
+    const label = list.labels![list.values[0]];
+    expect(validateDealOption("deal_type", [label.toUpperCase()], list, false, closestMatches).value).toEqual([list.values[0]]);
+  });
+  it("rejects unknown values with closest-match suggestions", () => {
+    const res = validateDealOption("exclusivity", "exclusiv", dealOptionList("exclusivity", null), false, closestMatches);
+    expect(res.error?.invalid).toEqual(["exclusiv"]);
+    expect(res.error?.suggestions.exclusiv.length).toBeGreaterThan(0);
+  });
+  it("allow_new_options only bypasses workspace-configurable lists", () => {
+    expect(validateDealOption("sourced_via", "Podcast", dealOptionList("sourced_via", null), true, closestMatches).value).toBe("Podcast");
+    expect(validateDealOption("exclusivity", "sometimes", dealOptionList("exclusivity", null), true, closestMatches).error).toBeDefined();
+  });
+});
+
+describe("create_deal tool", () => {
+  it("requires auth before reading or writing", async () => {
+    vi.mocked(requireAuth).mockReturnValueOnce({ isError: true, message: "Not authenticated" } as never);
+    expect(await invoke({ company: "Acme" })).toEqual({ isError: true, message: "Not authenticated" });
+    expect(rpc).not.toHaveBeenCalled();
+  });
+  it("dry-runs by default and never runs post-create effects", async () => {
+    const res = (await invoke({ company: "Acme", value: 1000 })) as { data: Record<string, unknown> };
+    expect(rpc).toHaveBeenCalledWith("mcp_create_deal", expect.objectContaining({ p_dry_run: true }));
+    expect(res.data.dry_run).toBe(true);
+    expect(runPostCreateEffects).not.toHaveBeenCalled();
+  });
+  it("never sends caller-controlled user_id or company_id, and fills defaults like the form", async () => {
+    await invoke({ company: "Acme", value: 1000, deal_type: [dealOptionList("deal_type", null).values[0]], client_contacts: [{ email: "ANN@client.com" }], notes: "Kickoff call" });
+    const args = rpc.mock.calls[0][1];
+    expect(args.p_row).not.toHaveProperty("user_id");
+    expect(args.p_row).not.toHaveProperty("company_id");
+    expect(args.p_row).toMatchObject({ pipeline_id: ACTIVE, stage: "final-credit-items", deal_class: "standard", contact: "Ann Lee", contact_info: "ann@client.com" });
+    expect(typeof args.p_row.deal_type).toBe("string");
+    expect(args.p_contacts).toEqual([{ contact_id: contacts[0].id }]);
+    expect(args.p_milestones).toHaveLength(1);
+  });
+  it("returns field errors without writing for an unknown contact or stage", async () => {
+    const res = await invoke({ company: "Acme", stage: "Nope", client_contacts: [{ email: "x@y.com" }] });
+    const body = parse(res);
+    expect(body.error).toBe("validation_failed");
+    expect(body.field_errors.map((e: { field: string }) => e.field)).toEqual(expect.arrayContaining(["stage", "client_contacts[0]"]));
+    expect(rpc).not.toHaveBeenCalled();
+  });
+  it("requires deal_class distressed in the Distressed Debt pipeline and only there", async () => {
+    await invoke({ company: "Acme", pipeline_id: DISTRESSED });
+    expect(rpc.mock.calls[0][1].p_row.deal_class).toBe("distressed");
+    const bad = parse(await invoke({ company: "Acme", pipeline_id: ACTIVE, deal_class: "distressed" }));
+    expect(bad.field_errors[0].field).toBe("deal_class");
+  });
+  it("surfaces duplicates as an error and does not create", async () => {
+    rpc.mockResolvedValueOnce({ data: { created: false, error: "duplicate_deal", duplicates: [{ id: "d1", company: "Acme" }] }, error: null });
+    const res = await invoke({ company: "Acme", dry_run: false });
+    expect((res as { isError?: boolean }).isError).toBe(true);
+    expect(parse(res).duplicates[0].id).toBe("d1");
+    expect(runPostCreateEffects).not.toHaveBeenCalled();
+  });
+  it("does not rerun side effects on an idempotent replay", async () => {
+    rpc.mockResolvedValueOnce({ data: { created: false, idempotent_replay: true, deal: { id: "d1" }, deal_id: "d1" }, error: null });
+    await invoke({ company: "Acme", dry_run: false, idempotency_key: "k1" });
+    expect(runPostCreateEffects).not.toHaveBeenCalled();
+  });
+  it("runs post-create effects only for a real create", async () => {
+    const res = (await invoke({ company: "Acme", value: 5, dry_run: false, idempotency_key: "k2" })) as { data: Record<string, unknown> };
+    expect(rpc.mock.calls[0][1]).toMatchObject({ p_dry_run: false, p_idempotency_key: "k2" });
+    expect(runPostCreateEffects).toHaveBeenCalledTimes(1);
+    expect(res.data.post_create_effects).toBeDefined();
+  });
+});

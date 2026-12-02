@@ -17,6 +17,436 @@
     },
     "tools": [
       {
+        "name": "create_deal",
+        "title": "Create deal",
+        "description": "Create a NEW deal exactly as the app's Create Deal form does: same defaults (Active pipeline, the workspace default stage or the pipeline's first stage), the same default milestones, Outstanding Items and data-room checklists, workflows, HubSpot sync, notifications and webhooks. dry_run defaults to TRUE and returns the exact row, milestones, stage history, links and side effects without saving or notifying anyone; call again with dry_run:false after the user approves. Refuses when a deal with the same company name or alias exists (returns the matches) unless allow_duplicate:true. Pass idempotency_key so retries return the first result instead of creating twice. Option fields are validated against list_field_options (deals.*) with closest-match suggestions; allow_new_options:true saves an unlisted value for workspace-configurable lists without changing the list. Workspace and owner come from the signed-in user. Client contacts must already exist (create_contact first). Use update_deal for existing deals. Requires user approval.",
+        "annotations": {
+          "readOnlyHint": false,
+          "destructiveHint": false,
+          "idempotentHint": false,
+          "openWorldHint": true
+        },
+        "inputSchema": {
+          "type": "object",
+          "properties": {
+            "company": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 300,
+              "description": "Deal / client company name (the deal title)."
+            },
+            "pipeline_id": {
+              "type": "string",
+              "format": "uuid",
+              "description": "Pipeline UUID (list_pipelines). Default: the workspace default (Active) pipeline."
+            },
+            "stage": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 100,
+              "description": "Stage id or display label within the chosen pipeline. Default: workspace default stage, else the pipeline's first stage."
+            },
+            "value": {
+              "type": "number",
+              "minimum": 0,
+              "maximum": 1000000000000,
+              "description": "Deal amount in dollars (the form requires a non-zero amount)."
+            },
+            "status": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "maxLength": 40
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Deal status id or label (list_field_options deals.status); omit or null = No status."
+            },
+            "deal_type": {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 100
+              },
+              "maxItems": 20,
+              "description": "Deal Type ids or labels (deals.deal_type). Drives the default checklists."
+            },
+            "engagement_type": {
+              "type": "string",
+              "maxLength": 100,
+              "description": "Engagement id or label (deals.engagement_type). Default: first workspace option."
+            },
+            "sourced_via": {
+              "type": "string",
+              "maxLength": 120,
+              "description": "Sourced Via (deals.sourced_via). Defaults to Referral when a referral source is given."
+            },
+            "business_model": {
+              "type": "string",
+              "maxLength": 120,
+              "description": "Business Model (deals.business_model)."
+            },
+            "exclusivity": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "maxLength": 40
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "exclusive, non-exclusive or modified-exclusive (labels accepted)."
+            },
+            "deal_class": {
+              "type": "string",
+              "enum": [
+                "standard",
+                "naitive",
+                "finserv",
+                "distressed"
+              ],
+              "description": "Default standard; distressed is required in, and only allowed in, the Distressed Debt pipeline."
+            },
+            "deal_owner": {
+              "type": "string",
+              "maxLength": 200,
+              "description": "Deal Owner name or email; stored with the same label the form uses."
+            },
+            "deal_owner_user_id": {
+              "$ref": "#/properties/pipeline_id",
+              "description": "Deal Owner workspace user id (list_workspace_users)."
+            },
+            "manager": {
+              "type": "string",
+              "maxLength": 200,
+              "description": "Deal Manager name or email."
+            },
+            "analyst": {
+              "type": "string",
+              "maxLength": 200
+            },
+            "notes": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 2000,
+              "description": "Initial Status Note (the form requires one)."
+            },
+            "narrative": {
+              "type": "string",
+              "maxLength": 20000
+            },
+            "referred_by": {
+              "type": "string",
+              "maxLength": 200,
+              "description": "Referral source display name (filled from referred_by_contact_id when omitted)."
+            },
+            "referred_by_contact_id": {
+              "$ref": "#/properties/pipeline_id",
+              "description": "CRM contact who referred the deal."
+            },
+            "referred_by_crm_company_id": {
+              "$ref": "#/properties/pipeline_id"
+            },
+            "referral_source_id": {
+              "$ref": "#/properties/pipeline_id"
+            },
+            "referral_source_contact_id": {
+              "$ref": "#/properties/pipeline_id"
+            },
+            "crm_company_id": {
+              "$ref": "#/properties/pipeline_id",
+              "description": "CRM company to link (same workspace)."
+            },
+            "company_url": {
+              "type": "string",
+              "maxLength": 500
+            },
+            "contact": {
+              "type": "string",
+              "maxLength": 200,
+              "description": "Primary contact name (defaults to the first client contact)."
+            },
+            "contact_info": {
+              "type": "string",
+              "maxLength": 300
+            },
+            "contact_email": {
+              "type": "string",
+              "maxLength": 300
+            },
+            "contact_title": {
+              "type": "string",
+              "maxLength": 200
+            },
+            "client_contacts": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "contact_id": {
+                    "$ref": "#/properties/pipeline_id"
+                  },
+                  "email": {
+                    "type": "string",
+                    "format": "email"
+                  },
+                  "role": {
+                    "type": "string",
+                    "maxLength": 100
+                  }
+                },
+                "additionalProperties": false
+              },
+              "maxItems": 25,
+              "description": "Existing CRM contacts to link as client contacts (by contact_id or email). Never creates contacts."
+            },
+            "aliases": {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 200
+              },
+              "maxItems": 25,
+              "description": "Alternate names for meeting/email matching."
+            },
+            "claap_meeting_id": {
+              "$ref": "#/properties/pipeline_id",
+              "description": "Claap meeting to link to the new deal (organizer/admin permission applies)."
+            },
+            "retainer_fee": {
+              "$ref": "#/properties/value"
+            },
+            "milestone_fee": {
+              "$ref": "#/properties/value"
+            },
+            "success_fee_percent": {
+              "type": "number",
+              "minimum": 0,
+              "maximum": 100,
+              "description": "Percentage points (2.5 = 2.5%)."
+            },
+            "success_fee_minimum": {
+              "anyOf": [
+                {
+                  "$ref": "#/properties/value"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "pre_signing_hours": {
+              "type": "number",
+              "minimum": 0,
+              "maximum": 100000
+            },
+            "post_signing_hours": {
+              "type": "number",
+              "minimum": 0,
+              "maximum": 100000
+            },
+            "closing_date": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "pattern": "^\\d{4}-\\d{2}-\\d{2}"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "projected_close_date": {
+              "anyOf": [
+                {
+                  "$ref": "#/properties/closing_date/anyOf/0"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "is_flagged": {
+              "type": "boolean"
+            },
+            "flag_notes": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "maxLength": 2000
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "on_hold": {
+              "type": "boolean"
+            },
+            "current_lender_id": {
+              "$ref": "#/properties/pipeline_id",
+              "description": "Current funding source (master_lenders id)."
+            },
+            "tags": {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 60
+              },
+              "maxItems": 30
+            },
+            "client_type": {
+              "type": "string",
+              "maxLength": 100
+            },
+            "opportunity_type": {
+              "type": "string",
+              "maxLength": 100
+            },
+            "services_offered": {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 100
+              },
+              "maxItems": 20
+            },
+            "fee_type": {
+              "type": "string",
+              "maxLength": 100
+            },
+            "mrr": {
+              "$ref": "#/properties/value"
+            },
+            "one_time_revenue": {
+              "$ref": "#/properties/value"
+            },
+            "contract_start_date": {
+              "anyOf": [
+                {
+                  "$ref": "#/properties/closing_date/anyOf/0"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "contract_end_date": {
+              "anyOf": [
+                {
+                  "$ref": "#/properties/closing_date/anyOf/0"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "lead_source": {
+              "type": "string",
+              "maxLength": 100
+            },
+            "icp_category": {
+              "type": "string",
+              "maxLength": 100
+            },
+            "prospect_type": {
+              "type": "string",
+              "maxLength": 100
+            },
+            "owned_by": {
+              "type": "string",
+              "maxLength": 100
+            },
+            "next_step": {
+              "type": "string",
+              "maxLength": 1000
+            },
+            "next_step_date": {
+              "anyOf": [
+                {
+                  "$ref": "#/properties/closing_date/anyOf/0"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "dm_present": {
+              "type": "string",
+              "maxLength": 40
+            },
+            "dm_name": {
+              "type": "string",
+              "maxLength": 200
+            },
+            "outcome": {
+              "type": "string",
+              "maxLength": 100
+            },
+            "why_not_moving_forward": {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 100
+              },
+              "maxItems": 3
+            },
+            "pain_points_confirmed": {
+              "type": "string",
+              "maxLength": 5000
+            },
+            "objections_raised": {
+              "type": "string",
+              "maxLength": 5000
+            },
+            "competitors_mentioned": {
+              "type": "string",
+              "maxLength": 2000
+            },
+            "key_signal": {
+              "type": "string",
+              "maxLength": 2000
+            },
+            "product_gap_flagged": {
+              "type": "string",
+              "maxLength": 2000
+            },
+            "allow_new_options": {
+              "type": "boolean",
+              "description": "Save values outside workspace-configurable option lists (list unchanged)."
+            },
+            "allow_duplicate": {
+              "type": "boolean",
+              "description": "Create even when a deal with the same name or alias exists."
+            },
+            "idempotency_key": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 200,
+              "description": "Retry key; the same key returns the first create's result."
+            },
+            "dry_run": {
+              "type": "boolean",
+              "description": "Default true: preview only, nothing saved or sent."
+            }
+          },
+          "required": [
+            "company"
+          ],
+          "additionalProperties": false,
+          "$schema": "http://json-schema.org/draft-07/schema#"
+        },
+        "outputSchema": null
+      },
+      {
         "name": "manage_insights_report_draft",
         "title": "Read, edit, finalize or discard report drafts",
         "description": "Separate persistent JT/JM/SW/custom-date draft, never the saved report. Read returns draft content and base saved content. Edit replaces the complete draft with expected_before; finalize saves it atomically only if its base saved report has not changed; discard removes only the draft. Preview default and explicit confirmation required for mutations. Caller must be James for OAuth writes; all actions preserve workspace permissions and submission locks. Monthly/quarterly/custom period YYYY-MM, YYYY-QN or YYYY-MM-DD..YYYY-MM-DD.",
@@ -12746,7 +13176,7 @@
       {
         "name": "list_field_options",
         "title": "List allowed field values",
-        "description": "Read-only. Return the option list the app's dropdowns and filters use for a field, so writes use valid values. Supported table.column keys: master_lenders.lender_type, master_lenders.loan_types, master_lenders.industries, master_lenders.industries_to_avoid, master_lenders.geographies, master_lenders.geographies_excluded, master_lenders.cash_burn, master_lenders.sponsorship, master_lenders.refinancing, master_lenders.sub_debt, master_lenders.appetite_status, master_lenders.tier, contacts.contact_type, contacts.lifecycle_stage, contacts.status, lender_attachments.category, channel_partners.stage, deals.stage. Pass one or more as fields, or table + column. create_lender/update_lender reject values outside these lists unless allow_new_options: true.",
+        "description": "Read-only. Return the option list the app's dropdowns and filters use for a field, so writes use valid values. Supported table.column keys: master_lenders.lender_type, master_lenders.loan_types, master_lenders.industries, master_lenders.industries_to_avoid, master_lenders.geographies, master_lenders.geographies_excluded, master_lenders.cash_burn, master_lenders.sponsorship, master_lenders.refinancing, master_lenders.sub_debt, master_lenders.appetite_status, master_lenders.tier, contacts.contact_type, contacts.lifecycle_stage, contacts.status, lender_attachments.category, channel_partners.stage, deals.stage, deals.deal_type, deals.engagement_type, deals.sourced_via, deals.business_model, deals.exclusivity, deals.status, deals.deal_class, deals.client_type, deals.opportunity_type, deals.fee_type, deals.services_offered, deals.lead_source, deals.icp_category, deals.prospect_type, deals.owned_by, deals.dm_present, deals.outcome, deals.why_not_moving_forward. Pass one or more as fields, or table + column. create_lender/update_lender and create_deal reject values outside these lists unless allow_new_options: true. deals.* keys (deal_type, engagement_type, sourced_via, business_model, exclusivity, status, deal_class and pipeline-specific fields) are the lists create_deal validates against; coded lists return ids with labels.",
         "annotations": {
           "readOnlyHint": true,
           "idempotentHint": true,
@@ -12777,11 +13207,29 @@
                   "contacts.status",
                   "lender_attachments.category",
                   "channel_partners.stage",
-                  "deals.stage"
+                  "deals.stage",
+                  "deals.deal_type",
+                  "deals.engagement_type",
+                  "deals.sourced_via",
+                  "deals.business_model",
+                  "deals.exclusivity",
+                  "deals.status",
+                  "deals.deal_class",
+                  "deals.client_type",
+                  "deals.opportunity_type",
+                  "deals.fee_type",
+                  "deals.services_offered",
+                  "deals.lead_source",
+                  "deals.icp_category",
+                  "deals.prospect_type",
+                  "deals.owned_by",
+                  "deals.dm_present",
+                  "deals.outcome",
+                  "deals.why_not_moving_forward"
                 ]
               },
               "minItems": 1,
-              "maxItems": 18
+              "maxItems": 36
             },
             "table": {
               "type": "string",

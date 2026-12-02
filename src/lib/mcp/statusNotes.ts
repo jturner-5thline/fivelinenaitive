@@ -8,7 +8,7 @@ const EMPTY = new Set(["", "<p></p>", "<p><br></p>"]);
 const isEmpty = (s: string | null | undefined) => EMPTY.has(String(s ?? "").trim());
 
 /** Convert plain text to the HTML paragraphs the Status Note box renders. HTML input is kept as-is. */
-function toHtml(note: string): string {
+export function toHtml(note: string): string {
   if (/<\/?(p|ul|ol|li|br|strong|em)\b/i.test(note)) return note;
   const esc = (t: string) => t.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
   return note.split(/\r?\n/).map((l) => (l.trim() ? `<p>${esc(l)}</p>` : "<p></p>")).join("");

@@ -2,34 +2,19 @@ import { useCallback, useMemo } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { supabase } from '@/integrations/supabase/client';
 import { useAdminCompanyOverride } from '@/contexts/AdminCompanyOverrideContext';
-import { ENGAGEMENT_TYPE_CONFIG } from '@/types/deal';
+import {
+  DEFAULT_ENGAGEMENT_OPTIONS, resolveEngagementOptions, sanitizeEngagementOptions, slugifyEngagement,
+  type EngagementOption,
+} from '@/lib/deals/dealOptions';
 import type { Json } from '@/integrations/supabase/types';
+import { ENGAGEMENT_TYPE_CONFIG } from '@/types/deal';
 
-export interface EngagementOption { id: string; label: string }
-
-export const DEFAULT_ENGAGEMENT_OPTIONS: EngagementOption[] = Object.entries(ENGAGEMENT_TYPE_CONFIG)
-  .map(([id, c]) => ({ id, label: c.label }));
+export type { EngagementOption };
+export { DEFAULT_ENGAGEMENT_OPTIONS, slugifyEngagement };
 
 const QUERY_KEY = ['deal-engagement-options'];
 
-export function slugifyEngagement(label: string) {
-  return label.trim().toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '');
-}
-
-function sanitize(list: unknown): EngagementOption[] {
-  if (!Array.isArray(list)) return [];
-  const seen = new Set<string>();
-  const out: EngagementOption[] = [];
-  for (const item of list) {
-    if (!item || typeof item !== 'object') continue;
-    const label = String((item as any).label ?? '').trim();
-    const id = String((item as any).id ?? '').trim() || slugifyEngagement(label);
-    if (!label || !id || seen.has(id)) continue;
-    seen.add(id);
-    out.push({ id, label });
-  }
-  return out;
-}
+const sanitize = sanitizeEngagementOptions;
 
 async function resolveCompanyId(override: string | null): Promise<string | null> {
   if (override) return override;
@@ -61,9 +46,7 @@ export function useDealEngagementOptions() {
       const { data, error } = await supabase
         .from('company_settings').select('deal_info_layout').eq('company_id', companyId!).maybeSingle();
       if (error) throw error;
-      const raw = (data?.deal_info_layout as any)?.engagement_options;
-      const list = sanitize(raw);
-      return list.length > 0 ? list : DEFAULT_ENGAGEMENT_OPTIONS;
+      return resolveEngagementOptions(data?.deal_info_layout);
     },
   });
 

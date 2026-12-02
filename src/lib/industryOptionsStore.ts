@@ -8,6 +8,7 @@ import {
   setRemovedIndustries,
   notifyIndustryOptionsChanged,
 } from '@/lib/industryOptions';
+import { cleanIndustryOptions } from '@/lib/deals/dealOptions';
 
 /**
  * The Business Model (deals) / Industries (funding sources) list is ONE shared
@@ -18,19 +19,7 @@ import {
  * server copy is authoritative: hydrating clears the local "removed" list.
  */
 
-function clean(values: unknown): string[] {
-  if (!Array.isArray(values)) return [];
-  const seen = new Set<string>();
-  return values
-    .map((v) => String(v ?? '').trim())
-    .filter((v) => {
-      if (!v) return false;
-      const k = v.toLowerCase();
-      if (seen.has(k)) return false;
-      seen.add(k);
-      return true;
-    });
-}
+const clean = cleanIndustryOptions;
 
 export function writeIndustryOptionsCache(values: string[]): void {
   try {
