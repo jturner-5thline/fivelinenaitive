@@ -457,7 +457,7 @@
       {
         "name": "get_insights_dashboard_tab",
         "title": "Read Insights report tabs",
-        "description": "Read JT/JM/SW or a custom report tab in management-review. Returns saved report content, visible KPI values/targets, sources, definitions, notes and submission locks for a month/quarter. Custom dates read a separate custom-range report; optionally pass report_period to borrow a saved month/quarter widget configuration, with original configuration provenance. Drafts are returned separately, never substituted for saved content. Cached reads only, no sync. Unsupported templates/embedded resolvers explicitly report null; never treat stored placeholders as actuals.",
+        "description": "Read JT/JM/SW or a custom report tab in management-review. For AI Search Readiness Score (ba-ai-search-readiness-score), use tab=jm with view=month, period=2026-11 or view=quarter, period=2026-Q4 (or another requested period). Existing score calculations prefer applicable saved quarterly inputs, otherwise average available monthly inputs; missing inputs display zero, matching the report. Returns saved report content, visible KPI values/targets, sources, definitions, notes and submission locks for a month/quarter. Custom dates read a separate custom-range report; optionally pass report_period to borrow a saved month/quarter widget configuration, with original configuration provenance. Drafts are returned separately, never substituted for saved content. Cached reads only, no sync. Unsupported templates/embedded resolvers explicitly report null; never treat stored placeholders as actuals.",
         "annotations": {
           "readOnlyHint": true,
           "idempotentHint": true,
