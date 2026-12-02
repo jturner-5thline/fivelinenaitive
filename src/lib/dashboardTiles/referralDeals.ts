@@ -30,23 +30,50 @@ export async function loadReferralDealsOnBoard(
   rangeStart: Date | null,
   rangeEnd: Date | null,
 ): Promise<ReferralOnBoardRow[]> {
-  const select = "id, company, value, stage, referred_by, sourced_via, created_at, deal_owner";
+  return computeReferralDealsOnBoard(await fetchReferralNdaEntryRows(sb, companyId, rangeStart, rangeEnd));
+}
+
+const NDA_ENTRY_SELECT = "id, company, value, stage, referred_by, sourced_via, created_at, deal_owner";
+
+function ndaEntryQuery(sb: AnySupabase, companyId: string, rangeStart: Date | null, rangeEnd: Date | null) {
   let hq = sb
     .from("deal_stage_history")
-    .select(`deal_id, changed_at, changed_by, pipeline_id, deals!inner(${select}, company_id, pipeline_id)`)
+    .select(`deal_id, changed_at, changed_by, pipeline_id, deals!inner(${NDA_ENTRY_SELECT}, company_id, pipeline_id)`)
     .eq("event_type", "stage_enter")
     .or(`to_stage_id.eq.${REFERRAL_NDA_STAGE_ID},to_stage.eq.${REFERRAL_NDA_STAGE_ID}`)
     .eq("deals.company_id", companyId)
     .order("changed_at", { ascending: true });
   if (rangeStart) hq = hq.gte("changed_at", rangeStart.toISOString());
   if (rangeEnd) hq = hq.lte("changed_at", rangeEnd.toISOString());
-  const { data, error } = await hq;
-  if (error) throw error;
+  return hq;
+}
 
+/** NDA / Needs List Sent stage entries (oldest first) with their deal, one request. */
+export async function fetchReferralNdaEntryRows(sb: AnySupabase, companyId: string, rangeStart: Date | null, rangeEnd: Date | null): Promise<any[]> {
+  const { data, error } = await ndaEntryQuery(sb, companyId, rangeStart, rangeEnd);
+  if (error) throw error;
+  return (data || []) as any[];
+}
+
+/** Same rows as fetchReferralNdaEntryRows, read page by page so wide windows are not cut at 1,000 rows. */
+export async function fetchReferralNdaEntryRowsPaged(sb: AnySupabase, companyId: string, rangeStart: Date, rangeEnd: Date): Promise<any[]> {
+  const out: any[] = [];
+  for (let from = 0; from < 50000; from += 1000) {
+    const { data, error } = await ndaEntryQuery(sb, companyId, rangeStart, rangeEnd).order("id", { ascending: true }).range(from, from + 999);
+    if (error) throw error;
+    const rows = (data || []) as any[];
+    out.push(...rows);
+    if (rows.length < 1000) break;
+  }
+  return out;
+}
+
+/** Referral filter + deal/company-name de-duplication over entries sorted oldest first. */
+export function computeReferralDealsOnBoard(entries: any[]): ReferralOnBoardRow[] {
   const seenIds = new Set<string>();
   const seenNames = new Set<string>();
   const rows: ReferralOnBoardRow[] = [];
-  for (const r of (data || []) as any[]) {
+  for (const r of entries) {
     const d = r.deals;
     if (!d?.id) continue;
     if (r.pipeline_id && r.pipeline_id !== ACTIVE_PIPELINE_ID) continue;
@@ -102,6 +129,33 @@ export async function fetchTtmActiveDeals(sb: AnySupabase, companyId: string, pi
     .lte("created_at", until);
   if (error) throw error;
   return (data || []) as ActiveTtmDeal[];
+}
+
+/** fetchTtmActiveDeals for a wider window, read page by page; callers narrow it per period with dealsCreatedWithin. */
+export async function fetchTtmActiveDealsPaged(sb: AnySupabase, companyId: string, pipelineIds: string[], since: string, until: string) {
+  const out: ActiveTtmDeal[] = [];
+  for (let from = 0; from < 50000; from += 1000) {
+    const { data, error } = await sb
+      .from("deals")
+      .select("id, stage, sourced_via, referred_by, created_at")
+      .eq("company_id", companyId)
+      .in("pipeline_id", pipelineIds)
+      .gte("created_at", since)
+      .lte("created_at", until)
+      .order("id", { ascending: true })
+      .range(from, from + 999);
+    if (error) throw error;
+    const rows = (data || []) as ActiveTtmDeal[];
+    out.push(...rows);
+    if (rows.length < 1000) break;
+  }
+  return out;
+}
+
+/** Deals whose created_at falls in [since, until] inclusive (the gte/lte bounds fetchTtmActiveDeals applies). */
+export function dealsCreatedWithin(deals: ActiveTtmDeal[], since: Date, until: Date) {
+  const a = since.getTime(); const b = until.getTime();
+  return deals.filter((d) => { const t = Date.parse(d.created_at); return Number.isFinite(t) && t >= a && t <= b; });
 }
 
 export function computeTtmConversion(deals: ActiveTtmDeal[], kind: "referral" | "partner", partnerNames: string[] = []) {

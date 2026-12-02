@@ -2,7 +2,7 @@ import { getReportTab, reportCompany, readReportConfig } from "../insightsReport
 import { defineTool, type ToolContext } from "@lovable.dev/mcp-js";
 import { z } from "zod";
 import { supabaseForUser, requireAuth, textResult, errorResult } from "../supabase";
-import { resolveCustom, resolvePeriod, salesV2DataYears, zonedTime, type ResolvedPeriod } from "../dashboardPeriods";
+import { resolveCustom, resolvePeriod, salesV2DataYears, type ResolvedPeriod } from "../dashboardPeriods";
 import {
   ACTIVE_PIPELINE_ID, DEBT_STAGE_PIPELINES, DOLLARS_SIGNED_STAGE_LABELS, FINSERV_DEALS_ON_BOARD_LABELS,
   FINSERV_PIPELINE_ID, FINSERV_PROPOSALS_LABELS, PROPOSAL_ISSUED_STAGE_LABELS,
@@ -10,18 +10,13 @@ import {
   fetchDealsOnBoardRows, fetchFirstEntryRows, fetchStageEntryWindowRows, yearWindow, type AnySupabase,
 } from "../../dashboardTiles/stageQueries";
 import { isSalesCallTitleForVariant } from "../../dashboardTiles/salesCallFilters";
-import { loadReferralSourceMeetings } from "../../dashboardTiles/referralMeetings";
-import {
-  computeTtmConversion, fetchActivePipelineIds, fetchTtmActiveDeals, loadReferralDealsOnBoard, ttmAnchorFromTimeframeEnd, ttmWindow,
-} from "../../dashboardTiles/referralDeals";
 import { FINSERV_QBO_REALM_ID, loadFinServNewMrrAdded, loadFinServNrr, loadFinServPipelineSnapshot } from "../../dashboardTiles/finservTiles";
 import { MASTER_PLAN_KEYS, PLAN_OVERLAY_MAP, ROW_ORDER, mergeMasterPlanRows, seedPlanValue, type MetricKey } from "../../dashboardTiles/salesModelPlan";
-import { loadReferralClassification } from "../referralClassification";
-import { normalizeEntityName } from "../../entityTitleMatch";
+import { SALES_BD_TZ, resolveSalesBdTiles, salesBdTiles } from "../salesBdTiles";
+import { selectTiles } from "../tileSelection";
 import { debtAdvisoryTiles } from "../debtAdvisoryTiles";
 import { LENDER_INTEL_TZ, lenderIntelligenceTiles } from "../lenderIntelligenceTiles";
 
-const SALES_BD_TZ = "America/Chicago";
 type Tile = {
   tile_key: string; tile_label: string; value: number | string | null; unit: string; subtitle: string;
   definition: string; no_data_reason?: string; details?: Record<string, unknown>; rows?: unknown[]; rows_total?: number;
@@ -162,74 +157,6 @@ function countByMonth(isos: string[]) {
 }
 const lenMap = <T,>(m: Record<string, T[]>) => Object.fromEntries(Object.entries(m).map(([k, v]) => [k, v.length]));
 
-async function salesBdPage(sb: AnySupabase, ctx: ToolContext, companyId: string, p: ResolvedPeriod, inc: boolean, off: number, lim: number): Promise<Tile[]> {
-  const start = zonedTime(p.start, "00:00:00", SALES_BD_TZ);
-  const end = zonedTime(p.end, "23:59:59", SALES_BD_TZ);
-  const TZ = `Period boundaries are ${p.start} 00:00:00 → ${p.end} 23:59:59 ${SALES_BD_TZ} (the dashboard uses the viewer's browser time zone).`;
-
-  const [meetings, exclusionsRes, newSourcesRes, classification, onBoard, pipelineIds] = await Promise.all([
-    loadReferralSourceMeetings(sb, companyId, start.toISOString(), end.toISOString()),
-    sb.from("referral_meeting_exclusions").select("meeting_id").eq("company_id", companyId),
-    sb.from("referral_sources").select("id, name, contact_name, company, channel, created_at").eq("company_id", companyId)
-      .gte("created_at", start.toISOString()).lte("created_at", end.toISOString()).order("created_at", { ascending: false }),
-    loadReferralClassification(sb as never, companyId, ctx.getUserId()),
-    loadReferralDealsOnBoard(sb, companyId, start, end),
-    fetchActivePipelineIds(sb, companyId),
-  ]);
-  if (exclusionsRes.error) throw new Error(exclusionsRes.error.message);
-  if (newSourcesRes.error) throw new Error(newSourcesRes.error.message);
-  const excluded = new Set((exclusionsRes.data ?? []).map((r: { meeting_id: string }) => r.meeting_id));
-  const visible = meetings.filter((m) => !excluded.has(m.id)).sort((a, b) => (b.started_at || "").localeCompare(a.started_at || ""));
-
-  const contactIds = [...new Set(visible.map((m) => m.matched_contact_id).filter((v): v is string => !!v))];
-  const contactNames = new Map<string, string>();
-  if (inc && contactIds.length) {
-    for (let i = 0; i < contactIds.length; i += 100) {
-      const { data } = await sb.from("contacts").select("id, full_name, email").in("id", contactIds.slice(i, i + 100));
-      for (const c of (data ?? []) as Array<{ id: string; full_name: string | null; email: string | null }>) contactNames.set(c.id, c.full_name || c.email || c.id);
-    }
-  }
-
-  const tiered = new Set(classification.classified.filter((s) => s.stage !== "Nurturing").map((s) => normalizeEntityName(s.name || "")));
-  const newSources = ((newSourcesRes.data ?? []) as Array<{ id: string; name: string | null; contact_name: string | null; company: string | null; created_at: string }>)
-    .filter((s) => { const n = normalizeEntityName(s.name || s.contact_name || ""); return !!n && !tiered.has(n); });
-
-  const totalValue = onBoard.reduce((s, d) => s + (Number(d.value) || 0), 0);
-  const anchor = ttmAnchorFromTimeframeEnd(p.end);
-  const w = ttmWindow(anchor);
-  const ttmDeals = pipelineIds.length ? await fetchTtmActiveDeals(sb, companyId, pipelineIds, w.since.toISOString(), w.until.toISOString()) : [];
-  const conv = computeTtmConversion(ttmDeals, "referral");
-
-  return [
-    { tile_key: "meetings_with_referral_sources", tile_label: "Meetings w/ Existing Referral Sources", value: visible.length, unit: "count",
-      subtitle: "meetings held in selected timeframe",
-      definition: `Synced calendar meetings (calendar-meetings-all, approved team calendars) in the period, excluding sales calls ("<> 5th Line"), deal syncs, blocks, attendee-less holds, internal-only meetings, meetings whose title names a client deal or funding source, meetings with client or funding-source attendee domains, and manual removals in referral_meeting_exclusions. ${TZ}`,
-      details: { removed_by_exclusion: meetings.length - visible.length },
-      ...page(visible.map((m) => ({
-        id: m.id, title: m.title, start: m.started_at, organizer: m.organizer_email ?? null, internal_attendees: m.internal_emails ?? [],
-        matched_contact_id: m.matched_contact_id, matched_contact: m.matched_contact_id ? contactNames.get(m.matched_contact_id) ?? null : null,
-        matched_crm_company_id: m.matched_crm_company_id,
-      })), inc, off, lim) },
-    { tile_key: "new_referral_sources_added", tile_label: "New Referral Sources Added", value: newSources.length, unit: "count",
-      subtitle: "added in selected timeframe",
-      definition: `referral_sources rows for the company with created_at in the period, keeping only sources still in the Nurturing stage (names already at Tier 3/2/1 are excluded). "Added" = referral_sources.created_at. ${TZ}`,
-      ...page(newSources.map((s) => ({ id: s.id, name: s.name || s.contact_name, company: s.company, added_at: s.created_at })), inc, off, lim) },
-    { tile_key: "deals_and_dollars_on_board", tile_label: "Deals & Dollars on the Board", value: onBoard.length, unit: "count",
-      subtitle: `entered NDA / Needs List Sent · $${Math.round(totalValue).toLocaleString("en-US")}`,
-      definition: `Referral-sourced deals (Referred by set, or Sourced Via starts with "Referral") with a stage_enter into ndaneeds-list-sent on the Active Pipeline in the period, excluding John Moffitt-owned/authored entries and test deals, deduped by deal and company name. ${TZ}`,
-      details: { dollars: totalValue },
-      ...page(onBoard.map((d) => ({ deal_id: d.id, company: d.company, value: d.value, stage: d.stage, referred_by: d.referred_by, entered_at: d.created_at })), inc, off, lim) },
-    { tile_key: "conversion_rate", tile_label: "Conversion Rate", value: conv.rate == null ? null : Math.round(conv.rate * 1000) / 10, unit: "percent",
-      subtitle: "trailing 12 months",
-      definition: "Active-pipeline deals (default pipeline or name containing \"active\") created in the 12 months ending at the period end (capped at now) with Sourced Via starting \"Referral\"; numerator = those whose current stage is Final Credit Items or later. Independent of the period start.",
-      ...(conv.rate == null ? { no_data_reason: "no_referral_deals_in_ttm" } : {}),
-      details: { numerator: conv.numerator, denominator: conv.denominator, window: { since: w.since.toISOString(), until: w.until.toISOString() } } },
-    { tile_key: "referred_deals", tile_label: "Referred Deals", value: null, unit: "count", subtitle: "by referral source",
-      definition: "Deal count and volume attributed to referral sources by the app's referral-source hook (effective-activity-date attribution).",
-      no_data_reason: "not_yet_exposed: this tile's calculation lives only in the browser hook and has not been shared with the connector; use list_referral_partners or the dashboard." },
-  ];
-}
-
 async function finservMetrics(sb: AnySupabase, companyId: string, p: ResolvedPeriod, inc: boolean, off: number, lim: number): Promise<Tile[]> {
   const [snap, newMrr, nrr, pnlRes] = await Promise.all([
     loadFinServPipelineSnapshot(sb, p.end),
@@ -272,7 +199,7 @@ export default defineTool({
   name: "get_dashboard_tile_values",
   title: "Get Insights dashboard tile values",
   description:
-    "Read-only. management-review returns JT/JM/SW report KPI values, targets, definitions and sources (tab defaults all); unsupported live resolvers explicitly return null. Returns the values shown on Insights dashboard tiles for one or more periods, using the same shared queries the dashboards use: sales-bd-page (Meetings w/ Existing Referral Sources, New Referral Sources Added, Deals & Dollars on the Board, Conversion Rate), sales-dashboard-v2 (Sales Calls, Deals on Board, Proposals Issued, Avg. New Deal on Board, FinServ KPI tiles, and every Sales Model row with forecast/actual/variance; untracked actuals return null with no_data_reason), finserv-financial-metrics (Total Clients, Total MRR, Avg. Revenue / Client, Clients Signed, MRR Signed, Net Revenue Retention, Total Revenue), consolidated-debt-pipeline = Debt Advisory Metrics SALES section (Deals on the Board, Proposals Issued, Debt Deals Signed / Dollars Signed, Terms Issued, Terms Signed, Deals Closed, Average Deal on the Board, Average Deal Signed, Average Revenue per Deal Signed, Average Deal Closed, Average Revenue per Deal Closed, Revenue per Deal Hour; Owner = All / Manager = All) plus the OTHER METRICS section (Signed to Submission, Signed to Terms Issued, Signed to Terms Signed, Submission to Terms Signed, Submission to Closed, Total Revenue Opportunity, Terms Conversion Rate, Avg. Term Sheets / Deal), lender-intelligence (Active Lenders = distinct funding sources for the whole requested period, so a custom range returns one de-duplicated count, never a sum of months; New Qualified Lenders = the dashboard's server-side calculation, which ignores bulk-import batches). Every tile carries a section field (e.g. sales, other-metrics, kpis, sales-model); ratio tiles return numerator and denominator in details; null values carry no_data_reason. Each tile includes a one-sentence definition and time-zone basis. Stage spellings are matched at read time; stored data is never changed. Set include_rows for paginated drill rows.",
+    "Read-only. management-review returns JT/JM/SW report KPI values, targets, definitions and sources (tab defaults all); unsupported live resolvers explicitly return null. Returns the values shown on Insights dashboard tiles for one or more periods, using the same shared queries the dashboards use: sales-bd-page (Meetings w/ Existing Referral Sources, New Referral Sources Added, Deals & Dollars on the Board, Conversion Rate), sales-dashboard-v2 (Sales Calls, Deals on Board, Proposals Issued, Avg. New Deal on Board, FinServ KPI tiles, and every Sales Model row with forecast/actual/variance; untracked actuals return null with no_data_reason), finserv-financial-metrics (Total Clients, Total MRR, Avg. Revenue / Client, Clients Signed, MRR Signed, Net Revenue Retention, Total Revenue), consolidated-debt-pipeline = Debt Advisory Metrics SALES section (Deals on the Board, Proposals Issued, Debt Deals Signed / Dollars Signed, Terms Issued, Terms Signed, Deals Closed, Average Deal on the Board, Average Deal Signed, Average Revenue per Deal Signed, Average Deal Closed, Average Revenue per Deal Closed, Revenue per Deal Hour; Owner = All / Manager = All) plus the OTHER METRICS section (Signed to Submission, Signed to Terms Issued, Signed to Terms Signed, Submission to Terms Signed, Submission to Closed, Total Revenue Opportunity, Terms Conversion Rate, Avg. Term Sheets / Deal), lender-intelligence (Active Lenders = distinct funding sources for the whole requested period, so a custom range returns one de-duplicated count, never a sum of months; New Qualified Lenders = the dashboard's server-side calculation, which ignores bulk-import batches). Every tile carries a section field (e.g. sales, other-metrics, kpis, sales-model); ratio tiles return numerator and denominator in details; null values carry no_data_reason. Each tile includes a one-sentence definition and time-zone basis. Stage spellings are matched at read time; stored data is never changed. Optional tiles = list of tile_key values to return only those tiles (sales-bd-page skips computing the rest; e.g. [meetings_with_referral_sources, new_referral_sources_added]). sales-bd-page shares its lookups across all requested periods (12+ months per call); if a period cannot finish within the request time budget, the call still succeeds with complete=false and incomplete_periods listing the period, tiles and reason, and those tiles return value null with no_data_reason starting not_computed:. Set include_rows for paginated drill rows.",
   inputSchema: {
     tab: z.enum(["jt","jm","sw","all"]).default("all").describe("Report tab for management-review."),
     dashboard_id: z.enum(["management-review", "sales-bd-page", "sales-dashboard-v2", "finserv-financial-metrics", "consolidated-debt-pipeline", "lender-intelligence"]),
@@ -281,12 +208,14 @@ export default defineTool({
     periods: z.array(z.string().trim().max(10)).max(60).optional().describe("Several periods in one call; overrides period."),
     from: z.string().trim().max(10).optional().describe("Custom view start YYYY-MM-DD."),
     to: z.string().trim().max(10).optional().describe("Custom view end YYYY-MM-DD."),
+    tiles: z.array(z.string().trim().min(1).max(80)).max(40).optional()
+      .describe('Optional tile_key filter, e.g. ["meetings_with_referral_sources","new_referral_sources_added"]. Only those tiles are returned; for sales-bd-page the others are not computed at all. Not used by management-review.'),
     include_rows: z.boolean().default(false),
     rows_limit: z.number().int().min(1).max(500).default(100),
     rows_offset: z.number().int().min(0).default(0),
   },
   annotations: { readOnlyHint: true, idempotentHint: true, openWorldHint: false },
-  handler: async ({ dashboard_id, tab, view, period, periods, from, to, include_rows, rows_limit, rows_offset }, ctx) => {
+  handler: async ({ dashboard_id, tab, view, period, periods, from, to, tiles, include_rows, rows_limit, rows_offset }, ctx) => {
     const authErr = requireAuth(ctx);
     if (authErr) return authErr;
     let resolved: ResolvedPeriod[];
@@ -303,8 +232,9 @@ export default defineTool({
       }
       const sb = supabaseForUser(ctx) as AnySupabase;
       if (dashboard_id === "consolidated-debt-pipeline") {
-        const debtOut = await debtAdvisoryTiles(sb, resolved, include_rows, rows_offset, rows_limit);
-        const payload = { dashboard_id, view, time_zone: "UTC", periods: debtOut };
+        const debtOut = selectTiles(await debtAdvisoryTiles(sb, resolved, include_rows, rows_offset, rows_limit), tiles, dashboard_id);
+        if ("error" in debtOut) return errorResult(debtOut.error);
+        const payload = { dashboard_id, view, time_zone: "UTC", periods: debtOut.periods };
         return textResult(payload, payload);
       }
       if (dashboard_id === "management-review") {
@@ -319,26 +249,40 @@ export default defineTool({
         }
         return textResult({ dashboard_id,view,periods:output },{ dashboard_id });
       }
+      if (dashboard_id === "sales-bd-page") {
+        const picked = resolveSalesBdTiles(tiles);
+        if ("error" in picked) return errorResult(picked.error);
+      }
       const companyId = await companyIdFor(sb, ctx);
       if (dashboard_id === "lender-intelligence") {
-        const lenderOut = await lenderIntelligenceTiles(sb, companyId, resolved, include_rows, rows_offset, rows_limit);
-        const payload = { dashboard_id, view, time_zone: LENDER_INTEL_TZ, periods: lenderOut };
+        const lenderOut = selectTiles(await lenderIntelligenceTiles(sb, companyId, resolved, include_rows, rows_offset, rows_limit), tiles, dashboard_id);
+        if ("error" in lenderOut) return errorResult(lenderOut.error);
+        const payload = { dashboard_id, view, time_zone: LENDER_INTEL_TZ, periods: lenderOut.periods };
+        return textResult(payload, payload);
+      }
+      if (dashboard_id === "sales-bd-page") {
+        // All periods share one set of lookups; slow periods come back as incomplete instead of failing the call.
+        const bd = await salesBdTiles(sb, ctx.getUserId(), companyId, resolved, {
+          tiles, includeRows: include_rows, rowsOffset: rows_offset, rowsLimit: rows_limit,
+        });
+        const payload = {
+          dashboard_id, view, time_zone: SALES_BD_TZ,
+          periods: bd.periods.map((p) => ({ ...p, tiles: withSection(p.tiles) })),
+          complete: bd.incomplete.length === 0,
+          ...(bd.incomplete.length ? { incomplete_periods: bd.incomplete } : {}),
+        };
         return textResult(payload, payload);
       }
       const out = [];
       for (const p of resolved) {
-        const tiles = dashboard_id === "sales-dashboard-v2"
+        const periodTiles = dashboard_id === "sales-dashboard-v2"
           ? await salesDashboardV2(sb, companyId, p, include_rows, rows_offset, rows_limit)
-          : dashboard_id === "sales-bd-page"
-            ? await salesBdPage(sb, ctx, companyId, p, include_rows, rows_offset, rows_limit)
-            : await finservMetrics(sb, companyId, p, include_rows, rows_offset, rows_limit);
-        out.push({ period: p.period, start: p.start, end: p.end, tiles: withSection(tiles) });
+          : await finservMetrics(sb, companyId, p, include_rows, rows_offset, rows_limit);
+        out.push({ period: p.period, start: p.start, end: p.end, tiles: withSection(periodTiles) });
       }
-      const payload = {
-        dashboard_id, view,
-        time_zone: dashboard_id === "sales-bd-page" ? SALES_BD_TZ : "UTC",
-        periods: out,
-      };
+      const selected = selectTiles(out, tiles, dashboard_id);
+      if ("error" in selected) return errorResult(selected.error);
+      const payload = { dashboard_id, view, time_zone: "UTC", periods: selected.periods };
       return textResult(payload, payload);
     } catch (e) {
       return errorResult(e instanceof Error ? e.message : String(e));

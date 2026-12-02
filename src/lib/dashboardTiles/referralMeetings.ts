@@ -8,7 +8,7 @@
  */
 import type { AnySupabase } from "./stageQueries";
 import { isExcludedDealName } from "../../utils/excludedDeals";
-import { normalizeEntityName, titleMatchesEntity, entityNameVariants } from "../entityTitleMatch";
+import { normalizeEntityName, entityNameVariants, createTitleMatcher } from "../entityTitleMatch";
 import { INTERNAL_DOMAINS, domainOf } from "../internalDomains";
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
@@ -56,38 +56,58 @@ export function fundingSourceTitleAliases(value: string) {
 }
 
 
-export async function loadReferralSourceMeetings(
+/** Lookups used to drop client, deal-name and funding-source meetings. Period-independent. */
+export interface ReferralMeetingFilterContext {
+  dealNames: string[];
+  clientDomains: Set<string>;
+  lenderDomains: Set<string>;
+  lenderNames: string[];
+  lenderContactIds: Set<string>;
+}
+
+const SALES_TITLE = /<>\s*(5th\s*line|5thline|naitive)/i;
+const DEAL_SYNC_TITLE = /deal\s*sync/i;
+
+/**
+ * Calendar events for one window from calendar-meetings-all, minus sales calls
+ * and deal syncs. The window must match the dashboard's selected timeframe:
+ * the calendar function merges recurring instances per request, so one wide
+ * request is not equal to the sum of narrower ones.
+ */
+export async function fetchReferralCalendarCandidates(
   sb: AnySupabase,
   companyId: string,
   startIso: string,
   endIso: string,
+  signal?: AbortSignal,
 ): Promise<MeetingRow[]> {
-      const { data, error } = await sb.functions.invoke('calendar-meetings-all', {
-        body: {
-          company_id: companyId,
-          time_min: startIso,
-          time_max: endIso,
-        },
-      });
-      if (error) throw error;
-      const all = (data?.events || []) as any[];
-      if (all.length === 0) return [];
+  const { data, error } = await sb.functions.invoke('calendar-meetings-all', {
+    body: {
+      company_id: companyId,
+      time_min: startIso,
+      time_max: endIso,
+    },
+    ...(signal ? { signal } : {}),
+  });
+  if (error) throw error;
+  const all = (data?.events || []) as any[];
+  return all
+    .filter((event) => !SALES_TITLE.test(event.title || '') && !DEAL_SYNC_TITLE.test(event.title || ''))
+    .map((event) => ({
+      ...event,
+      id: String(event.id),
+      started_at: event.start || null,
+      matched_contact_id: event.matched_contact_id || null,
+      matched_crm_company_id: event.matched_crm_company_id || null,
+      organizer_email: event.organizer_email || null,
+      internal_emails: Array.isArray(event.internal_emails) ? event.internal_emails : [],
+    })) as MeetingRow[];
+}
 
-      const SALES_TITLE = /<>\s*(5th\s*line|5thline|naitive)/i;
-      const DEAL_SYNC_TITLE = /deal\s*sync/i;
-      let candidates = all
-        .filter((event) => !SALES_TITLE.test(event.title || '') && !DEAL_SYNC_TITLE.test(event.title || ''))
-        .map((event) => ({
-          ...event,
-          id: String(event.id),
-          started_at: event.start || null,
-          matched_contact_id: event.matched_contact_id || null,
-          matched_crm_company_id: event.matched_crm_company_id || null,
-          organizer_email: event.organizer_email || null,
-          internal_emails: Array.isArray(event.internal_emails) ? event.internal_emails : [],
-        })) as MeetingRow[];
-      if (candidates.length === 0) return [];
-
+export async function loadReferralMeetingFilterContext(
+  sb: AnySupabase,
+  companyId: string,
+): Promise<ReferralMeetingFilterContext> {
       // Page through every deal: PostgREST caps a single request at 1000 rows,
       // which used to silently drop client names like "Microvi" and "ODK Media".
       const dealNameRows: { company: string | null }[] = [];
@@ -107,14 +127,6 @@ export async function loadReferralSourceMeetings(
         .filter((d: any) => !isExcludedDealName(String(d.company || '')))
         .flatMap((d: any) => entityNameVariants(String(d.company || '')))
         .filter((n) => n.length >= 3 && !isExcludedDealName(n))));
-
-      if (dealNames.length > 0) {
-        candidates = candidates.filter((m) => {
-          const title = normalizeEntityName(m.title || '');
-          return !title || !dealNames.some((name) => titleMatchesEntity(title, name));
-        });
-      }
-      if (candidates.length === 0) return [];
 
       const clientDomains = new Set<string>();
       const addEmailDomain = (value: unknown) => {
@@ -232,11 +244,24 @@ export async function loadReferralSourceMeetings(
         if (domain && !INTERNAL_DOMAINS.has(domain)) lenderDomains.add(domain);
       }
 
-      return candidates.filter((meeting) => {
+      return { dealNames, clientDomains, lenderDomains, lenderNames: [...lenderNames], lenderContactIds };
+}
+
+/** Applies the deal-name, client, funding-source, block and attendee rules. */
+export function filterReferralMeetings(candidates: MeetingRow[], ctx: ReferralMeetingFilterContext): MeetingRow[] {
+  const { dealNames, clientDomains, lenderDomains, lenderNames, lenderContactIds } = ctx;
+  const matchesDeal = createTitleMatcher(dealNames);
+  const matchesLender = createTitleMatcher(lenderNames);
+  return candidates.filter((m) => {
+    if (dealNames.length > 0) {
+      const dealTitle = normalizeEntityName(m.title || '');
+      if (dealTitle && matchesDeal(dealTitle)) return false;
+    }
+    const meeting = m;
         const rawTitle = String(meeting.title || '').trim().toLowerCase();
         if (rawTitle === 'block' || rawTitle === 'blocked') return false;
         const title = normalizeEntityName(meeting.title || '');
-        if (title && [...lenderNames].some((name) => titleMatchesEntity(title, name))) return false;
+        if (title && matchesLender(title)) return false;
         if (meeting.matched_contact_id && lenderContactIds.has(meeting.matched_contact_id)) return false;
         const domains = ((meeting as any).attendee_domains || []) as string[];
         const attendeeCount = Array.isArray((meeting as any).attendees) ? (meeting as any).attendees.length : 0;
@@ -247,6 +272,16 @@ export async function loadReferralSourceMeetings(
         if (domains.some((domain) => clientDomains.has(domain))) return false;
         if (domains.some((domain) => lenderDomains.has(domain))) return false;
         return true;
-      });
+  });
+}
 
+export async function loadReferralSourceMeetings(
+  sb: AnySupabase,
+  companyId: string,
+  startIso: string,
+  endIso: string,
+): Promise<MeetingRow[]> {
+  const candidates = await fetchReferralCalendarCandidates(sb, companyId, startIso, endIso);
+  if (candidates.length === 0) return [];
+  return filterReferralMeetings(candidates, await loadReferralMeetingFilterContext(sb, companyId));
 }

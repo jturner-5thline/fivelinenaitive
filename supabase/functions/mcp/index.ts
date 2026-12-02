@@ -2858,11 +2858,11 @@ var list_all_lender_company_owners_default = defineTool35({
       if (!data || data.length < 1e3) break;
     }
     const rows = team.flatMap((t) => (byCompany.get(t.crm_company_id) ?? []).map((l) => ({ t, l })));
-    const page2 = rows.slice(i.offset, i.offset + i.limit);
-    const ids = [...new Set(page2.map((r) => r.t.user_id))];
+    const page3 = rows.slice(i.offset, i.offset + i.limit);
+    const ids = [...new Set(page3.map((r) => r.t.user_id))];
     const { data: profs, error: pErr } = ids.length ? await sb.from("profiles").select("user_id, email, full_name, display_name, first_name, last_name").in("user_id", ids) : { data: [], error: null };
     if (pErr) return errorResult(pErr.message);
-    const owners = page2.map(({ t, l }) => {
+    const owners = page3.map(({ t, l }) => {
       const p = (profs ?? []).find((x) => x.user_id === t.user_id);
       return {
         lender_id: l.id,
@@ -3763,6 +3763,95 @@ function isSalesCallTitleForVariant(title, variant) {
   return DEBT_FINANCING_RE.test(t);
 }
 
+// src/lib/mcp/tools/get-dashboard-tile-values.ts
+init_finservTiles();
+
+// src/lib/dashboardTiles/salesModelPlan.ts
+init_define_import_meta_env();
+var SEED_YEAR = 2026;
+var SEED_MONTH_INDEXES = [0, 1, 2, 3, 4, 5, 6, 7, 8];
+var ROW_ORDER = [
+  { key: "salesCalls", label: "Sales Calls", type: "count" },
+  { key: "dealsOnBoard", label: "Deals on Board", type: "count" },
+  { key: "dollarsOnBoard", label: "Dollars on Board", type: "money" },
+  { key: "proposalsIssued", label: "Proposals Issued", type: "count" },
+  { key: "dollarsProposed", label: "Dollars Proposed", type: "money" },
+  { key: "clientsSigned", label: "Clients Signed", type: "count" },
+  { key: "dollarsSigned", label: "Dollars Signed", type: "money" },
+  { key: "clientsReceivingTerms", label: "Clients Receiving Terms", type: "count" },
+  { key: "termsSigned", label: "Terms Signed", type: "count" },
+  { key: "volumeOfTermsSigned", label: "Volume of Terms Signed", type: "money" },
+  { key: "dealsClosed", label: "FinServ: Deals on the Board", type: "count" },
+  { key: "dollarsFunded", label: "FinServ $ on the Board", type: "money", bold: true },
+  { key: "finservProposalsIssued", label: "FinServ: Proposals Issued", type: "count" },
+  { key: "finservDollarsProposed", label: "FinServ Proposals Issued $", type: "money" }
+];
+var PLAN = {
+  salesCalls: [44, 46, 48, 48, 50, 50, 52, 52, 54],
+  dealsOnBoard: [2, 2, 2, 2, 2, 2, 2, 2, 2],
+  dollarsOnBoard: [30.3, 30.3, 30.3, 30.3, 30.3, 30.3, 30.3, 30.3, 30.3],
+  proposalsIssued: [7, 7, 7, 7, 7, 7, 7, 7, 7],
+  dollarsProposed: [20, 20, 20, 20, 20, 20, 20, 20, 20],
+  clientsSigned: [1, 2, 2, 2, 2, 2, 2, 2, 2],
+  dollarsSigned: [4.8, 8, 8, 8, 8, 8, 8, 12, 12],
+  clientsReceivingTerms: [2, 2, 2, 1, 2, 2, 2, 2, 2],
+  termsSigned: [2, 2, 2, 2, 1, 2, 2, 2, 2],
+  volumeOfTermsSigned: [6.4, 6.4, 6.4, 6.4, 3.5, 7.2, 8, 8, 8],
+  dealsClosed: [2, 2, 2, 2, 2, 2, 2, 1, 2],
+  dollarsFunded: [6.4, 6.4, 6.4, 6.4, 6.7, 7.2, 8, 4.8, 8],
+  finservProposalsIssued: [0, 0, 0, 0, 0, 0, 0, 0, 0],
+  finservDollarsProposed: [0, 0, 0, 0, 0, 0, 0, 0, 0]
+};
+var PLAN_OVERLAY_MAP = {
+  dealsOnBoard: { widgetKey: "deals-on-board", divisor: 1 },
+  dollarsOnBoard: { widgetKey: "deals-on-board-value", divisor: 1e6 },
+  proposalsIssued: { widgetKey: "proposals-issued", divisor: 1 },
+  dollarsProposed: { widgetKey: "dollars-proposed", divisor: 1e6 },
+  clientsSigned: { widgetKey: "deals-signed", divisor: 1 },
+  dollarsSigned: { widgetKey: "dollars-signed", divisor: 1e6 },
+  clientsReceivingTerms: { widgetKey: "clients-receiving-terms", divisor: 1 },
+  termsSigned: { widgetKey: "terms-signed", divisor: 1 },
+  volumeOfTermsSigned: { widgetKey: "volume-of-terms-signed", divisor: 1e6 },
+  dealsClosed: { widgetKey: "deals-closed", divisor: 1 },
+  dollarsFunded: { widgetKey: "dollars-funded", divisor: 1e6 },
+  finservProposalsIssued: { widgetKey: "finserv-proposals-issued", divisor: 1 },
+  finservDollarsProposed: { widgetKey: "finserv-dollars-proposed", divisor: 1e6 }
+};
+function mergeMasterPlanRows(rows, keySet) {
+  const out = {};
+  for (const row of rows) {
+    if (!row.period_month) continue;
+    const parts = row.metric_key.split(":");
+    if (parts.length !== 3 || parts[0] !== "plan") continue;
+    const [, namespace, widgetKey] = parts;
+    if (!keySet.has(widgetKey)) continue;
+    const monthMap = out[widgetKey] ?? (out[widgetKey] = {});
+    const bucket2 = monthMap[row.period_month] ?? (monthMap[row.period_month] = {});
+    if (namespace === "sales-dashboard-v2") bucket2.v2 = Number(row.target_value) || 0;
+    else if (namespace === "consolidated-debt-pipeline") bucket2.cdp = Number(row.target_value) || 0;
+  }
+  const flat = {};
+  for (const [wk, months] of Object.entries(out)) {
+    const m = {};
+    for (const [ym, b] of Object.entries(months)) {
+      const v = b.v2 ?? b.cdp;
+      if (v !== void 0) m[ym] = v;
+    }
+    flat[wk] = m;
+  }
+  return flat;
+}
+function seedPlanValue(k, year, monIdx) {
+  if (year !== SEED_YEAR) return 0;
+  const seedIdx = SEED_MONTH_INDEXES.indexOf(monIdx);
+  return seedIdx >= 0 ? PLAN[k][seedIdx] ?? 0 : 0;
+}
+var MASTER_PLAN_KEYS = Array.from(new Set(Object.values(PLAN_OVERLAY_MAP).map((m) => m.widgetKey)));
+
+// src/lib/mcp/salesBdTiles.ts
+init_define_import_meta_env();
+init_dashboardPeriods();
+
 // src/lib/dashboardTiles/referralMeetings.ts
 init_define_import_meta_env();
 init_excludedDeals();
@@ -3795,16 +3884,26 @@ function isNearToken(left, right) {
   }
   return edits + Number(leftIndex < left.length || rightIndex < right.length) <= 1;
 }
-function titleMatchesEntity(title, entityName) {
-  if (!title || !entityName) return false;
-  const titleTokens = title.split(" ").filter(Boolean);
-  const entityTokens = entityName.split(" ").filter(Boolean);
-  if (entityTokens.length === 0) return false;
-  if (entityTokens.length === 1) return titleTokens.includes(entityTokens[0]);
-  if (title.includes(entityName)) return true;
-  return entityTokens.every(
-    (entityToken) => titleTokens.some((titleToken) => isNearToken(entityToken, titleToken))
-  );
+function createTitleMatcher(names2) {
+  const single = /* @__PURE__ */ new Set();
+  const multi = [];
+  for (const name of names2) {
+    if (!name) continue;
+    const tokens2 = name.split(" ").filter(Boolean);
+    if (tokens2.length === 0) continue;
+    if (tokens2.length === 1) single.add(tokens2[0]);
+    else multi.push({ name, tokens: tokens2 });
+  }
+  return (title) => {
+    if (!title) return false;
+    const titleTokens = title.split(" ").filter(Boolean);
+    if (single.size && titleTokens.some((t) => single.has(t))) return true;
+    for (const { name, tokens: tokens2 } of multi) {
+      if (title.includes(name)) return true;
+      if (tokens2.every((et) => titleTokens.some((tt) => isNearToken(et, tt)))) return true;
+    }
+    return false;
+  };
 }
 var GENERIC_NAME_TOKENS = /* @__PURE__ */ new Set([
   "the",
@@ -3908,20 +4007,20 @@ function fundingSourceTitleAliases(value) {
   const shortened = words.join(" ");
   return Array.from(/* @__PURE__ */ new Set([normalized, shortened])).filter((name) => name.length >= 3);
 }
-async function loadReferralSourceMeetings(sb, companyId, startIso, endIso) {
+var SALES_TITLE = /<>\s*(5th\s*line|5thline|naitive)/i;
+var DEAL_SYNC_TITLE = /deal\s*sync/i;
+async function fetchReferralCalendarCandidates(sb, companyId, startIso, endIso, signal) {
   const { data, error } = await sb.functions.invoke("calendar-meetings-all", {
     body: {
       company_id: companyId,
       time_min: startIso,
       time_max: endIso
-    }
+    },
+    ...signal ? { signal } : {}
   });
   if (error) throw error;
   const all = data?.events || [];
-  if (all.length === 0) return [];
-  const SALES_TITLE = /<>\s*(5th\s*line|5thline|naitive)/i;
-  const DEAL_SYNC_TITLE = /deal\s*sync/i;
-  let candidates = all.filter((event) => !SALES_TITLE.test(event.title || "") && !DEAL_SYNC_TITLE.test(event.title || "")).map((event) => ({
+  return all.filter((event) => !SALES_TITLE.test(event.title || "") && !DEAL_SYNC_TITLE.test(event.title || "")).map((event) => ({
     ...event,
     id: String(event.id),
     started_at: event.start || null,
@@ -3930,23 +4029,17 @@ async function loadReferralSourceMeetings(sb, companyId, startIso, endIso) {
     organizer_email: event.organizer_email || null,
     internal_emails: Array.isArray(event.internal_emails) ? event.internal_emails : []
   }));
-  if (candidates.length === 0) return [];
+}
+async function loadReferralMeetingFilterContext(sb, companyId) {
   const dealNameRows = [];
-  for (let page2 = 0; page2 < 20; page2 += 1) {
-    const from = page2 * 1e3;
+  for (let page3 = 0; page3 < 20; page3 += 1) {
+    const from = page3 * 1e3;
     const { data: chunk2 } = await sb.from("deals").select("company").eq("company_id", companyId).not("company", "is", null).range(from, from + 999);
     if (!chunk2 || chunk2.length === 0) break;
     dealNameRows.push(...chunk2);
     if (chunk2.length < 1e3) break;
   }
   const dealNames = Array.from(new Set((dealNameRows || []).filter((d) => !isExcludedDealName(String(d.company || ""))).flatMap((d) => entityNameVariants(String(d.company || ""))).filter((n2) => n2.length >= 3 && !isExcludedDealName(n2))));
-  if (dealNames.length > 0) {
-    candidates = candidates.filter((m) => {
-      const title = normalizeEntityName(m.title || "");
-      return !title || !dealNames.some((name) => titleMatchesEntity(title, name));
-    });
-  }
-  if (candidates.length === 0) return [];
   const clientDomains = /* @__PURE__ */ new Set();
   const addEmailDomain = (value) => {
     const domain = domainOf(typeof value === "string" ? value : null);
@@ -3958,8 +4051,8 @@ async function loadReferralSourceMeetings(sb, companyId, startIso, endIso) {
     if (normalized && normalized.includes(".") && !INTERNAL_DOMAINS.has(normalized)) clientDomains.add(normalized);
   };
   const clientDeals = [];
-  for (let page2 = 0; page2 < 20; page2 += 1) {
-    const from = page2 * 1e3;
+  for (let page3 = 0; page3 < 20; page3 += 1) {
+    const from = page3 * 1e3;
     const { data: chunk2 } = await sb.from("deals").select("id, contact_email, company_url, crm_company_id").eq("company_id", companyId).range(from, from + 999);
     if (!chunk2 || chunk2.length === 0) break;
     clientDeals.push(...chunk2);
@@ -4034,11 +4127,22 @@ async function loadReferralSourceMeetings(sb, companyId, startIso, endIso) {
     const domain = domainOf(contact.email);
     if (domain && !INTERNAL_DOMAINS.has(domain)) lenderDomains.add(domain);
   }
-  return candidates.filter((meeting) => {
+  return { dealNames, clientDomains, lenderDomains, lenderNames: [...lenderNames], lenderContactIds };
+}
+function filterReferralMeetings(candidates, ctx) {
+  const { dealNames, clientDomains, lenderDomains, lenderNames, lenderContactIds } = ctx;
+  const matchesDeal = createTitleMatcher(dealNames);
+  const matchesLender = createTitleMatcher(lenderNames);
+  return candidates.filter((m) => {
+    if (dealNames.length > 0) {
+      const dealTitle = normalizeEntityName(m.title || "");
+      if (dealTitle && matchesDeal(dealTitle)) return false;
+    }
+    const meeting = m;
     const rawTitle = String(meeting.title || "").trim().toLowerCase();
     if (rawTitle === "block" || rawTitle === "blocked") return false;
     const title = normalizeEntityName(meeting.title || "");
-    if (title && [...lenderNames].some((name) => titleMatchesEntity(title, name))) return false;
+    if (title && matchesLender(title)) return false;
     if (meeting.matched_contact_id && lenderContactIds.has(meeting.matched_contact_id)) return false;
     const domains = meeting.attendee_domains || [];
     const attendeeCount = Array.isArray(meeting.attendees) ? meeting.attendees.length : 0;
@@ -4058,17 +4162,29 @@ init_excludedDeals();
 var REFERRAL_NDA_STAGE_ID = "ndaneeds-list-sent";
 var NDA_EXCLUDED_OWNERS = ["john moffitt"];
 var NDA_EXCLUDED_CHANGED_BY = ["2e65a4b1-bd94-46ef-87c6-9afe697b3180"];
-async function loadReferralDealsOnBoard(sb, companyId, rangeStart, rangeEnd) {
-  const select = "id, company, value, stage, referred_by, sourced_via, created_at, deal_owner";
-  let hq = sb.from("deal_stage_history").select(`deal_id, changed_at, changed_by, pipeline_id, deals!inner(${select}, company_id, pipeline_id)`).eq("event_type", "stage_enter").or(`to_stage_id.eq.${REFERRAL_NDA_STAGE_ID},to_stage.eq.${REFERRAL_NDA_STAGE_ID}`).eq("deals.company_id", companyId).order("changed_at", { ascending: true });
+var NDA_ENTRY_SELECT = "id, company, value, stage, referred_by, sourced_via, created_at, deal_owner";
+function ndaEntryQuery(sb, companyId, rangeStart, rangeEnd) {
+  let hq = sb.from("deal_stage_history").select(`deal_id, changed_at, changed_by, pipeline_id, deals!inner(${NDA_ENTRY_SELECT}, company_id, pipeline_id)`).eq("event_type", "stage_enter").or(`to_stage_id.eq.${REFERRAL_NDA_STAGE_ID},to_stage.eq.${REFERRAL_NDA_STAGE_ID}`).eq("deals.company_id", companyId).order("changed_at", { ascending: true });
   if (rangeStart) hq = hq.gte("changed_at", rangeStart.toISOString());
   if (rangeEnd) hq = hq.lte("changed_at", rangeEnd.toISOString());
-  const { data, error } = await hq;
-  if (error) throw error;
+  return hq;
+}
+async function fetchReferralNdaEntryRowsPaged(sb, companyId, rangeStart, rangeEnd) {
+  const out = [];
+  for (let from = 0; from < 5e4; from += 1e3) {
+    const { data, error } = await ndaEntryQuery(sb, companyId, rangeStart, rangeEnd).order("id", { ascending: true }).range(from, from + 999);
+    if (error) throw error;
+    const rows = data || [];
+    out.push(...rows);
+    if (rows.length < 1e3) break;
+  }
+  return out;
+}
+function computeReferralDealsOnBoard(entries) {
   const seenIds = /* @__PURE__ */ new Set();
   const seenNames = /* @__PURE__ */ new Set();
   const rows = [];
-  for (const r of data || []) {
+  for (const r of entries) {
     const d = r.deals;
     if (!d?.id) continue;
     if (r.pipeline_id && r.pipeline_id !== ACTIVE_PIPELINE_ID) continue;
@@ -4117,10 +4233,24 @@ async function fetchActivePipelineIds(sb, companyId) {
   if (error) throw error;
   return (data || []).filter((p) => p.is_default || p.name.toLowerCase().includes("active")).map((p) => p.id);
 }
-async function fetchTtmActiveDeals(sb, companyId, pipelineIds, since, until) {
-  const { data, error } = await sb.from("deals").select("id, stage, sourced_via, referred_by, created_at").eq("company_id", companyId).in("pipeline_id", pipelineIds).gte("created_at", since).lte("created_at", until);
-  if (error) throw error;
-  return data || [];
+async function fetchTtmActiveDealsPaged(sb, companyId, pipelineIds, since, until) {
+  const out = [];
+  for (let from = 0; from < 5e4; from += 1e3) {
+    const { data, error } = await sb.from("deals").select("id, stage, sourced_via, referred_by, created_at").eq("company_id", companyId).in("pipeline_id", pipelineIds).gte("created_at", since).lte("created_at", until).order("id", { ascending: true }).range(from, from + 999);
+    if (error) throw error;
+    const rows = data || [];
+    out.push(...rows);
+    if (rows.length < 1e3) break;
+  }
+  return out;
+}
+function dealsCreatedWithin(deals, since, until) {
+  const a = since.getTime();
+  const b = until.getTime();
+  return deals.filter((d) => {
+    const t = Date.parse(d.created_at);
+    return Number.isFinite(t) && t >= a && t <= b;
+  });
 }
 function computeTtmConversion(deals, kind, partnerNames = []) {
   const partnerSet = new Set(partnerNames.map((n2) => n2.toLowerCase().trim()));
@@ -4149,91 +4279,6 @@ function ttmWindow(anchor) {
   since.setMonth(since.getMonth() - 12);
   return { since, until: anchor };
 }
-
-// src/lib/mcp/tools/get-dashboard-tile-values.ts
-init_finservTiles();
-
-// src/lib/dashboardTiles/salesModelPlan.ts
-init_define_import_meta_env();
-var SEED_YEAR = 2026;
-var SEED_MONTH_INDEXES = [0, 1, 2, 3, 4, 5, 6, 7, 8];
-var ROW_ORDER = [
-  { key: "salesCalls", label: "Sales Calls", type: "count" },
-  { key: "dealsOnBoard", label: "Deals on Board", type: "count" },
-  { key: "dollarsOnBoard", label: "Dollars on Board", type: "money" },
-  { key: "proposalsIssued", label: "Proposals Issued", type: "count" },
-  { key: "dollarsProposed", label: "Dollars Proposed", type: "money" },
-  { key: "clientsSigned", label: "Clients Signed", type: "count" },
-  { key: "dollarsSigned", label: "Dollars Signed", type: "money" },
-  { key: "clientsReceivingTerms", label: "Clients Receiving Terms", type: "count" },
-  { key: "termsSigned", label: "Terms Signed", type: "count" },
-  { key: "volumeOfTermsSigned", label: "Volume of Terms Signed", type: "money" },
-  { key: "dealsClosed", label: "FinServ: Deals on the Board", type: "count" },
-  { key: "dollarsFunded", label: "FinServ $ on the Board", type: "money", bold: true },
-  { key: "finservProposalsIssued", label: "FinServ: Proposals Issued", type: "count" },
-  { key: "finservDollarsProposed", label: "FinServ Proposals Issued $", type: "money" }
-];
-var PLAN = {
-  salesCalls: [44, 46, 48, 48, 50, 50, 52, 52, 54],
-  dealsOnBoard: [2, 2, 2, 2, 2, 2, 2, 2, 2],
-  dollarsOnBoard: [30.3, 30.3, 30.3, 30.3, 30.3, 30.3, 30.3, 30.3, 30.3],
-  proposalsIssued: [7, 7, 7, 7, 7, 7, 7, 7, 7],
-  dollarsProposed: [20, 20, 20, 20, 20, 20, 20, 20, 20],
-  clientsSigned: [1, 2, 2, 2, 2, 2, 2, 2, 2],
-  dollarsSigned: [4.8, 8, 8, 8, 8, 8, 8, 12, 12],
-  clientsReceivingTerms: [2, 2, 2, 1, 2, 2, 2, 2, 2],
-  termsSigned: [2, 2, 2, 2, 1, 2, 2, 2, 2],
-  volumeOfTermsSigned: [6.4, 6.4, 6.4, 6.4, 3.5, 7.2, 8, 8, 8],
-  dealsClosed: [2, 2, 2, 2, 2, 2, 2, 1, 2],
-  dollarsFunded: [6.4, 6.4, 6.4, 6.4, 6.7, 7.2, 8, 4.8, 8],
-  finservProposalsIssued: [0, 0, 0, 0, 0, 0, 0, 0, 0],
-  finservDollarsProposed: [0, 0, 0, 0, 0, 0, 0, 0, 0]
-};
-var PLAN_OVERLAY_MAP = {
-  dealsOnBoard: { widgetKey: "deals-on-board", divisor: 1 },
-  dollarsOnBoard: { widgetKey: "deals-on-board-value", divisor: 1e6 },
-  proposalsIssued: { widgetKey: "proposals-issued", divisor: 1 },
-  dollarsProposed: { widgetKey: "dollars-proposed", divisor: 1e6 },
-  clientsSigned: { widgetKey: "deals-signed", divisor: 1 },
-  dollarsSigned: { widgetKey: "dollars-signed", divisor: 1e6 },
-  clientsReceivingTerms: { widgetKey: "clients-receiving-terms", divisor: 1 },
-  termsSigned: { widgetKey: "terms-signed", divisor: 1 },
-  volumeOfTermsSigned: { widgetKey: "volume-of-terms-signed", divisor: 1e6 },
-  dealsClosed: { widgetKey: "deals-closed", divisor: 1 },
-  dollarsFunded: { widgetKey: "dollars-funded", divisor: 1e6 },
-  finservProposalsIssued: { widgetKey: "finserv-proposals-issued", divisor: 1 },
-  finservDollarsProposed: { widgetKey: "finserv-dollars-proposed", divisor: 1e6 }
-};
-function mergeMasterPlanRows(rows, keySet) {
-  const out = {};
-  for (const row of rows) {
-    if (!row.period_month) continue;
-    const parts = row.metric_key.split(":");
-    if (parts.length !== 3 || parts[0] !== "plan") continue;
-    const [, namespace, widgetKey] = parts;
-    if (!keySet.has(widgetKey)) continue;
-    const monthMap = out[widgetKey] ?? (out[widgetKey] = {});
-    const bucket2 = monthMap[row.period_month] ?? (monthMap[row.period_month] = {});
-    if (namespace === "sales-dashboard-v2") bucket2.v2 = Number(row.target_value) || 0;
-    else if (namespace === "consolidated-debt-pipeline") bucket2.cdp = Number(row.target_value) || 0;
-  }
-  const flat = {};
-  for (const [wk, months] of Object.entries(out)) {
-    const m = {};
-    for (const [ym, b] of Object.entries(months)) {
-      const v = b.v2 ?? b.cdp;
-      if (v !== void 0) m[ym] = v;
-    }
-    flat[wk] = m;
-  }
-  return flat;
-}
-function seedPlanValue(k, year, monIdx) {
-  if (year !== SEED_YEAR) return 0;
-  const seedIdx = SEED_MONTH_INDEXES.indexOf(monIdx);
-  return seedIdx >= 0 ? PLAN[k][seedIdx] ?? 0 : 0;
-}
-var MASTER_PLAN_KEYS = Array.from(new Set(Object.values(PLAN_OVERLAY_MAP).map((m) => m.widgetKey)));
 
 // src/lib/mcp/referralClassification.ts
 init_define_import_meta_env();
@@ -4548,6 +4593,259 @@ async function loadReferralClassification(sb, companyId, userId) {
   return { classified, contacts, companyNames };
 }
 
+// src/lib/mcp/salesBdTiles.ts
+var SALES_BD_TZ = "America/Chicago";
+var SALES_BD_TILE_KEYS = [
+  "meetings_with_referral_sources",
+  "new_referral_sources_added",
+  "deals_and_dollars_on_board",
+  "conversion_rate",
+  "referred_deals"
+];
+var DEFAULT_BUDGET_MS = 11e4;
+var DEFAULT_CALENDAR_CONCURRENCY = 3;
+var errText = (e) => e instanceof Error ? e.message : typeof e === "object" && e && "message" in e ? String(e.message) : String(e);
+async function settle(run) {
+  try {
+    return { ok: true, value: await run() };
+  } catch (e) {
+    return { ok: false, reason: errText(e) };
+  }
+}
+function resolveSalesBdTiles(tiles) {
+  if (!tiles?.length) return { keys: [...SALES_BD_TILE_KEYS] };
+  const unknown = tiles.filter((t) => !SALES_BD_TILE_KEYS.includes(t));
+  if (unknown.length) return { error: `Unknown tile key(s) for sales-bd-page: ${unknown.join(", ")}. Valid keys: ${SALES_BD_TILE_KEYS.join(", ")}.` };
+  return { keys: SALES_BD_TILE_KEYS.filter((k) => tiles.includes(k)) };
+}
+async function runPool(items, limit, task, skipped, deadline, now) {
+  const out = new Array(items.length);
+  let next = 0;
+  const worker = async () => {
+    while (next < items.length) {
+      const i = next++;
+      out[i] = now() >= deadline ? skipped(items[i]) : await task(items[i]);
+    }
+  };
+  await Promise.all(Array.from({ length: Math.max(1, Math.min(limit, items.length)) }, worker));
+  return out;
+}
+function page(rows, include, offset, limit) {
+  return include ? { rows: rows.slice(offset, offset + limit), rows_total: rows.length } : {};
+}
+var inRange = (iso2, start, end) => {
+  const t = iso2 ? Date.parse(iso2) : NaN;
+  return Number.isFinite(t) && t >= start.getTime() && t <= end.getTime();
+};
+async function salesBdTiles(sb, userId, companyId, periods, opts) {
+  const now = opts.now ?? (() => Date.now());
+  const deadline = now() + (opts.budgetMs ?? DEFAULT_BUDGET_MS);
+  const resolvedTiles = resolveSalesBdTiles(opts.tiles);
+  if ("error" in resolvedTiles) throw new Error(resolvedTiles.error);
+  const want = new Set(resolvedTiles.keys);
+  const { includeRows: inc, rowsOffset: off, rowsLimit: lim } = opts;
+  const windows = periods.map((p) => ({
+    p,
+    start: zonedTime(p.start, "00:00:00", SALES_BD_TZ),
+    end: zonedTime(p.end, "23:59:59", SALES_BD_TZ)
+  }));
+  const spanStart = new Date(Math.min(...windows.map((w) => w.start.getTime())));
+  const spanEnd = new Date(Math.max(...windows.map((w) => w.end.getTime())));
+  const ttm = windows.map((w) => ttmWindow(ttmAnchorFromTimeframeEnd(w.p.end)));
+  const needMeetings = want.has("meetings_with_referral_sources");
+  const needSources = want.has("new_referral_sources_added");
+  const needOnBoard = want.has("deals_and_dollars_on_board");
+  const needConv = want.has("conversion_rate");
+  const skippedShared = () => Promise.resolve({ ok: false, reason: "not_requested" });
+  const calendarTask = async (w) => {
+    const remaining = deadline - now();
+    if (remaining <= 0) return { ok: false, reason: "time_budget_exceeded: the request ran out of time before this period's calendar meetings were read" };
+    const controller = new AbortController();
+    let timer;
+    const timeout = new Promise((_, reject) => {
+      timer = setTimeout(() => {
+        controller.abort();
+        reject(new Error("timed_out: calendar meetings for this period did not load within the request's time budget"));
+      }, remaining);
+    });
+    try {
+      return { ok: true, value: await Promise.race([fetchReferralCalendarCandidates(sb, companyId, w.start.toISOString(), w.end.toISOString(), controller.signal), timeout]) };
+    } catch (e) {
+      return { ok: false, reason: errText(e) };
+    } finally {
+      if (timer) clearTimeout(timer);
+    }
+  };
+  const [calendarByPeriod, filterCtx, exclusions, newSourcesRows, classification, ndaRows, convDeals] = await Promise.all([
+    needMeetings ? runPool(
+      windows,
+      opts.calendarConcurrency ?? DEFAULT_CALENDAR_CONCURRENCY,
+      calendarTask,
+      () => ({ ok: false, reason: "time_budget_exceeded: the request ran out of time before this period's calendar meetings were read" }),
+      deadline,
+      now
+    ) : Promise.resolve(windows.map(() => ({ ok: false, reason: "not_requested" }))),
+    needMeetings ? settle(() => loadReferralMeetingFilterContext(sb, companyId)) : skippedShared(),
+    needMeetings ? settle(async () => {
+      const { data, error } = await sb.from("referral_meeting_exclusions").select("meeting_id").eq("company_id", companyId);
+      if (error) throw new Error(error.message);
+      return new Set((data ?? []).map((r) => r.meeting_id));
+    }) : skippedShared(),
+    needSources ? settle(() => fetchAll((f, t) => sb.from("referral_sources").select("id, name, contact_name, company, channel, created_at").eq("company_id", companyId).gte("created_at", spanStart.toISOString()).lte("created_at", spanEnd.toISOString()).order("created_at", { ascending: false }).order("id", { ascending: true }).range(f, t))) : skippedShared(),
+    needSources ? settle(() => loadReferralClassification(sb, companyId, userId)) : skippedShared(),
+    needOnBoard ? settle(() => fetchReferralNdaEntryRowsPaged(sb, companyId, spanStart, spanEnd)) : skippedShared(),
+    needConv ? settle(async () => {
+      const pipelineIds = await fetchActivePipelineIds(sb, companyId);
+      if (!pipelineIds.length) return [];
+      const since = new Date(Math.min(...ttm.map((x) => x.since.getTime())));
+      const until = new Date(Math.max(...ttm.map((x) => x.until.getTime())));
+      return fetchTtmActiveDealsPaged(sb, companyId, pipelineIds, since.toISOString(), until.toISOString());
+    }) : skippedShared()
+  ]);
+  const meetingsByPeriod = windows.map((_, i) => {
+    if (!needMeetings) return { ok: false, reason: "not_requested" };
+    const cal = calendarByPeriod[i];
+    if (!cal.ok) return { ok: false, reason: cal.reason };
+    if (!filterCtx.ok) return { ok: false, reason: `meeting_filters_unavailable: ${filterCtx.reason}` };
+    if (!exclusions.ok) return { ok: false, reason: `manual_exclusions_unavailable: ${exclusions.reason}` };
+    const meetings = cal.value.length ? filterReferralMeetings(cal.value, filterCtx.value) : [];
+    const visible = meetings.filter((m) => !exclusions.value.has(m.id)).sort((a, b) => (b.started_at || "").localeCompare(a.started_at || ""));
+    return { ok: true, value: { visible, removed: meetings.length - visible.length } };
+  });
+  const contactNames = /* @__PURE__ */ new Map();
+  if (inc && needMeetings) {
+    const ids = [...new Set(meetingsByPeriod.flatMap((m) => m.ok ? m.value.visible.map((v) => v.matched_contact_id) : []).filter((v) => !!v))];
+    for (let i = 0; i < ids.length && now() < deadline; i += 100) {
+      const { data } = await sb.from("contacts").select("id, full_name, email").in("id", ids.slice(i, i + 100));
+      for (const c of data ?? []) contactNames.set(c.id, c.full_name || c.email || c.id);
+    }
+  }
+  const tiered = classification.ok ? new Set(classification.value.classified.filter((s2) => s2.stage !== "Nurturing").map((s2) => normalizeEntityName(s2.name || ""))) : null;
+  const incomplete = [];
+  const out = windows.map((w, i) => {
+    const TZ2 = `Period boundaries are ${w.p.start} 00:00:00 \u2192 ${w.p.end} 23:59:59 ${SALES_BD_TZ} (the dashboard uses the viewer's browser time zone).`;
+    const failed = [];
+    const notComputed = (key, reason) => {
+      failed.push({ key, reason });
+      return { value: null, no_data_reason: `not_computed: ${reason}` };
+    };
+    const tiles = [];
+    if (needMeetings) {
+      const base = {
+        tile_key: "meetings_with_referral_sources",
+        tile_label: "Meetings w/ Existing Referral Sources",
+        unit: "count",
+        subtitle: "meetings held in selected timeframe",
+        definition: `Synced calendar meetings (calendar-meetings-all, approved team calendars) in the period, excluding sales calls ("<> 5th Line"), deal syncs, blocks, attendee-less holds, internal-only meetings, meetings whose title names a client deal or funding source, meetings with client or funding-source attendee domains, and manual removals in referral_meeting_exclusions. ${TZ2}`
+      };
+      const m = meetingsByPeriod[i];
+      if (m.ok) {
+        tiles.push({
+          ...base,
+          value: m.value.visible.length,
+          details: { removed_by_exclusion: m.value.removed },
+          ...page(m.value.visible.map((v) => ({
+            id: v.id,
+            title: v.title,
+            start: v.started_at,
+            organizer: v.organizer_email ?? null,
+            internal_attendees: v.internal_emails ?? [],
+            matched_contact_id: v.matched_contact_id,
+            matched_contact: v.matched_contact_id ? contactNames.get(v.matched_contact_id) ?? null : null,
+            matched_crm_company_id: v.matched_crm_company_id
+          })), inc, off, lim)
+        });
+      } else tiles.push({ ...base, ...notComputed(base.tile_key, m.reason) });
+    }
+    if (needSources) {
+      const base = {
+        tile_key: "new_referral_sources_added",
+        tile_label: "New Referral Sources Added",
+        unit: "count",
+        subtitle: "added in selected timeframe",
+        definition: `referral_sources rows for the company with created_at in the period, keeping only sources still in the Nurturing stage (names already at Tier 3/2/1 are excluded). "Added" = referral_sources.created_at. ${TZ2}`
+      };
+      if (newSourcesRows.ok && tiered) {
+        const rows = newSourcesRows.value.filter((s2) => inRange(s2.created_at, w.start, w.end)).filter((s2) => {
+          const n2 = normalizeEntityName(s2.name || s2.contact_name || "");
+          return !!n2 && !tiered.has(n2);
+        });
+        tiles.push({
+          ...base,
+          value: rows.length,
+          ...page(rows.map((s2) => ({ id: s2.id, name: s2.name || s2.contact_name, company: s2.company, added_at: s2.created_at })), inc, off, lim)
+        });
+      } else tiles.push({ ...base, ...notComputed(base.tile_key, !newSourcesRows.ok ? newSourcesRows.reason : !classification.ok ? `classification_unavailable: ${classification.reason}` : "unavailable") });
+    }
+    if (needOnBoard) {
+      const base = {
+        tile_key: "deals_and_dollars_on_board",
+        tile_label: "Deals & Dollars on the Board",
+        unit: "count",
+        definition: `Referral-sourced deals (Referred by set, or Sourced Via starts with "Referral") with a stage_enter into ndaneeds-list-sent on the Active Pipeline in the period, excluding John Moffitt-owned/authored entries and test deals, deduped by deal and company name. ${TZ2}`
+      };
+      if (ndaRows.ok) {
+        const onBoard = computeReferralDealsOnBoard(ndaRows.value.filter((r) => inRange(r.changed_at, w.start, w.end)));
+        const totalValue = onBoard.reduce((s2, d) => s2 + (Number(d.value) || 0), 0);
+        tiles.push({
+          ...base,
+          value: onBoard.length,
+          subtitle: `entered NDA / Needs List Sent \xB7 $${Math.round(totalValue).toLocaleString("en-US")}`,
+          details: { dollars: totalValue },
+          ...page(onBoard.map((d) => ({ deal_id: d.id, company: d.company, value: d.value, stage: d.stage, referred_by: d.referred_by, entered_at: d.created_at })), inc, off, lim)
+        });
+      } else tiles.push({ ...base, subtitle: "entered NDA / Needs List Sent", ...notComputed(base.tile_key, ndaRows.reason) });
+    }
+    if (needConv) {
+      const win = ttm[i];
+      const base = {
+        tile_key: "conversion_rate",
+        tile_label: "Conversion Rate",
+        unit: "percent",
+        subtitle: "trailing 12 months",
+        definition: 'Active-pipeline deals (default pipeline or name containing "active") created in the 12 months ending at the period end (capped at now) with Sourced Via starting "Referral"; numerator = those whose current stage is Final Credit Items or later. Independent of the period start.'
+      };
+      if (convDeals.ok) {
+        const conv = computeTtmConversion(dealsCreatedWithin(convDeals.value, win.since, win.until), "referral");
+        tiles.push({
+          ...base,
+          value: conv.rate == null ? null : Math.round(conv.rate * 1e3) / 10,
+          ...conv.rate == null ? { no_data_reason: "no_referral_deals_in_ttm" } : {},
+          details: { numerator: conv.numerator, denominator: conv.denominator, window: { since: win.since.toISOString(), until: win.until.toISOString() } }
+        });
+      } else tiles.push({ ...base, ...notComputed(base.tile_key, convDeals.reason), details: { window: { since: win.since.toISOString(), until: win.until.toISOString() } } });
+    }
+    if (want.has("referred_deals")) {
+      tiles.push({
+        tile_key: "referred_deals",
+        tile_label: "Referred Deals",
+        value: null,
+        unit: "count",
+        subtitle: "by referral source",
+        definition: "Deal count and volume attributed to referral sources by the app's referral-source hook (effective-activity-date attribution).",
+        no_data_reason: "not_yet_exposed: this tile's calculation lives only in the browser hook and has not been shared with the connector; use list_referral_partners or the dashboard."
+      });
+    }
+    if (failed.length) {
+      const reasons = [...new Set(failed.map((f) => f.reason))];
+      incomplete.push({ period: w.p.period, tiles: failed.map((f) => f.key), reason: reasons.join("; ") });
+    }
+    return { period: w.p.period, start: w.p.start, end: w.p.end, tiles };
+  });
+  return { periods: out, incomplete };
+}
+
+// src/lib/mcp/tileSelection.ts
+init_define_import_meta_env();
+function selectTiles(periods, tiles, dashboardId) {
+  if (!tiles?.length) return { periods };
+  const available = new Set(periods.flatMap((p) => p.tiles.map((t) => t.tile_key)));
+  const unknown = tiles.filter((t) => !available.has(t));
+  if (unknown.length) return { error: `Unknown tile key(s) for ${dashboardId}: ${unknown.join(", ")}. Valid keys: ${[...available].join(", ")}.` };
+  const want = new Set(tiles);
+  return { periods: periods.map((p) => ({ ...p, tiles: p.tiles.filter((t) => want.has(t.tile_key)) })) };
+}
+
 // src/lib/mcp/debtAdvisoryTiles.ts
 init_define_import_meta_env();
 
@@ -4699,9 +4997,9 @@ async function fetchStageEntryRows(sb, targetStages, window2, pipelineIds, optio
     for (let from = 0; ; from += size) {
       const { data, error } = await build().order("deal_id", { ascending: true }).range(from, from + size - 1);
       if (error) throw error;
-      const page2 = data ?? [];
-      rows.push(...page2);
-      if (page2.length < size) break;
+      const page3 = data ?? [];
+      rows.push(...page3);
+      if (page3.length < size) break;
     }
   } else {
     const { data, error } = await build();
@@ -4912,9 +5210,9 @@ async function fetchLifetimeStageDealIds(sb, paginate = false) {
     for (let from = 0; ; from += 1e3) {
       const { data, error } = await build().order("id", { ascending: true }).range(from, from + 999);
       if (error) throw error;
-      const page2 = data ?? [];
-      rows.push(...page2);
-      if (page2.length < 1e3) break;
+      const page3 = data ?? [];
+      rows.push(...page3);
+      if (page3.length < 1e3) break;
     }
   } else {
     const { data, error } = await build();
@@ -5089,9 +5387,9 @@ async function selectAll(build, paginate) {
   for (let from = 0; ; from += 1e3) {
     const { data, error } = await build(from, from + 999);
     if (error) throw error;
-    const page2 = data ?? [];
-    out.push(...page2);
-    if (page2.length < 1e3) break;
+    const page3 = data ?? [];
+    out.push(...page3);
+    if (page3.length < 1e3) break;
   }
   return out;
 }
@@ -5594,9 +5892,9 @@ async function readAllPages(build) {
   for (let from = 0; ; from += 1e3) {
     const { data, error } = await build().range(from, from + 999);
     if (error) throw error;
-    const page2 = data ?? [];
-    out.push(...page2);
-    if (page2.length < 1e3) break;
+    const page3 = data ?? [];
+    out.push(...page3);
+    if (page3.length < 1e3) break;
   }
   return out;
 }
@@ -5695,11 +5993,10 @@ async function lenderIntelligenceTiles(sb, companyId, periods, inc, off, lim) {
 }
 
 // src/lib/mcp/tools/get-dashboard-tile-values.ts
-var SALES_BD_TZ = "America/Chicago";
 function withSection(tiles) {
   return tiles.map((t) => ({ section: t.tile_key === "sales_model" ? "sales-model" : "kpis", ...t }));
 }
-function page(rows, include, offset, limit) {
+function page2(rows, include, offset, limit) {
   return include ? { rows: rows.slice(offset, offset + limit), rows_total: rows.length } : {};
 }
 async function companyIdFor(sb, ctx) {
@@ -5757,7 +6054,7 @@ async function salesDashboardV2(sb, companyId, p, inc, off, lim) {
       unit: "count",
       subtitle: "Debt variant",
       definition: `Deduped synced calendar events whose title contains "5th Line \u2026 Financing Review" across connected teammate calendars, bucketed by event start month. ${TZ2}`,
-      ...page(debtCalls.map((e) => ({ start: e.start, title: e.title, company: e.company, host: e.user_name ?? null })), inc, off, lim)
+      ...page2(debtCalls.map((e) => ({ start: e.start, title: e.title, company: e.company, host: e.user_name ?? null })), inc, off, lim)
     },
     {
       tile_key: "deals_on_board",
@@ -5766,7 +6063,7 @@ async function salesDashboardV2(sb, companyId, p, inc, off, lim) {
       unit: "count",
       subtitle: "entered NDA / Needs List Sent",
       definition: `Distinct deals with a deal_stage_history stage_enter into NDA / Needs List Sent (any stored spelling) on the Active Pipeline, excluding John Moffitt-owned/authored entries and test deals, deduped by company name keeping the earliest entry within the fetched calendar years. ${TZ2}`,
-      ...page(dobDeals.map((d) => ({ deal_id: d.id, company: d.company, value: d.value, entered_at: d.created_at, current_stage: d.stage })), inc, off, lim)
+      ...page2(dobDeals.map((d) => ({ deal_id: d.id, company: d.company, value: d.value, entered_at: d.created_at, current_stage: d.stage })), inc, off, lim)
     },
     {
       tile_key: "proposals_issued",
@@ -5775,7 +6072,7 @@ async function salesDashboardV2(sb, companyId, p, inc, off, lim) {
       unit: "count",
       subtitle: "entered Proposal Issued",
       definition: `First stage_enter per deal into Proposal Issued ("proposal-issued"/"Proposal Issued") on the Active and In Development pipelines, test deals excluded, collapsed by company name. ${TZ2}`,
-      ...page(propDeals.map((d) => ({ deal_id: d.deal_id, company: d.company, value: d.value, entered_at: d.entered_at })), inc, off, lim)
+      ...page2(propDeals.map((d) => ({ deal_id: d.deal_id, company: d.company, value: d.value, entered_at: d.entered_at })), inc, off, lim)
     },
     {
       tile_key: "avg_new_deal_on_board",
@@ -5785,7 +6082,7 @@ async function salesDashboardV2(sb, companyId, p, inc, off, lim) {
       subtitle: avg == null ? "No sized deals in period" : `${ndaWindow.filter((d) => d.value > 0).length} sized deals`,
       definition: `Average deals.value (value > 0 only) of distinct deals with a stage_enter into ndaneeds-list-sent on the Active Pipeline between the first day of the start month and the first day of the month after the end (UTC), test deals excluded.`,
       ...avg == null ? { no_data_reason: "no_sized_deals" } : {},
-      ...page(ndaWindow.map((d) => ({ deal_id: d.deal_id, company: d.company, value: d.value, entered_at: d.changed_at })), inc, off, lim)
+      ...page2(ndaWindow.map((d) => ({ deal_id: d.deal_id, company: d.company, value: d.value, entered_at: d.changed_at })), inc, off, lim)
     },
     {
       tile_key: "finserv_sales_calls",
@@ -5794,7 +6091,7 @@ async function salesDashboardV2(sb, companyId, p, inc, off, lim) {
       unit: "count",
       subtitle: "FinServ variant",
       definition: `Deduped calendar events titled "5th Line <> [Company] Financial Review" or "[Company] <> 5th Line: Intro" (never a Debt financing review). ${TZ2} The dashboard only loads this tile after the KPI toggle is switched to FinServ; with the default Debt toggle it shows the Debt figure.`,
-      ...page(fsCalls.map((e) => ({ start: e.start, title: e.title, company: e.company, host: e.user_name ?? null })), inc, off, lim)
+      ...page2(fsCalls.map((e) => ({ start: e.start, title: e.title, company: e.company, host: e.user_name ?? null })), inc, off, lim)
     },
     {
       tile_key: "finserv_deals_on_board",
@@ -5803,7 +6100,7 @@ async function salesDashboardV2(sb, companyId, p, inc, off, lim) {
       unit: "count",
       subtitle: "entered Qualification",
       definition: `First stage_enter per deal into Qualification ("fs-qualification"/"Qualification") on the FinServ pipeline, test deals excluded. ${TZ2}`,
-      ...page(fsDobDeals.map((d) => ({ deal_id: d.deal_id, company: d.company, value: d.value, entered_at: d.entered_at })), inc, off, lim)
+      ...page2(fsDobDeals.map((d) => ({ deal_id: d.deal_id, company: d.company, value: d.value, entered_at: d.entered_at })), inc, off, lim)
     },
     {
       tile_key: "finserv_proposals_issued",
@@ -5812,7 +6109,7 @@ async function salesDashboardV2(sb, companyId, p, inc, off, lim) {
       unit: "count",
       subtitle: "entered Proposal Sent",
       definition: `First stage_enter per deal into Proposal Sent ("fs-proposal-sent"/"Proposal Sent") on the FinServ pipeline, test deals excluded. ${TZ2}`,
-      ...page(fsPropDeals.map((d) => ({ deal_id: d.deal_id, company: d.company, value: d.value, entered_at: d.entered_at })), inc, off, lim)
+      ...page2(fsPropDeals.map((d) => ({ deal_id: d.deal_id, company: d.company, value: d.value, entered_at: d.entered_at })), inc, off, lim)
     }
   ];
   const q = sb.from("insights_metric_targets").select("metric_key, period_month, target_value").or("metric_key.like.plan:sales-dashboard-v2:%,metric_key.like.plan:consolidated-debt-pipeline:%").eq("company_id", companyId);
@@ -5870,100 +6167,6 @@ function countByMonth(isos) {
   return out;
 }
 var lenMap = (m) => Object.fromEntries(Object.entries(m).map(([k, v]) => [k, v.length]));
-async function salesBdPage(sb, ctx, companyId, p, inc, off, lim) {
-  const start = zonedTime(p.start, "00:00:00", SALES_BD_TZ);
-  const end = zonedTime(p.end, "23:59:59", SALES_BD_TZ);
-  const TZ2 = `Period boundaries are ${p.start} 00:00:00 \u2192 ${p.end} 23:59:59 ${SALES_BD_TZ} (the dashboard uses the viewer's browser time zone).`;
-  const [meetings, exclusionsRes, newSourcesRes, classification, onBoard, pipelineIds] = await Promise.all([
-    loadReferralSourceMeetings(sb, companyId, start.toISOString(), end.toISOString()),
-    sb.from("referral_meeting_exclusions").select("meeting_id").eq("company_id", companyId),
-    sb.from("referral_sources").select("id, name, contact_name, company, channel, created_at").eq("company_id", companyId).gte("created_at", start.toISOString()).lte("created_at", end.toISOString()).order("created_at", { ascending: false }),
-    loadReferralClassification(sb, companyId, ctx.getUserId()),
-    loadReferralDealsOnBoard(sb, companyId, start, end),
-    fetchActivePipelineIds(sb, companyId)
-  ]);
-  if (exclusionsRes.error) throw new Error(exclusionsRes.error.message);
-  if (newSourcesRes.error) throw new Error(newSourcesRes.error.message);
-  const excluded = new Set((exclusionsRes.data ?? []).map((r) => r.meeting_id));
-  const visible = meetings.filter((m) => !excluded.has(m.id)).sort((a, b) => (b.started_at || "").localeCompare(a.started_at || ""));
-  const contactIds = [...new Set(visible.map((m) => m.matched_contact_id).filter((v) => !!v))];
-  const contactNames = /* @__PURE__ */ new Map();
-  if (inc && contactIds.length) {
-    for (let i = 0; i < contactIds.length; i += 100) {
-      const { data } = await sb.from("contacts").select("id, full_name, email").in("id", contactIds.slice(i, i + 100));
-      for (const c of data ?? []) contactNames.set(c.id, c.full_name || c.email || c.id);
-    }
-  }
-  const tiered = new Set(classification.classified.filter((s2) => s2.stage !== "Nurturing").map((s2) => normalizeEntityName(s2.name || "")));
-  const newSources = (newSourcesRes.data ?? []).filter((s2) => {
-    const n2 = normalizeEntityName(s2.name || s2.contact_name || "");
-    return !!n2 && !tiered.has(n2);
-  });
-  const totalValue = onBoard.reduce((s2, d) => s2 + (Number(d.value) || 0), 0);
-  const anchor = ttmAnchorFromTimeframeEnd(p.end);
-  const w = ttmWindow(anchor);
-  const ttmDeals = pipelineIds.length ? await fetchTtmActiveDeals(sb, companyId, pipelineIds, w.since.toISOString(), w.until.toISOString()) : [];
-  const conv = computeTtmConversion(ttmDeals, "referral");
-  return [
-    {
-      tile_key: "meetings_with_referral_sources",
-      tile_label: "Meetings w/ Existing Referral Sources",
-      value: visible.length,
-      unit: "count",
-      subtitle: "meetings held in selected timeframe",
-      definition: `Synced calendar meetings (calendar-meetings-all, approved team calendars) in the period, excluding sales calls ("<> 5th Line"), deal syncs, blocks, attendee-less holds, internal-only meetings, meetings whose title names a client deal or funding source, meetings with client or funding-source attendee domains, and manual removals in referral_meeting_exclusions. ${TZ2}`,
-      details: { removed_by_exclusion: meetings.length - visible.length },
-      ...page(visible.map((m) => ({
-        id: m.id,
-        title: m.title,
-        start: m.started_at,
-        organizer: m.organizer_email ?? null,
-        internal_attendees: m.internal_emails ?? [],
-        matched_contact_id: m.matched_contact_id,
-        matched_contact: m.matched_contact_id ? contactNames.get(m.matched_contact_id) ?? null : null,
-        matched_crm_company_id: m.matched_crm_company_id
-      })), inc, off, lim)
-    },
-    {
-      tile_key: "new_referral_sources_added",
-      tile_label: "New Referral Sources Added",
-      value: newSources.length,
-      unit: "count",
-      subtitle: "added in selected timeframe",
-      definition: `referral_sources rows for the company with created_at in the period, keeping only sources still in the Nurturing stage (names already at Tier 3/2/1 are excluded). "Added" = referral_sources.created_at. ${TZ2}`,
-      ...page(newSources.map((s2) => ({ id: s2.id, name: s2.name || s2.contact_name, company: s2.company, added_at: s2.created_at })), inc, off, lim)
-    },
-    {
-      tile_key: "deals_and_dollars_on_board",
-      tile_label: "Deals & Dollars on the Board",
-      value: onBoard.length,
-      unit: "count",
-      subtitle: `entered NDA / Needs List Sent \xB7 $${Math.round(totalValue).toLocaleString("en-US")}`,
-      definition: `Referral-sourced deals (Referred by set, or Sourced Via starts with "Referral") with a stage_enter into ndaneeds-list-sent on the Active Pipeline in the period, excluding John Moffitt-owned/authored entries and test deals, deduped by deal and company name. ${TZ2}`,
-      details: { dollars: totalValue },
-      ...page(onBoard.map((d) => ({ deal_id: d.id, company: d.company, value: d.value, stage: d.stage, referred_by: d.referred_by, entered_at: d.created_at })), inc, off, lim)
-    },
-    {
-      tile_key: "conversion_rate",
-      tile_label: "Conversion Rate",
-      value: conv.rate == null ? null : Math.round(conv.rate * 1e3) / 10,
-      unit: "percent",
-      subtitle: "trailing 12 months",
-      definition: 'Active-pipeline deals (default pipeline or name containing "active") created in the 12 months ending at the period end (capped at now) with Sourced Via starting "Referral"; numerator = those whose current stage is Final Credit Items or later. Independent of the period start.',
-      ...conv.rate == null ? { no_data_reason: "no_referral_deals_in_ttm" } : {},
-      details: { numerator: conv.numerator, denominator: conv.denominator, window: { since: w.since.toISOString(), until: w.until.toISOString() } }
-    },
-    {
-      tile_key: "referred_deals",
-      tile_label: "Referred Deals",
-      value: null,
-      unit: "count",
-      subtitle: "by referral source",
-      definition: "Deal count and volume attributed to referral sources by the app's referral-source hook (effective-activity-date attribution).",
-      no_data_reason: "not_yet_exposed: this tile's calculation lives only in the browser hook and has not been shared with the connector; use list_referral_partners or the dashboard."
-    }
-  ];
-}
 async function finservMetrics(sb, companyId, p, inc, off, lim) {
   const [snap, newMrr, nrr, pnlRes] = await Promise.all([
     loadFinServPipelineSnapshot(sb, p.end),
@@ -5983,7 +6186,7 @@ async function finservMetrics(sb, companyId, p, inc, off, lim) {
       unit: "count",
       subtitle: "Active Clients at end of selected period",
       definition: `Distinct FinServ clients (CRM company, else normalized name) in Active Client at the period end; before May 2026 a deal also counts if its contract started by then and it had not exited Active Client or passed its contract end date. Test deals are not filtered here, matching the tile. ${asOf}`,
-      ...page(snap.clients, inc, off, lim)
+      ...page2(snap.clients, inc, off, lim)
     },
     {
       tile_key: "total_mrr",
@@ -6009,7 +6212,7 @@ async function finservMetrics(sb, companyId, p, inc, off, lim) {
       unit: "count",
       subtitle: 'Entered "Active Client"',
       definition: 'Distinct FinServ deals whose first stage_enter into Active Client (fs-closed-won / "Active Client") falls in the period (UTC dates), test deals excluded.',
-      ...page(newMrr.deals, inc, off, lim)
+      ...page2(newMrr.deals, inc, off, lim)
     },
     {
       tile_key: "mrr_signed",
@@ -6028,7 +6231,7 @@ async function finservMetrics(sb, companyId, p, inc, off, lim) {
       definition: "QuickBooks invoices (5th Line Financial Services realm): revenue this period from customers billed in the immediately preceding window of equal length \xF7 their revenue in that prior window. New customers are excluded.",
       ...nrr.nrr == null ? { no_data_reason: "no_prior_period_revenue" } : {},
       details: { comparison_window: nrr.prior, customer_count: nrr.customers.length, prior_total: nrr.priorTotal, current_total: nrr.currentTotal },
-      ...page(nrr.customers, inc, off, lim)
+      ...page2(nrr.customers, inc, off, lim)
     },
     {
       tile_key: "total_revenue",
@@ -6044,7 +6247,7 @@ async function finservMetrics(sb, companyId, p, inc, off, lim) {
 var get_dashboard_tile_values_default = defineTool50({
   name: "get_dashboard_tile_values",
   title: "Get Insights dashboard tile values",
-  description: "Read-only. management-review returns JT/JM/SW report KPI values, targets, definitions and sources (tab defaults all); unsupported live resolvers explicitly return null. Returns the values shown on Insights dashboard tiles for one or more periods, using the same shared queries the dashboards use: sales-bd-page (Meetings w/ Existing Referral Sources, New Referral Sources Added, Deals & Dollars on the Board, Conversion Rate), sales-dashboard-v2 (Sales Calls, Deals on Board, Proposals Issued, Avg. New Deal on Board, FinServ KPI tiles, and every Sales Model row with forecast/actual/variance; untracked actuals return null with no_data_reason), finserv-financial-metrics (Total Clients, Total MRR, Avg. Revenue / Client, Clients Signed, MRR Signed, Net Revenue Retention, Total Revenue), consolidated-debt-pipeline = Debt Advisory Metrics SALES section (Deals on the Board, Proposals Issued, Debt Deals Signed / Dollars Signed, Terms Issued, Terms Signed, Deals Closed, Average Deal on the Board, Average Deal Signed, Average Revenue per Deal Signed, Average Deal Closed, Average Revenue per Deal Closed, Revenue per Deal Hour; Owner = All / Manager = All) plus the OTHER METRICS section (Signed to Submission, Signed to Terms Issued, Signed to Terms Signed, Submission to Terms Signed, Submission to Closed, Total Revenue Opportunity, Terms Conversion Rate, Avg. Term Sheets / Deal), lender-intelligence (Active Lenders = distinct funding sources for the whole requested period, so a custom range returns one de-duplicated count, never a sum of months; New Qualified Lenders = the dashboard's server-side calculation, which ignores bulk-import batches). Every tile carries a section field (e.g. sales, other-metrics, kpis, sales-model); ratio tiles return numerator and denominator in details; null values carry no_data_reason. Each tile includes a one-sentence definition and time-zone basis. Stage spellings are matched at read time; stored data is never changed. Set include_rows for paginated drill rows.",
+  description: "Read-only. management-review returns JT/JM/SW report KPI values, targets, definitions and sources (tab defaults all); unsupported live resolvers explicitly return null. Returns the values shown on Insights dashboard tiles for one or more periods, using the same shared queries the dashboards use: sales-bd-page (Meetings w/ Existing Referral Sources, New Referral Sources Added, Deals & Dollars on the Board, Conversion Rate), sales-dashboard-v2 (Sales Calls, Deals on Board, Proposals Issued, Avg. New Deal on Board, FinServ KPI tiles, and every Sales Model row with forecast/actual/variance; untracked actuals return null with no_data_reason), finserv-financial-metrics (Total Clients, Total MRR, Avg. Revenue / Client, Clients Signed, MRR Signed, Net Revenue Retention, Total Revenue), consolidated-debt-pipeline = Debt Advisory Metrics SALES section (Deals on the Board, Proposals Issued, Debt Deals Signed / Dollars Signed, Terms Issued, Terms Signed, Deals Closed, Average Deal on the Board, Average Deal Signed, Average Revenue per Deal Signed, Average Deal Closed, Average Revenue per Deal Closed, Revenue per Deal Hour; Owner = All / Manager = All) plus the OTHER METRICS section (Signed to Submission, Signed to Terms Issued, Signed to Terms Signed, Submission to Terms Signed, Submission to Closed, Total Revenue Opportunity, Terms Conversion Rate, Avg. Term Sheets / Deal), lender-intelligence (Active Lenders = distinct funding sources for the whole requested period, so a custom range returns one de-duplicated count, never a sum of months; New Qualified Lenders = the dashboard's server-side calculation, which ignores bulk-import batches). Every tile carries a section field (e.g. sales, other-metrics, kpis, sales-model); ratio tiles return numerator and denominator in details; null values carry no_data_reason. Each tile includes a one-sentence definition and time-zone basis. Stage spellings are matched at read time; stored data is never changed. Optional tiles = list of tile_key values to return only those tiles (sales-bd-page skips computing the rest; e.g. [meetings_with_referral_sources, new_referral_sources_added]). sales-bd-page shares its lookups across all requested periods (12+ months per call); if a period cannot finish within the request time budget, the call still succeeds with complete=false and incomplete_periods listing the period, tiles and reason, and those tiles return value null with no_data_reason starting not_computed:. Set include_rows for paginated drill rows.",
   inputSchema: {
     tab: z53.enum(["jt", "jm", "sw", "all"]).default("all").describe("Report tab for management-review."),
     dashboard_id: z53.enum(["management-review", "sales-bd-page", "sales-dashboard-v2", "finserv-financial-metrics", "consolidated-debt-pipeline", "lender-intelligence"]),
@@ -6053,12 +6256,13 @@ var get_dashboard_tile_values_default = defineTool50({
     periods: z53.array(z53.string().trim().max(10)).max(60).optional().describe("Several periods in one call; overrides period."),
     from: z53.string().trim().max(10).optional().describe("Custom view start YYYY-MM-DD."),
     to: z53.string().trim().max(10).optional().describe("Custom view end YYYY-MM-DD."),
+    tiles: z53.array(z53.string().trim().min(1).max(80)).max(40).optional().describe('Optional tile_key filter, e.g. ["meetings_with_referral_sources","new_referral_sources_added"]. Only those tiles are returned; for sales-bd-page the others are not computed at all. Not used by management-review.'),
     include_rows: z53.boolean().default(false),
     rows_limit: z53.number().int().min(1).max(500).default(100),
     rows_offset: z53.number().int().min(0).default(0)
   },
   annotations: { readOnlyHint: true, idempotentHint: true, openWorldHint: false },
-  handler: async ({ dashboard_id, tab, view, period, periods, from, to, include_rows, rows_limit, rows_offset }, ctx) => {
+  handler: async ({ dashboard_id, tab, view, period, periods, from, to, tiles, include_rows, rows_limit, rows_offset }, ctx) => {
     const authErr = requireAuth(ctx);
     if (authErr) return authErr;
     let resolved;
@@ -6075,8 +6279,9 @@ var get_dashboard_tile_values_default = defineTool50({
       }
       const sb = supabaseForUser(ctx);
       if (dashboard_id === "consolidated-debt-pipeline") {
-        const debtOut = await debtAdvisoryTiles(sb, resolved, include_rows, rows_offset, rows_limit);
-        const payload2 = { dashboard_id, view, time_zone: "UTC", periods: debtOut };
+        const debtOut = selectTiles(await debtAdvisoryTiles(sb, resolved, include_rows, rows_offset, rows_limit), tiles, dashboard_id);
+        if ("error" in debtOut) return errorResult(debtOut.error);
+        const payload2 = { dashboard_id, view, time_zone: "UTC", periods: debtOut.periods };
         return textResult(payload2, payload2);
       }
       if (dashboard_id === "management-review") {
@@ -6091,23 +6296,42 @@ var get_dashboard_tile_values_default = defineTool50({
         }
         return textResult({ dashboard_id, view, periods: output }, { dashboard_id });
       }
+      if (dashboard_id === "sales-bd-page") {
+        const picked = resolveSalesBdTiles(tiles);
+        if ("error" in picked) return errorResult(picked.error);
+      }
       const companyId = await companyIdFor(sb, ctx);
       if (dashboard_id === "lender-intelligence") {
-        const lenderOut = await lenderIntelligenceTiles(sb, companyId, resolved, include_rows, rows_offset, rows_limit);
-        const payload2 = { dashboard_id, view, time_zone: LENDER_INTEL_TZ, periods: lenderOut };
+        const lenderOut = selectTiles(await lenderIntelligenceTiles(sb, companyId, resolved, include_rows, rows_offset, rows_limit), tiles, dashboard_id);
+        if ("error" in lenderOut) return errorResult(lenderOut.error);
+        const payload2 = { dashboard_id, view, time_zone: LENDER_INTEL_TZ, periods: lenderOut.periods };
+        return textResult(payload2, payload2);
+      }
+      if (dashboard_id === "sales-bd-page") {
+        const bd = await salesBdTiles(sb, ctx.getUserId(), companyId, resolved, {
+          tiles,
+          includeRows: include_rows,
+          rowsOffset: rows_offset,
+          rowsLimit: rows_limit
+        });
+        const payload2 = {
+          dashboard_id,
+          view,
+          time_zone: SALES_BD_TZ,
+          periods: bd.periods.map((p) => ({ ...p, tiles: withSection(p.tiles) })),
+          complete: bd.incomplete.length === 0,
+          ...bd.incomplete.length ? { incomplete_periods: bd.incomplete } : {}
+        };
         return textResult(payload2, payload2);
       }
       const out = [];
       for (const p of resolved) {
-        const tiles = dashboard_id === "sales-dashboard-v2" ? await salesDashboardV2(sb, companyId, p, include_rows, rows_offset, rows_limit) : dashboard_id === "sales-bd-page" ? await salesBdPage(sb, ctx, companyId, p, include_rows, rows_offset, rows_limit) : await finservMetrics(sb, companyId, p, include_rows, rows_offset, rows_limit);
-        out.push({ period: p.period, start: p.start, end: p.end, tiles: withSection(tiles) });
+        const periodTiles = dashboard_id === "sales-dashboard-v2" ? await salesDashboardV2(sb, companyId, p, include_rows, rows_offset, rows_limit) : await finservMetrics(sb, companyId, p, include_rows, rows_offset, rows_limit);
+        out.push({ period: p.period, start: p.start, end: p.end, tiles: withSection(periodTiles) });
       }
-      const payload = {
-        dashboard_id,
-        view,
-        time_zone: dashboard_id === "sales-bd-page" ? SALES_BD_TZ : "UTC",
-        periods: out
-      };
+      const selected = selectTiles(out, tiles, dashboard_id);
+      if ("error" in selected) return errorResult(selected.error);
+      const payload = { dashboard_id, view, time_zone: "UTC", periods: selected.periods };
       return textResult(payload, payload);
     } catch (e) {
       return errorResult(e instanceof Error ? e.message : String(e));
@@ -6173,16 +6397,16 @@ var list_calendar_meetings_default = defineTool51({
       if (contact_id && !r.matched_contact_ids.includes(contact_id) && !r.attendee_emails.some((a) => contactEmails.has(a))) return false;
       return true;
     }).sort((a, b) => (a.start ?? "").localeCompare(b.start ?? ""));
-    const page2 = rows.slice(offset, offset + limit);
-    const next = offset + page2.length;
+    const page3 = rows.slice(offset, offset + limit);
+    const next = offset + page3.length;
     const payload = {
       range: { from, to, time_zone: "UTC" },
       total_count: rows.length,
-      returned: page2.length,
+      returned: page3.length,
       offset,
       next_offset: next < rows.length ? next : null,
       has_more: next < rows.length,
-      meetings: page2
+      meetings: page3
     };
     return textResult(payload, payload);
   }
@@ -6227,9 +6451,9 @@ var list_pipelines_default = defineTool52({
       const rows = [];
       const pageSize = 1e3;
       for (let offset = 0; ; offset += pageSize) {
-        const { data: page2, error: dealErr } = await sb.from("deals").select("id, company, stage, status, on_hold, pipeline_id").order("created_at", { ascending: false }).range(offset, offset + pageSize - 1);
+        const { data: page3, error: dealErr } = await sb.from("deals").select("id, company, stage, status, on_hold, pipeline_id").order("created_at", { ascending: false }).range(offset, offset + pageSize - 1);
         if (dealErr) return errorResult(dealErr.message);
-        const chunk2 = page2 ?? [];
+        const chunk2 = page3 ?? [];
         rows.push(...chunk2);
         if (chunk2.length < pageSize) break;
       }
@@ -9112,8 +9336,8 @@ var list_deal_funding_sources_default = defineTool89({
     if (deal_query || pipeline_id) {
       const PAGE2 = 1e3;
       const collected = [];
-      for (let page2 = 0; page2 < 50; page2++) {
-        let dq = sb.from("deals").select("id").order("id", { ascending: true }).range(page2 * PAGE2, page2 * PAGE2 + PAGE2 - 1);
+      for (let page3 = 0; page3 < 50; page3++) {
+        let dq = sb.from("deals").select("id").order("id", { ascending: true }).range(page3 * PAGE2, page3 * PAGE2 + PAGE2 - 1);
         if (deal_query) dq = dq.ilike("company", `%${deal_query}%`);
         if (pipeline_id) dq = dq.eq("pipeline_id", pipeline_id);
         const { data: dealRows, error: dealErr } = await dq;
@@ -9479,9 +9703,9 @@ var get_pipeline_metrics_default = defineTool96({
       if (stage) q = q.eq("stage", stage);
       const { data, error } = await q;
       if (error) return errorResult(error.message);
-      const page2 = data ?? [];
-      rows.push(...page2);
-      if (page2.length < pageSize) break;
+      const page3 = data ?? [];
+      rows.push(...page3);
+      if (page3.length < pageSize) break;
     }
     const deals = rows.filter((r) => !isExcludedDealName2(r.company));
     const value = (r) => Number(r.value) || 0;
@@ -9575,9 +9799,9 @@ var get_funnel_velocity_default = defineTool97({
       const rows = [];
       const pageSize = 1e3;
       for (let offset = 0; ; offset += pageSize) {
-        const { data: page2, error: histErr } = await sb.from("deal_stage_history").select("deal_id, to_stage, changed_at").eq("pipeline_id", pipeline_id).order("changed_at", { ascending: true }).range(offset, offset + pageSize - 1);
+        const { data: page3, error: histErr } = await sb.from("deal_stage_history").select("deal_id, to_stage, changed_at").eq("pipeline_id", pipeline_id).order("changed_at", { ascending: true }).range(offset, offset + pageSize - 1);
         if (histErr) return errorResult(histErr.message);
-        const chunk2 = page2 ?? [];
+        const chunk2 = page3 ?? [];
         rows.push(...chunk2);
         if (chunk2.length < pageSize) break;
       }
@@ -9708,9 +9932,9 @@ var get_revenue_metrics_default = defineTool98({
       if (realm_id) q = q.eq("realm_id", realm_id);
       const { data, error } = await q;
       if (error) return errorResult(error.message);
-      const page2 = data ?? [];
-      invoices.push(...page2);
-      if (page2.length < pageSize) break;
+      const page3 = data ?? [];
+      invoices.push(...page3);
+      if (page3.length < pageSize) break;
     }
     let pnlQuery = sb.from("qbo_pnl_snapshots").select(
       "realm_id, period_start, period_end, accounting_method, fetched_at, income_total, cogs_total, gross_profit, operating_expenses, net_operating_income"
@@ -9780,9 +10004,9 @@ var get_lender_metrics_default = defineTool99({
       if (lender_name) q = q.ilike("name", `%${lender_name}%`);
       const { data, error } = await q;
       if (error) return errorResult(error.message);
-      const page2 = data ?? [];
-      rows.push(...page2);
-      if (page2.length < pageSize) break;
+      const page3 = data ?? [];
+      rows.push(...page3);
+      if (page3.length < pageSize) break;
     }
     const dealIds = [...new Set(rows.map((r) => r.deal_id))];
     const excluded = /* @__PURE__ */ new Set();
@@ -10145,17 +10369,17 @@ var list_referral_partners_default = defineTool103({
       }
       const order = new Map(REFERRAL_STAGES.map((s2, i) => [s2, i]));
       rows.sort((a, b) => order.get(b.stage) - order.get(a.stage) || `${a.last_name ?? ""} ${a.first_name ?? ""}`.localeCompare(`${b.last_name ?? ""} ${b.first_name ?? ""}`));
-      const page2 = rows.slice(offset, offset + limit);
-      const next = offset + page2.length;
+      const page3 = rows.slice(offset, offset + limit);
+      const next = offset + page3.length;
       const payload = {
         total_count: rows.length,
-        returned: page2.length,
+        returned: page3.length,
         offset,
         next_offset: next < rows.length ? next : null,
         has_more: next < rows.length,
         stage_counts,
         missing_email,
-        partners: page2
+        partners: page3
       };
       return textResult(payload, payload);
     } catch (e) {
@@ -10344,9 +10568,9 @@ var get_deal_hours_fees_default = defineTool105({
       if (query) q = q.ilike("company", `%${query}%`);
       const { data, error } = await q;
       if (error) return errorResult(error.message);
-      const page2 = data ?? [];
-      rows.push(...page2);
-      if (page2.length < 1e3) break;
+      const page3 = data ?? [];
+      rows.push(...page3);
+      if (page3.length < 1e3) break;
     }
     const labelled = await withStageLabels(sb, rows.filter((r) => deal_id || !isExcludedDealName2(r.company)));
     let deals = labelled.map((r) => ({
@@ -13516,10 +13740,10 @@ function ttmPerHead(endMonth, amountByMonth, hcByMonth) {
 
 // src/lib/mcp/tools/_workforceLoad.ts
 init_define_import_meta_env();
-async function loadAll(page2) {
+async function loadAll(page3) {
   const out = [];
   for (let from = 0; ; from += 1e3) {
-    const { data, error } = await page2(from, from + 999);
+    const { data, error } = await page3(from, from + 999);
     if (error) throw new Error(error.message);
     out.push(...data ?? []);
     if ((data ?? []).length < 1e3) return out;

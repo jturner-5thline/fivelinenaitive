@@ -57,6 +57,33 @@ export function titleMatchesEntity(title: string, entityName: string) {
   );
 }
 
+/**
+ * Pre-tokenised equivalent of `names.some((n) => titleMatchesEntity(title, n))`
+ * for checking many titles against the same names: single-word names become a
+ * set lookup and multi-word names are split once instead of once per title.
+ */
+export function createTitleMatcher(names: string[]): (title: string) => boolean {
+  const single = new Set<string>();
+  const multi: Array<{ name: string; tokens: string[] }> = [];
+  for (const name of names) {
+    if (!name) continue;
+    const tokens = name.split(' ').filter(Boolean);
+    if (tokens.length === 0) continue;
+    if (tokens.length === 1) single.add(tokens[0]);
+    else multi.push({ name, tokens });
+  }
+  return (title: string) => {
+    if (!title) return false;
+    const titleTokens = title.split(' ').filter(Boolean);
+    if (single.size && titleTokens.some((t) => single.has(t))) return true;
+    for (const { name, tokens } of multi) {
+      if (title.includes(name)) return true;
+      if (tokens.every((et) => titleTokens.some((tt) => isNearToken(et, tt)))) return true;
+    }
+    return false;
+  };
+}
+
 /** Generic corporate words that must never stand alone as a match key. */
 const GENERIC_NAME_TOKENS = new Set([
   'the', 'and', 'group', 'capital', 'fund', 'funds', 'funding', 'partners', 'partner',
