@@ -1,8 +1,9 @@
 /**
- * Debt Advisory Metrics (consolidated-debt-pipeline) SALES tiles for the
- * read-only get_dashboard_tile_values tool. Uses the same shared calculation
- * as useConsolidatedDebtPipelineMetrics (src/lib/dashboardTiles/debtStageEntry).
- * Each metric is read once for all requested periods, then computed in memory.
+ * Debt Advisory Metrics (consolidated-debt-pipeline) SALES and OTHER METRICS
+ * tiles for the read-only get_dashboard_tile_values tool. Uses the same shared
+ * calculations as the dashboard (src/lib/dashboardTiles/debtStageEntry,
+ * debtConversion, termsConversion). Each metric is read once for all requested
+ * periods, then computed in memory.
  */
 import {
   DEBT_ACTIVE_PIPELINE_ID, DEBT_IN_DEVELOPMENT_PIPELINE_ID, DEBT_REALM_ID,
@@ -10,12 +11,24 @@ import {
   rollingAnchor, rollingMonthsWindow, stageEntryFetchWindow, sumInWindow,
   type AnySb, type StageEntryMetricOptions, type StageRow,
 } from "../dashboardTiles/debtStageEntry";
-import type { ResolvedPeriod } from "./dashboardPeriods";
+import {
+  CONVERSION_STAGE_LABELS, OTHER_METRICS_CONVERSION_TITLES, PIPELINE_CONVERSION_DEFS, TTM_CONVERSION_SPECS,
+  computeCohortConversion, computeTotalRevenueOpportunity, fetchLifetimeStageDealIds, fetchTotalRevenueOpportunityRows,
+} from "../dashboardTiles/debtConversion";
+import { loadTermsConversion, summarizeTermsConversion } from "../dashboardTiles/termsConversion";
+import { zonedTime, type ResolvedPeriod } from "./dashboardPeriods";
 
-type Tile = {
-  tile_key: string; tile_label: string; value: number | string | null; unit: string; subtitle: string;
+/** One dashboard tile; `section` names the page section it sits in (e.g. "sales", "other-metrics"). */
+export type DashboardTile = {
+  section: string; tile_key: string; tile_label: string; value: number | string | null; unit: string; subtitle: string;
   definition: string; no_data_reason?: string; details?: Record<string, unknown>; rows?: unknown[]; rows_total?: number;
 };
+type Tile = DashboardTile;
+
+/** The Terms Conversion tiles use the viewer's local day boundaries; the connector uses the team's zone. */
+export const TERMS_CONVERSION_TZ = "America/Chicago";
+const pct1 = (r: number | null) => (r == null ? null : Math.round(r * 1000) / 10);
+const conversionKey = (title: string) => title.toLowerCase().replace(/&/g, "and").replace(/[^a-z0-9]+/g, "_").replace(/^_|_$/g, "");
 
 const DEBT_PIPES = [DEBT_ACTIVE_PIPELINE_ID, DEBT_IN_DEVELOPMENT_PIPELINE_ID];
 const NDA_LABELS = ["ndaneeds-list-sent", "NDA/Needs List Sent", "NDA / Needs List Sent", "NDA/NEEDS LIST SENT", "NDA / NEEDS LIST SENT"];
@@ -34,7 +47,11 @@ const SPECS: Record<string, MetricSpec> = {
   termsSigned: { stages: ["in-due-diligence"], pipes: DEBT_PIPES, opts: {} },
   closedOnly: { stages: ["funded-invoiced"], pipes: [DEBT_ACTIVE_PIPELINE_ID], opts: {} },
   closedAny: { stages: ["funded-invoiced", "closed-won"], pipes: [DEBT_ACTIVE_PIPELINE_ID], opts: {} },
+  // Other Metrics conversion denominators (ttmCounts). Signed TTM reuses `signed` (identical spec).
+  submittedTtm: TTM_CONVERSION_SPECS.submittedToLenders,
 };
+/** Which fetched spec backs each TTM conversion stage. */
+const TTM_SPEC_KEY = { finalCreditItems: "signed", submittedToLenders: "submittedTtm" } as const;
 
 const minStr = (xs: string[]) => xs.reduce((a, b) => (b < a ? b : a));
 const maxStr = (xs: string[]) => xs.reduce((a, b) => (b > a ? b : a));
@@ -55,10 +72,19 @@ export async function debtAdvisoryTiles(sb: AnySb, periods: ResolvedPeriod[], in
   const rowsBy: Record<string, StageRow[]> = Object.fromEntries(keys.map((k, i) => [k, fetched[i]]));
   const twelveStart = minStr(windows.map((w) => w.twelve.startDate));
   const anchorEnd = maxStr(windows.map((w) => w.anchor));
-  const [invoices, hours] = await Promise.all([
+  const [invoices, hours, lifetime, troRows] = await Promise.all([
     fetchInvoiceRows(sb, DEBT_REALM_ID, twelveStart, anchorEnd),
     fetchEligibleHourRows(sb, DEBT_PIPES, twelveStart, anchorEnd),
+    fetchLifetimeStageDealIds(sb, true),
+    fetchTotalRevenueOpportunityRows(sb),
   ]);
+  const tro = computeTotalRevenueOpportunity(troRows);
+  const termsByPeriod = await Promise.all(periods.map((p) => loadTermsConversion(
+    sb,
+    zonedTime(p.start, "00:00:00", TERMS_CONVERSION_TZ).toISOString(),
+    zonedTime(p.end, "23:59:59", TERMS_CONVERSION_TZ).toISOString(),
+    true,
+  )));
 
   const metric = (k: string, startDate: string, endDate: string) => {
     const spec = SPECS[k];
@@ -71,7 +97,7 @@ export async function debtAdvisoryTiles(sb: AnySb, periods: ResolvedPeriod[], in
   };
   const avg = (num: number, den: number) => (den > 0 ? num / den : null);
 
-  return windows.map(({ p, anchor, six, twelve }) => {
+  return windows.map(({ p, anchor, six, twelve }, periodIndex) => {
     const onBoard = metric("onBoard", p.start, p.end);
     const proposals = metric("proposals", p.start, p.end);
     const signed = metric("signed", p.start, p.end);
@@ -89,11 +115,11 @@ export async function debtAdvisoryTiles(sb: AnySb, periods: ResolvedPeriod[], in
     const anchorNote = `Rolling windows end at the last day of the period's end month, capped at the current month (${anchor}).`;
 
     const countTile = (key: string, label: string, m: typeof onBoard, subtitle: string, definition: string): Tile => ({
-      tile_key: key, tile_label: label, value: m.count, unit: "count", subtitle: `${subtitle} · $${Math.round(m.dollarVolume).toLocaleString("en-US")}`,
+      section: "sales", tile_key: key, tile_label: label, value: m.count, unit: "count", subtitle: `${subtitle} · $${Math.round(m.dollarVolume).toLocaleString("en-US")}`,
       definition, details: { dollars: m.dollarVolume }, ...drill(m.deals),
     });
     const avgTile = (key: string, label: string, v: number | null, unit: string, subtitle: string, definition: string, details: Record<string, unknown>, reason: string): Tile => ({
-      tile_key: key, tile_label: label, value: v, unit, subtitle, definition, details, ...(v == null ? { no_data_reason: reason } : {}),
+      section: "sales", tile_key: key, tile_label: label, value: v, unit, subtitle, definition, details, ...(v == null ? { no_data_reason: reason } : {}),
     });
 
     const tiles: Tile[] = [
@@ -128,6 +154,67 @@ export async function debtAdvisoryTiles(sb: AnySb, periods: ResolvedPeriod[], in
         `Sum of 5th Line Capital Advisors QuickBooks invoice totals ÷ hours in weekly_time_entries (week_start_date in the window) on non-test deals currently on the Active or In Development pipeline, over the same trailing 12 calendar months. ${anchorNote}`,
         { revenue: rev12, hours: hrs12, window: twelve }, "no_deal_hours_in_trailing_12_months"),
     ];
+
+    // ---- Other Metrics section (same order as the page) ----
+    for (const def of PIPELINE_CONVERSION_DEFS.filter((d) => OTHER_METRICS_CONVERSION_TITLES.has(d.title))) {
+      const specKey = TTM_SPEC_KEY[def.denKey as keyof typeof TTM_SPEC_KEY];
+      if (!specKey) throw new Error(`No TTM spec for conversion denominator ${def.denKey}`);
+      const den = metric(specKey, twelve.startDate, twelve.endDate);
+      const c = computeCohortConversion(den.deals, lifetime[def.numKey]);
+      const numLabel = CONVERSION_STAGE_LABELS[def.numKey];
+      const denLabel = CONVERSION_STAGE_LABELS[def.denKey];
+      const reached = new Set(c.numDeals.map((d) => d.deal_id));
+      tiles.push({
+        section: "other-metrics", tile_key: conversionKey(def.title), tile_label: def.title,
+        value: pct1(c.countRate), unit: "percent", subtitle: `trailing 12 months (${ttm})`,
+        definition: `Of the deals that entered ${denLabel} in the trailing 12 calendar months (the ${denLabel === "Signed" ? "Debt Deals Signed" : "Submitted to Lenders / Lenders in Review"} stage-entry calculation), the share that have ever entered ${numLabel} on the Active Pipeline at any time; deal-count basis, the page's default (the $ toggle is returned in details). ${anchorNote}`,
+        ...(c.countRate == null ? { no_data_reason: `no_deals_entered_${def.denKey}_in_trailing_12_months` } : {}),
+        details: {
+          numerator: c.numCount, denominator: c.denCount,
+          numerator_label: `Entered ${denLabel} (TTM) and ever reached ${numLabel}`, denominator_label: `Entered ${denLabel} (TTM)`,
+          dollar_basis: { numerator: c.numDollars, denominator: c.denDollars, percent: pct1(c.dollarRate) },
+          window: twelve,
+        },
+        ...(inc ? (() => {
+          const rows = den.deals.map((d) => ({ deal_id: d.deal_id, company: d.company, value: d.value, entered_denominator_at: d.entered_at, current_stage: d.current_stage, reached_numerator: reached.has(d.deal_id) }));
+          return { rows: rows.slice(off, off + lim), rows_total: rows.length };
+        })() : {}),
+      });
+    }
+    tiles.push({
+      section: "other-metrics", tile_key: "total_revenue_opportunity", tile_label: "Total Revenue Opportunity",
+      value: tro.dollarVolume, unit: "usd", subtitle: `${tro.count} deals · current snapshot`,
+      definition: "Sum of each deal's total fee (stored total fee, else deal value × success fee %) across deals currently on the Active Pipeline in Final Credit Items, Client Strategy Review, Write-Up Pending, Submitted to Lenders, Lenders in Review, Terms Issued or In Due Diligence, excluding closed-won / closed-lost / on-hold / archived statuses and test deals. It is a live snapshot, so every requested period returns the same value.",
+      details: { deal_count: tro.count, period_dependent: false },
+      ...(inc ? {
+        rows: tro.deals.slice(off, off + lim).map((d) => ({ deal_id: d.deal_id, company: d.company, total_fee: d.value, current_stage: d.current_stage, retainer_fee: d.retainer_fee, milestone_fee: d.milestone_fee, closing_fee: d.closing_fee, projected_close_date: d.projected_close_date })),
+        rows_total: tro.deals.length,
+      } : {}),
+    });
+    const terms = termsByPeriod[periodIndex];
+    const ts = summarizeTermsConversion(terms);
+    const termsTz = `Cohort window ${p.start} 00:00:00 → ${p.end} 23:59:59 ${TERMS_CONVERSION_TZ} (the dashboard uses the viewer's browser time zone).`;
+    const termsRows = inc ? (() => {
+      const num = new Set(terms.numeratorDeals);
+      const rows = terms.denominatorDeals.map((r) => ({ deal_id: r.deal_id, deal_and_funding_source: r.company, funding_source_stage: r.current_stage, deal_entered_lender_review_at: r.entered_at, terms_or_later: num.has(r) }));
+      return { rows: rows.slice(off, off + lim), rows_total: rows.length };
+    })() : {};
+    tiles.push({
+      section: "other-metrics", tile_key: "terms_conversion_rate", tile_label: "Terms Conversion Rate",
+      value: pct1(ts.rate), unit: "percent", subtitle: "funding sources at Terms Issued or later ÷ funding sources added",
+      definition: `Funding sources at Term Sheets / Terms Issued or a later active stage ÷ all funding sources (On Deck and Excluded left out) on Active Pipeline deals that entered Submitted to Lenders or Lenders in Review within the period; test deals excluded. ${termsTz}`,
+      ...(ts.rate == null ? { no_data_reason: terms.dealCount === 0 ? "no_deals_entered_lender_review_in_period" : "no_funding_sources_on_cohort_deals" } : {}),
+      details: { numerator: terms.numerator, denominator: terms.denominator, cohort_deals: terms.dealCount, display: ts.value },
+      ...termsRows,
+    });
+    tiles.push({
+      section: "other-metrics", tile_key: "avg_term_sheets_per_deal", tile_label: "Avg. Term Sheets / Deal",
+      value: ts.avgTermSheetsPerDeal == null ? null : Math.round(ts.avgTermSheetsPerDeal * 10) / 10, unit: "term_sheets_per_deal",
+      subtitle: "funding sources at Terms Issued or later ÷ cohort deals",
+      definition: `Funding sources at Term Sheets / Terms Issued or later (the Terms Conversion Rate numerator) ÷ the number of Active Pipeline deals that entered Submitted to Lenders or Lenders in Review within the period; test deals excluded. ${termsTz}`,
+      ...(ts.avgTermSheetsPerDeal == null ? { no_data_reason: "no_deals_entered_lender_review_in_period" } : {}),
+      details: { numerator: terms.numerator, denominator: terms.dealCount, exact_value: ts.avgTermSheetsPerDeal, display: ts.avgValue },
+    });
     return { period: p.period, start: p.start, end: p.end, tiles };
   });
 }

@@ -33,6 +33,7 @@ import {
   fetchInvoiceRevenueTotal,
   fetchDealHoursTotal,
 } from '@/lib/dashboardTiles/debtStageEntry';
+import { computeTotalRevenueOpportunity, fetchLifetimeStageDealIds, fetchTotalRevenueOpportunityRows } from '@/lib/dashboardTiles/debtConversion';
 
 export { expandStageLabels, normalizeStageSlug, expandMetricStageLabels, normalizeMetricStageSlug };
 
@@ -1311,48 +1312,9 @@ export function useConsolidatedDebtPipelineMetrics(
   // its numerator by whether the deal ever entered *its own* denominator
   // stage (not just FCI). One query, bucketed client-side.
   const { user } = useAuth();
-  const STAGE_GROUPS: Record<string, string[]> = {
-    proposalIssued: [PROPOSAL_ISSUED_STAGE],
-    finalCreditItems: [FINAL_CREDIT_ITEMS_STAGE],
-    submittedToLenders: ['submitted-to-lenders', 'lenders-in-review'],
-    termsIssued: [TERMS_ISSUED_STAGE],
-    inDueDiligence: [IN_DUE_DILIGENCE_STAGE],
-    fundedInvoiced: [FUNDED_INVOICED_STAGE],
-  };
   const lifetimeStages = useQuery({
     queryKey: ['lifetime-stage-deal-ids', ACTIVE_PIPELINE_ID],
-    queryFn: async () => {
-      // Expand all target slugs to observed casings, then fetch in one shot
-      // and bucket rows back to their canonical group key.
-      const slugToGroup = new Map<string, string>();
-      const allSlugs: string[] = [];
-      for (const [group, slugs] of Object.entries(STAGE_GROUPS)) {
-        for (const variant of expandStageLabels(slugs)) {
-          slugToGroup.set(variant, group);
-          allSlugs.push(variant);
-        }
-      }
-      const { data, error } = await supabase
-        .from('deal_stage_history')
-        .select('deal_id, to_stage')
-        .eq('event_type', 'stage_enter')
-        .eq('pipeline_id', ACTIVE_PIPELINE_ID)
-        .in('to_stage', allSlugs);
-      if (error) throw error;
-      const out: Record<string, Set<string>> = {
-        proposalIssued: new Set(),
-        finalCreditItems: new Set(),
-        submittedToLenders: new Set(),
-        termsIssued: new Set(),
-        inDueDiligence: new Set(),
-        fundedInvoiced: new Set(),
-      };
-      for (const r of (data ?? []) as Array<{ deal_id: string; to_stage: string }>) {
-        const g = slugToGroup.get(r.to_stage);
-        if (g) out[g].add(r.deal_id);
-      }
-      return out;
-    },
+    queryFn: () => fetchLifetimeStageDealIds(supabase),
     enabled: !!user,
     staleTime: 60_000,
   });
@@ -1435,115 +1397,25 @@ export function useConsolidatedDebtPipelineMetrics(
  * drilldown pipeline. Each returned deal's `value` is the deal's `total_fee`,
  * so the drilldown bar chart aggregates fees (not deal size).
  */
-const TOTAL_REVENUE_OPPORTUNITY_STAGES: readonly string[] = [
-  'final-credit-items',
-  'client-strategy-review',
-  'write-up-pending',
-  'submitted-to-lenders',
-  'lenders-in-review',
-  'terms-issued',
-  'in-due-diligence',
-];
-
-const TOTAL_REVENUE_OPPORTUNITY_STAGE_LABELS: Record<string, string> = {
-  'final-credit-items': 'Final Credit Items',
-  'client-strategy-review': 'Client Strategy Review',
-  'write-up-pending': 'Write-Up Pending',
-  'submitted-to-lenders': 'Submitted to Lenders',
-  'lenders-in-review': 'Lenders in Review',
-  'terms-issued': 'Terms Issued',
-  'in-due-diligence': 'In Due Diligence',
-};
-
+// Stage list, fetch and fee calculation live in src/lib/dashboardTiles/debtConversion.ts
+// (shared with the MCP get_dashboard_tile_values tool).
 export function useTotalRevenueOpportunity(): StageMetricResult {
   const { user } = useAuth();
 
-  const stageSlugs = TOTAL_REVENUE_OPPORTUNITY_STAGES;
-  const stageLabels = stageSlugs.map(s => TOTAL_REVENUE_OPPORTUNITY_STAGE_LABELS[s]);
-  const stageFilterValues = Array.from(new Set([...stageSlugs, ...stageLabels]));
-
   const { data, isLoading, isFetching } = useQuery({
     queryKey: ['total-revenue-opportunity', ACTIVE_PIPELINE_ID],
-    queryFn: async () => {
-      const { data: rows, error } = await supabase
-        .from('deals')
-        .select('id, company, value, total_fee, success_fee_percent, retainer_fee, milestone_fee, manager, stage, pipeline_id, created_at, status, projected_close_date')
-        .eq('pipeline_id', ACTIVE_PIPELINE_ID)
-        .in('stage', stageFilterValues);
-      if (error) throw error;
-      const dealRows = rows ?? [];
-      const dealIds = dealRows.map((d: any) => d.id).filter(Boolean);
-      let qtsByDeal = new Map<string, string>();
-      if (dealIds.length > 0) {
-        const { data: msRows, error: msErr } = await supabase
-          .from('deal_milestones')
-          .select('deal_id, title, due_date')
-          .in('deal_id', dealIds)
-          .ilike('title', '%qualified%');
-        if (msErr) throw msErr;
-        for (const m of msRows ?? []) {
-          const t = String((m as any).title ?? '').toLowerCase();
-          if (!t.includes('term')) continue;
-          const dd = (m as any).due_date as string | null;
-          if (!dd) continue;
-          const existing = qtsByDeal.get((m as any).deal_id);
-          if (!existing || dd < existing) qtsByDeal.set((m as any).deal_id, dd);
-        }
-      }
-      return dealRows.map((d: any) => ({ ...d, __qts_due_date: qtsByDeal.get(d.id) ?? null }));
-    },
+    queryFn: () => fetchTotalRevenueOpportunityRows(supabase),
     enabled: !!user,
   });
 
   return useMemo(() => {
     const loading = isLoading || isFetching;
     if (!data) return { count: 0, dollarVolume: 0, deals: [], isLoading: loading };
-
-    const excludedStatuses = new Set(['closed-won', 'closed-lost', 'on-hold', 'archived']);
-
-    const deals: StageEntryDeal[] = data
-      .filter((d: any) => {
-        const status = String(d.status ?? '').toLowerCase();
-        if (excludedStatuses.has(status)) return false;
-        if (isExcludedDealName(d.company)) return false;
-        return true;
-      })
-      .map((d: any) => {
-        const stored = Number(d.total_fee);
-        const totalFee = Number.isFinite(stored) && stored > 0
-          ? stored
-          : (() => {
-              const v = Number(d.value) || 0;
-              const pctRaw = Number(d.success_fee_percent);
-              if (!Number.isFinite(pctRaw) || pctRaw <= 0) return 0;
-              const pct = pctRaw > 1 ? pctRaw / 100 : pctRaw;
-              return v * pct;
-            })();
-        const retainerRaw = Number(d.retainer_fee);
-        const retainer = Number.isFinite(retainerRaw) && retainerRaw > 0 ? retainerRaw : 0;
-        const milestoneRaw = Number(d.milestone_fee);
-        const milestone = Number.isFinite(milestoneRaw) && milestoneRaw > 0 ? milestoneRaw : 0;
-        const closing = Math.max(0, totalFee - milestone);
-        return {
-          deal_id: d.id,
-          company: d.company ?? '—',
-          value: totalFee,
-          manager: d.manager ?? null,
-          current_stage: d.stage,
-          entered_at: d.created_at,
-          pipeline_id: d.pipeline_id ?? '',
-          retainer_fee: retainer,
-          milestone_fee: milestone,
-          closing_fee: closing,
-          projected_close_date: d.projected_close_date ?? null,
-          qts_due_date: d.__qts_due_date ?? null,
-        } as StageEntryDeal;
-      });
-
+    const result = computeTotalRevenueOpportunity(data);
     return {
-      count: deals.length,
-      dollarVolume: deals.reduce((s, d) => s + (d.value || 0), 0),
-      deals,
+      count: result.count,
+      dollarVolume: result.dollarVolume,
+      deals: result.deals as StageEntryDeal[],
       isLoading: loading,
     };
   }, [data, isLoading, isFetching]);

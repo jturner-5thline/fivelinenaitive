@@ -19,12 +19,18 @@ import { MASTER_PLAN_KEYS, PLAN_OVERLAY_MAP, ROW_ORDER, mergeMasterPlanRows, see
 import { loadReferralClassification } from "../referralClassification";
 import { normalizeEntityName } from "../../entityTitleMatch";
 import { debtAdvisoryTiles } from "../debtAdvisoryTiles";
+import { LENDER_INTEL_TZ, lenderIntelligenceTiles } from "../lenderIntelligenceTiles";
 
 const SALES_BD_TZ = "America/Chicago";
 type Tile = {
   tile_key: string; tile_label: string; value: number | string | null; unit: string; subtitle: string;
   definition: string; no_data_reason?: string; details?: Record<string, unknown>; rows?: unknown[]; rows_total?: number;
 };
+
+/** Page section for tiles built without one (these dashboards have a single KPI section plus the Sales Model table). */
+function withSection(tiles: Tile[]) {
+  return tiles.map((t) => ({ section: t.tile_key === "sales_model" ? "sales-model" : "kpis", ...t }));
+}
 
 function page<T>(rows: T[], include: boolean, offset: number, limit: number) {
   return include ? { rows: rows.slice(offset, offset + limit), rows_total: rows.length } : {};
@@ -266,10 +272,10 @@ export default defineTool({
   name: "get_dashboard_tile_values",
   title: "Get Insights dashboard tile values",
   description:
-    "Read-only. management-review returns JT/JM/SW report KPI values, targets, definitions and sources (tab defaults all); unsupported live resolvers explicitly return null. Returns the values shown on Insights dashboard tiles for one or more periods, using the same shared queries the dashboards use: sales-bd-page (Meetings w/ Existing Referral Sources, New Referral Sources Added, Deals & Dollars on the Board, Conversion Rate), sales-dashboard-v2 (Sales Calls, Deals on Board, Proposals Issued, Avg. New Deal on Board, FinServ KPI tiles, and every Sales Model row with forecast/actual/variance; untracked actuals return null with no_data_reason), finserv-financial-metrics (Total Clients, Total MRR, Avg. Revenue / Client, Clients Signed, MRR Signed, Net Revenue Retention, Total Revenue), consolidated-debt-pipeline = Debt Advisory Metrics SALES section (Deals on the Board, Proposals Issued, Debt Deals Signed / Dollars Signed, Terms Issued, Terms Signed, Deals Closed, Average Deal on the Board, Average Deal Signed, Average Revenue per Deal Signed, Average Deal Closed, Average Revenue per Deal Closed, Revenue per Deal Hour; Owner = All / Manager = All). Each tile includes a one-sentence definition and time-zone basis. Stage spellings are matched at read time; stored data is never changed. Set include_rows for paginated drill rows.",
+    "Read-only. management-review returns JT/JM/SW report KPI values, targets, definitions and sources (tab defaults all); unsupported live resolvers explicitly return null. Returns the values shown on Insights dashboard tiles for one or more periods, using the same shared queries the dashboards use: sales-bd-page (Meetings w/ Existing Referral Sources, New Referral Sources Added, Deals & Dollars on the Board, Conversion Rate), sales-dashboard-v2 (Sales Calls, Deals on Board, Proposals Issued, Avg. New Deal on Board, FinServ KPI tiles, and every Sales Model row with forecast/actual/variance; untracked actuals return null with no_data_reason), finserv-financial-metrics (Total Clients, Total MRR, Avg. Revenue / Client, Clients Signed, MRR Signed, Net Revenue Retention, Total Revenue), consolidated-debt-pipeline = Debt Advisory Metrics SALES section (Deals on the Board, Proposals Issued, Debt Deals Signed / Dollars Signed, Terms Issued, Terms Signed, Deals Closed, Average Deal on the Board, Average Deal Signed, Average Revenue per Deal Signed, Average Deal Closed, Average Revenue per Deal Closed, Revenue per Deal Hour; Owner = All / Manager = All) plus the OTHER METRICS section (Signed to Submission, Signed to Terms Issued, Signed to Terms Signed, Submission to Terms Signed, Submission to Closed, Total Revenue Opportunity, Terms Conversion Rate, Avg. Term Sheets / Deal), lender-intelligence (Active Lenders = distinct funding sources for the whole requested period, so a custom range returns one de-duplicated count, never a sum of months; New Qualified Lenders = the dashboard's server-side calculation, which ignores bulk-import batches). Every tile carries a section field (e.g. sales, other-metrics, kpis, sales-model); ratio tiles return numerator and denominator in details; null values carry no_data_reason. Each tile includes a one-sentence definition and time-zone basis. Stage spellings are matched at read time; stored data is never changed. Set include_rows for paginated drill rows.",
   inputSchema: {
     tab: z.enum(["jt","jm","sw","all"]).default("all").describe("Report tab for management-review."),
-    dashboard_id: z.enum(["management-review", "sales-bd-page", "sales-dashboard-v2", "finserv-financial-metrics", "consolidated-debt-pipeline"]),
+    dashboard_id: z.enum(["management-review", "sales-bd-page", "sales-dashboard-v2", "finserv-financial-metrics", "consolidated-debt-pipeline", "lender-intelligence"]),
     view: z.enum(["month", "quarter", "custom"]).default("month"),
     period: z.string().trim().max(10).optional().describe('"YYYY-MM" (month view) or "YYYY-QN" (quarter view).'),
     periods: z.array(z.string().trim().max(10)).max(60).optional().describe("Several periods in one call; overrides period."),
@@ -314,6 +320,11 @@ export default defineTool({
         return textResult({ dashboard_id,view,periods:output },{ dashboard_id });
       }
       const companyId = await companyIdFor(sb, ctx);
+      if (dashboard_id === "lender-intelligence") {
+        const lenderOut = await lenderIntelligenceTiles(sb, companyId, resolved, include_rows, rows_offset, rows_limit);
+        const payload = { dashboard_id, view, time_zone: LENDER_INTEL_TZ, periods: lenderOut };
+        return textResult(payload, payload);
+      }
       const out = [];
       for (const p of resolved) {
         const tiles = dashboard_id === "sales-dashboard-v2"
@@ -321,7 +332,7 @@ export default defineTool({
           : dashboard_id === "sales-bd-page"
             ? await salesBdPage(sb, ctx, companyId, p, include_rows, rows_offset, rows_limit)
             : await finservMetrics(sb, companyId, p, include_rows, rows_offset, rows_limit);
-        out.push({ period: p.period, start: p.start, end: p.end, tiles });
+        out.push({ period: p.period, start: p.start, end: p.end, tiles: withSection(tiles) });
       }
       const payload = {
         dashboard_id, view,

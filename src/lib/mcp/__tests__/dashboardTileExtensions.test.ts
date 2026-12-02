@@ -1,0 +1,184 @@
+import { describe, it, expect } from "vitest";
+import {
+  buildStageLabelMaps, computeDealSentAt, countActiveLenders, fetchLenderIntelligenceData, selectLenderIntelligenceRows,
+} from "../../dashboardTiles/lenderIntelligence";
+import { computeCohortConversion, OTHER_METRICS_CONVERSION_TITLES, PIPELINE_CONVERSION_DEFS } from "../../dashboardTiles/debtConversion";
+import { loadTermsConversion, summarizeTermsConversion } from "../../dashboardTiles/termsConversion";
+import { lenderIntelligenceTiles } from "../lenderIntelligenceTiles";
+import { debtAdvisoryTiles } from "../debtAdvisoryTiles";
+import { resolveCustom, resolvePeriod } from "../dashboardPeriods";
+
+/** Read-only fake client: every query resolves to the rows registered for its table; rpc calls are recorded. */
+function fakeSb(tables: Record<string, unknown[]>, rpcRows: Record<string, unknown[]> = {}) {
+  const rpcCalls: Array<{ fn: string; args: Record<string, unknown> }> = [];
+  const writes: string[] = [];
+  const builder = (table: string) => {
+    let ranged: [number, number] | null = null;
+    const b: Record<string, unknown> = {};
+    for (const m of ["select", "eq", "in", "gte", "lte", "lt", "gt", "order", "limit", "ilike", "not", "is", "or", "neq", "filter", "maybeSingle"]) b[m] = () => b;
+    for (const m of ["insert", "update", "upsert", "delete"]) b[m] = () => { writes.push(`${m}:${table}`); return b; };
+    b.range = (a: number, z: number) => { ranged = [a, z]; return b; };
+    b.then = (resolve: (v: unknown) => unknown) => {
+      const rows = tables[table] ?? [];
+      return Promise.resolve(resolve({ data: ranged ? rows.slice(ranged[0], ranged[1] + 1) : rows, error: null }));
+    };
+    return b;
+  };
+  const sb = {
+    from: (t: string) => builder(t),
+    rpc: (fn: string, args: Record<string, unknown>) => { rpcCalls.push({ fn, args }); return Promise.resolve({ data: rpcRows[fn] ?? [], error: null }); },
+  };
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  return { sb: sb as any, rpcCalls, writes };
+}
+
+const maps = buildStageLabelMaps([]);
+const sentAt = (iso: string) => new Date(iso).getTime();
+
+describe("Lender Intelligence → Active Lenders", () => {
+  const dealMap = new Map([
+    ["d1", { company: "Alpha", company_id: "c" }],
+    ["d2", { company: "Beta", company_id: "c" }],
+    ["d3", { company: "Gamma", company_id: "c" }],
+  ]);
+  const dealSentAt = new Map([["d1", sentAt("2026-07-10T15:00:00Z")], ["d2", sentAt("2026-08-20T15:00:00Z")], ["d3", sentAt("2026-11-05T15:00:00Z")]]);
+  const dealLenders = [
+    { deal_id: "d1", name: "Acme Capital", stage: "Submitted", excluded_at: null },
+    { deal_id: "d2", name: " acme capital ", stage: "Terms Issued", excluded_at: null },
+    { deal_id: "d3", name: "Acme Capital", stage: "In Review", excluded_at: null },
+    { deal_id: "d1", name: "Bravo Bank", stage: "On Deck", excluded_at: null },
+    { deal_id: "d2", name: "Charlie Credit", stage: "Submitted", excluded_at: "2026-08-21T00:00:00Z" },
+    { deal_id: "d3", name: "Delta Lending", stage: "Passed", excluded_at: null },
+  ];
+  const count = (start: string, end: string) => countActiveLenders(selectLenderIntelligenceRows({
+    dealLenders, dealMap, dealSentAt, startMs: sentAt(start), endMs: sentAt(end), maps,
+  })).count;
+
+  it("counts a half-year once per funding source, not the sum of its months", () => {
+    const months = [["2026-07-01T00:00:00Z", "2026-08-01T00:00:00Z"], ["2026-08-01T00:00:00Z", "2026-09-01T00:00:00Z"], ["2026-11-01T00:00:00Z", "2026-12-01T00:00:00Z"]];
+    const summed = months.reduce((s, [a, b]) => s + count(a, b), 0);
+    expect(summed).toBe(4); // Acme counted in three months + Delta
+    expect(count("2026-07-01T00:00:00Z", "2027-01-01T00:00:00Z")).toBe(2); // Acme + Delta, once each
+  });
+
+  it("leaves out On Deck lenders, lenders excluded from the deal and deals sent outside the period", () => {
+    expect(count("2026-08-01T00:00:00Z", "2026-09-01T00:00:00Z")).toBe(1); // Charlie excluded
+    expect(count("2026-07-01T00:00:00Z", "2026-08-01T00:00:00Z")).toBe(1); // Bravo On Deck
+    expect(count("2026-01-01T00:00:00Z", "2026-07-01T00:00:00Z")).toBe(0);
+  });
+
+  it("dates a deal by its first Lenders in Review entry, falling back to Terms Issued", () => {
+    const sent = computeDealSentAt([
+      { deal_id: "a", to_stage: "lenders-in-review", to_stage_label_raw: null, unresolved_stage_label: null, changed_at: "2026-05-02T00:00:00Z" },
+      { deal_id: "a", to_stage: "Lenders in Review", to_stage_label_raw: null, unresolved_stage_label: null, changed_at: "2026-04-02T00:00:00Z" },
+      { deal_id: "a", to_stage: "terms-issued", to_stage_label_raw: null, unresolved_stage_label: null, changed_at: "2026-03-01T00:00:00Z" },
+      { deal_id: "b", to_stage: "terms-issued", to_stage_label_raw: null, unresolved_stage_label: null, changed_at: "2026-06-01T00:00:00Z" },
+      { deal_id: "c", to_stage: "Initial Lender Review", to_stage_label_raw: null, unresolved_stage_label: null, changed_at: "2026-06-01T00:00:00Z" },
+    ], new Map(), maps);
+    expect(sent.get("a")).toBe(sentAt("2026-04-02T00:00:00Z"));
+    expect(sent.get("b")).toBe(sentAt("2026-06-01T00:00:00Z"));
+    expect(sent.has("c")).toBe(false);
+  });
+});
+
+describe("Lender Intelligence data load", () => {
+  it("reads every funding-source and deal row past the 1,000-row page limit", async () => {
+    const dealLenders = Array.from({ length: 2500 }, (_, i) => ({ id: String(i), deal_id: `d${i}`, name: `L${i}`, stage: "Submitted", excluded_at: null }));
+    const deals = Array.from({ length: 1821 }, (_, i) => ({ id: `d${i}`, company: `Co ${i}`, company_id: "c" }));
+    const { sb } = fakeSb({ deal_lenders: dealLenders, deals, lender_stage_configs: [], deal_stage_history: [] });
+    const data = await fetchLenderIntelligenceData(sb);
+    expect(data.dealLenders).toHaveLength(2500);
+    expect(data.deals).toHaveLength(1821);
+  });
+});
+
+describe("lender-intelligence connector tiles", () => {
+  const tables = {
+    deals: [{ id: "d1", company: "Alpha", company_id: "c" }, { id: "d2", company: "Beta", company_id: "c" }, { id: "t1", company: "Test Co", company_id: "c" }],
+    deal_lenders: [
+      { id: "1", deal_id: "d1", name: "Acme Capital", stage: "Submitted", excluded_at: null },
+      { id: "2", deal_id: "d2", name: "Acme Capital", stage: "Submitted", excluded_at: null },
+      { id: "3", deal_id: "t1", name: "Zulu Fund", stage: "Submitted", excluded_at: null },
+    ],
+    lender_stage_configs: [],
+    deal_stage_history: [
+      { deal_id: "d1", to_stage: "lenders-in-review", to_stage_label_raw: null, unresolved_stage_label: null, changed_at: "2026-07-15T15:00:00Z" },
+      { deal_id: "d2", to_stage: "lenders-in-review", to_stage_label_raw: null, unresolved_stage_label: null, changed_at: "2026-10-15T15:00:00Z" },
+      { deal_id: "t1", to_stage: "lenders-in-review", to_stage_label_raw: null, unresolved_stage_label: null, changed_at: "2026-10-15T15:00:00Z" },
+    ],
+  };
+  const qualified = [{ lender_id: "L1", lender_name: "Acme Capital", relationship_owners: null, trigger_kind: "created", trigger_at: "2026-07-01T00:00:00Z", deal_id: "d1", deal_company: "Alpha", deal_added_at: "2026-07-05T00:00:00Z", delta_seconds: 1 }];
+
+  it("returns one de-duplicated Active Lenders count for a custom half-year and New Qualified Lenders from the dashboard's server calculation", async () => {
+    const { sb, rpcCalls, writes } = fakeSb(tables, { get_new_qualified_lenders: qualified });
+    const [out] = await lenderIntelligenceTiles(sb, "company-1", [resolveCustom("2026-07-01", "2026-12-31")], false, 0, 100);
+    const active = out.tiles.find((t) => t.tile_key === "active_lenders")!;
+    const nql = out.tiles.find((t) => t.tile_key === "new_qualified_lenders")!;
+    expect(active).toMatchObject({ tile_label: "Active Lenders", value: 1, unit: "count", section: "kpis" });
+    expect(nql).toMatchObject({ tile_label: "New Qualified Lenders", value: 1, unit: "count", section: "kpis" });
+    expect(rpcCalls).toEqual([{ fn: "get_new_qualified_lenders", args: { p_tenant_id: "company-1", p_start: "2026-07-01T05:00:00.000Z", p_end: "2027-01-01T05:59:59.999Z" } }]);
+    expect(writes).toEqual([]);
+  });
+
+  it("supports month and quarter periods and explains an empty value", async () => {
+    const { sb } = fakeSb(tables);
+    const out = await lenderIntelligenceTiles(sb, "company-1", [resolvePeriod("2026-07"), resolvePeriod("2026-Q4"), resolvePeriod("2026-09")], false, 0, 100);
+    expect(out.map((p) => p.tiles.find((t) => t.tile_key === "active_lenders")!.value)).toEqual([1, 1, 0]);
+    expect(out[2].tiles.find((t) => t.tile_key === "active_lenders")!.no_data_reason).toBeTruthy();
+    expect(out[2].tiles.find((t) => t.tile_key === "new_qualified_lenders")!.no_data_reason).toBeTruthy();
+  });
+});
+
+describe("Debt Advisory → Other Metrics", () => {
+  it("keeps the five Other Metrics conversion cards in page order", () => {
+    expect(PIPELINE_CONVERSION_DEFS.filter((d) => OTHER_METRICS_CONVERSION_TITLES.has(d.title)).map((d) => d.title)).toEqual([
+      "Signed to Submission", "Signed to Terms Issued", "Signed to Terms Signed", "Submission to Terms Signed", "Submission to Closed",
+    ]);
+  });
+
+  it("converts the TTM denominator cohort by whether each deal ever reached the numerator stage", () => {
+    const c = computeCohortConversion([{ deal_id: "a", value: 100 }, { deal_id: "b", value: 300 }, { deal_id: "c", value: 0 }], new Set(["b", "z"]));
+    expect(c).toMatchObject({ numCount: 1, denCount: 3, numDollars: 300, denDollars: 400 });
+    expect(c.countRate).toBeCloseTo(1 / 3);
+    expect(c.dollarRate).toBeCloseTo(0.75);
+  });
+
+  it("Terms Conversion Rate = terms-or-later funding sources ÷ in-scope funding sources; Avg. Term Sheets / Deal ÷ cohort deals", async () => {
+    const { sb } = fakeSb({
+      deal_stage_history: [{ deal_id: "d1", changed_at: "2026-08-01T00:00:00Z" }, { deal_id: "d2", changed_at: "2026-08-03T00:00:00Z" }, { deal_id: "t", changed_at: "2026-08-03T00:00:00Z" }],
+      deals: [{ id: "d1", company: "Alpha", company_id: null, value: 1, manager: null, pipeline_id: "p" }, { id: "d2", company: "Beta", company_id: null, value: 1, manager: null, pipeline_id: "p" }, { id: "t", company: "Test Co", company_id: null, value: 1, manager: null, pipeline_id: "p" }],
+      lender_stage_configs: [],
+      deal_lenders: [
+        { id: "1", deal_id: "d1", name: "A", stage: "Terms Issued", tracking_status: null },
+        { id: "2", deal_id: "d1", name: "B", stage: "In Due Diligence", tracking_status: null },
+        { id: "3", deal_id: "d1", name: "C", stage: "Submitted", tracking_status: null },
+        { id: "4", deal_id: "d2", name: "D", stage: "Passed", tracking_status: "passed" },
+        { id: "5", deal_id: "d2", name: "E", stage: "On Deck", tracking_status: null },
+        { id: "6", deal_id: "d2", name: "F", stage: "Term Sheet", tracking_status: "excluded" },
+      ],
+    });
+    const d = await loadTermsConversion(sb, "2026-07-01T05:00:00.000Z", "2026-12-31T23:59:59.000Z", true);
+    expect(d).toMatchObject({ numerator: 2, denominator: 4, dealCount: 2 });
+    const s = summarizeTermsConversion(d);
+    expect(s.value).toBe("50.0%");
+    expect(s.avgValue).toBe("1.0");
+    expect(summarizeTermsConversion({ numerator: 0, denominator: 0, dealCount: 0 })).toMatchObject({ rate: null, avgTermSheetsPerDeal: null });
+  });
+
+  it("returns every Other Metrics tile with its section, label, unit and an empty-data reason", async () => {
+    const { sb, writes } = fakeSb({});
+    const [out] = await debtAdvisoryTiles(sb, [resolveCustom("2026-07-01", "2026-12-31")], false, 0, 100, new Date("2026-12-02T00:00:00Z"));
+    const other = out.tiles.filter((t) => t.section === "other-metrics");
+    expect(other.map((t) => t.tile_label)).toEqual([
+      "Signed to Submission", "Signed to Terms Issued", "Signed to Terms Signed", "Submission to Terms Signed", "Submission to Closed",
+      "Total Revenue Opportunity", "Terms Conversion Rate", "Avg. Term Sheets / Deal",
+    ]);
+    expect(out.tiles.every((t) => t.section === "sales" || t.section === "other-metrics")).toBe(true);
+    const terms = other.find((t) => t.tile_key === "terms_conversion_rate")!;
+    expect(terms).toMatchObject({ value: null, unit: "percent", details: { numerator: 0, denominator: 0 } });
+    expect(terms.no_data_reason).toBeTruthy();
+    expect(other.find((t) => t.tile_key === "avg_term_sheets_per_deal")!).toMatchObject({ value: null, details: { numerator: 0, denominator: 0 } });
+    for (const t of other) expect(t.definition.length).toBeGreaterThan(20);
+    expect(writes).toEqual([]);
+  });
+});

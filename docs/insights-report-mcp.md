@@ -55,6 +55,12 @@ Four new tools extend the existing authenticated server; no new auth, backend, p
 
 `get_dashboard_tile_values` also accepts `dashboard_id: management-review` and `tab`; custom date configurations use the dedicated getter. Dashboard discovery includes carousel tabs and maps the logical grid ID to its saved ID.
 
+### Dashboard tile sections (December 2 update)
+- Every tile now carries `section` (`sales`, `other-metrics`, `kpis`, `sales-model`). Ratio tiles return `numerator` and `denominator` in `details`; null values carry `no_data_reason`. All three views (month, quarter, custom from/to) are supported.
+- `consolidated-debt-pipeline` adds the Other Metrics section: Signed to Submission, Signed to Terms Issued, Signed to Terms Signed, Submission to Terms Signed, Submission to Closed (trailing 12 months, deal-count basis, $ basis in details), Total Revenue Opportunity (live snapshot, same for every period), Terms Conversion Rate and Avg. Term Sheets / Deal (period cohort, America/Chicago day bounds).
+- `lender-intelligence` returns Active Lenders (distinct funding sources for the whole requested period, so a custom range is one de-duplicated count) and New Qualified Lenders (label as shown on the page; the dashboard's `get_new_qualified_lenders` RPC, which ignores bulk-import batches). Period bounds use America/Chicago.
+- Calculations are shared with the dashboards in `src/lib/dashboardTiles/` (`debtConversion.ts`, `termsConversion.ts`, `lenderIntelligence.ts`). The Lender Intelligence page previously read only its first 1,000 funding-source and deal rows; it now pages through all rows via the shared loader, so the page and the connector show the same counts.
+
 ## Write boundaries
 - Membership and workspace scoping are verified using the authenticated caller, not a user ID input or privileged key.
 - The narrowly scoped database function uses the same company-member authorization as the existing `save_fpa_dashboard_config` RPC. Manual values and notes keep their existing member-write boundaries. Direct table access is not broadened. History is browser-read-only.

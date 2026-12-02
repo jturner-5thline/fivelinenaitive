@@ -1,4 +1,5 @@
 import { Fragment, createContext, useContext, useEffect, useMemo, useState } from 'react';
+import { OTHER_METRICS_CONVERSION_TITLES, PIPELINE_CONVERSION_DEFS } from '@/lib/dashboardTiles/debtConversion';
 import { useQuery } from '@tanstack/react-query';
 import { supabase } from '@/integrations/supabase/client';
 import { isActiveDeal } from '@/lib/deals';
@@ -2590,18 +2591,7 @@ export function ConsolidatedDebtPipelineDashboard({
         type StageKey = keyof typeof STAGE_LABELS;
         const pctText = (num: number, den: number) =>
           loading ? '…' : den > 0 ? `${((num / den) * 100).toFixed(1)}%` : '—';
-        const defs: Array<{ title: string; numKey: StageKey; denKey: StageKey }> = [
-          { title: 'Proposal to Signed',                numKey: 'finalCreditItems',    denKey: 'proposalIssued' },
-          { title: 'Signed to Submission',              numKey: 'submittedToLenders',  denKey: 'finalCreditItems' },
-          { title: 'Submission to Terms Issued',        numKey: 'termsIssued',         denKey: 'submittedToLenders' },
-          { title: 'Signed to Terms Issued',            numKey: 'termsIssued',         denKey: 'finalCreditItems' },
-          { title: 'Signed to Terms Signed',            numKey: 'inDueDiligence',      denKey: 'finalCreditItems' },
-          { title: 'Submission to Terms Signed',        numKey: 'inDueDiligence',      denKey: 'submittedToLenders' },
-          { title: 'Terms Issued to Terms Signed',      numKey: 'inDueDiligence',      denKey: 'termsIssued' },
-          { title: 'Terms Signed to Closed',            numKey: 'fundedInvoiced',      denKey: 'inDueDiligence' },
-          { title: 'Deal Signed to Closed & Funded',   numKey: 'fundedInvoiced',      denKey: 'finalCreditItems' },
-          { title: 'Submission to Closed',              numKey: 'fundedInvoiced',      denKey: 'submittedToLenders' },
-        ];
+        const defs = PIPELINE_CONVERSION_DEFS;
         return defs.map((d, i) => {
           const den = t[d.denKey];
           const numShort = SHORT_LABELS[d.numKey];
@@ -2688,13 +2678,7 @@ export function ConsolidatedDebtPipelineDashboard({
   // Split off a subset of conversion tiles into a separate "Other Metrics"
   // section that renders below Financial Performance. Keeps the primary
   // Pipeline Conversion grid focused on the headline funnel steps.
-  const OTHER_METRICS_TITLES = new Set<string>([
-    'Signed to Submission',
-    'Signed to Terms Issued',
-    'Signed to Terms Signed',
-    'Submission to Terms Signed',
-    'Submission to Closed',
-  ]);
+  const OTHER_METRICS_TITLES = OTHER_METRICS_CONVERSION_TITLES;
   const conversionIdx = sections.findIndex(s => s.id === 'pipeline-conversion');
   const otherMetricsCards = conversionIdx >= 0
     ? sections[conversionIdx].cards.filter(c => OTHER_METRICS_TITLES.has(c.title))

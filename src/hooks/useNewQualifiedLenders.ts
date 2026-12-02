@@ -1,5 +1,6 @@
 import { useQuery } from '@tanstack/react-query';
 import { supabase } from '@/integrations/supabase/client';
+import { loadNewQualifiedLenders, type NewQualifiedLenderRow } from '@/lib/dashboardTiles/lenderIntelligence';
 
 /**
  * NEW QUALIFIED LENDERS
@@ -13,19 +14,9 @@ import { supabase } from '@/integrations/supabase/client';
  *
  * Each source is counted at most once per timeframe (earliest qualifying
  * event wins). Computed server-side by `get_new_qualified_lenders`, which is
- * workspace-scoped.
+ * workspace-scoped; the loader is shared with the MCP dashboard tool.
  */
-export interface NewQualifiedLenderRow {
-  lender_id: string;
-  lender_name: string | null;
-  relationship_owners: string | null;
-  trigger_kind: string | null;
-  trigger_at: string;
-  deal_id: string | null;
-  deal_company: string | null;
-  deal_added_at: string | null;
-  delta_seconds: number | null;
-}
+export type { NewQualifiedLenderRow };
 
 export function useNewQualifiedLenders(
   tenantId: string | null | undefined,
@@ -39,15 +30,7 @@ export function useNewQualifiedLenders(
     queryKey: ['new-qualified-lenders', tenantId, startIso, endIso],
     enabled: !!tenantId,
     staleTime: 60_000,
-    queryFn: async (): Promise<NewQualifiedLenderRow[]> => {
-      const { data, error } = await supabase.rpc(
-        // eslint-disable-next-line @typescript-eslint/no-explicit-any
-        'get_new_qualified_lenders' as any,
-        { p_tenant_id: tenantId, p_start: startIso, p_end: endIso },
-      );
-      if (error) throw error;
-      return (data ?? []) as NewQualifiedLenderRow[];
-    },
+    queryFn: (): Promise<NewQualifiedLenderRow[]> => loadNewQualifiedLenders(supabase, tenantId as string, startIso, endIso),
   });
 }
 

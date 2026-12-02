@@ -1,5 +1,11 @@
 # Roadmap
 
+## Dashboard tile connector: Other Metrics and Lender Intelligence
+- [x] get_dashboard_tile_values returns the Debt Advisory Other Metrics section and a lender-intelligence dashboard (Active Lenders, New Qualified Lenders), with section on every tile; shared calculations with the pages.
+- [x] Lender Intelligence page now reads all rows (was capped at 1,000): 2026 YTD Active Lenders 16 → 105, Deals Sent 3 → 17; connector and page match in the signed-in preview.
+- [ ] Awaiting James's answer on keeping the Lender Intelligence page fix (built with "Fix the page too").
+- [ ] Publish and refresh the Claude connector to serve the new tiles.
+
 ## Insights guarded saves and source protection
 - [x] Enabled five guarded save tools and server-side QuickBooks/Harvest source protections, including complete reversible draft/finalization/discard snapshots; preview-only descriptions removed.
 - [x] 258 MCP tests passed (33 focused regressions), changed-file lint and automatic build passed; exact applied functions passed all-five-save/audit/revert/isolation SQL tests. Signed-in 1580×845 read-only previews verified draft/lock/formula/page and denied unknown overrides/provider operations; no runtime errors. No live save, data migration, sync or communication ran.

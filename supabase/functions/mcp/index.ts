@@ -1891,17 +1891,17 @@ function resolveSystemStageType(stage) {
   }
   const candidates = [stage.id, stage.label].filter(Boolean);
   for (const raw of candidates) {
-    const norm = normalizeStageLabel(raw);
-    if (!norm) continue;
-    if (STAGE_ALIASES[norm]) return STAGE_ALIASES[norm];
-    const dashed = norm.replace(/\s+/g, "-");
+    const norm2 = normalizeStageLabel(raw);
+    if (!norm2) continue;
+    if (STAGE_ALIASES[norm2]) return STAGE_ALIASES[norm2];
+    const dashed = norm2.replace(/\s+/g, "-");
     if (SYSTEM_STAGE_TYPES.includes(dashed)) return dashed;
   }
   for (const raw of candidates) {
-    const norm = normalizeStageLabel(raw);
-    if (!norm) continue;
+    const norm2 = normalizeStageLabel(raw);
+    if (!norm2) continue;
     for (const [alias, type] of Object.entries(STAGE_ALIASES)) {
-      if (norm.includes(alias) || alias.includes(norm)) return type;
+      if (norm2.includes(alias) || alias.includes(norm2)) return type;
     }
   }
   return null;
@@ -3934,10 +3934,10 @@ async function loadReferralSourceMeetings(sb, companyId, startIso, endIso) {
   const dealNameRows = [];
   for (let page2 = 0; page2 < 20; page2 += 1) {
     const from = page2 * 1e3;
-    const { data: chunk } = await sb.from("deals").select("company").eq("company_id", companyId).not("company", "is", null).range(from, from + 999);
-    if (!chunk || chunk.length === 0) break;
-    dealNameRows.push(...chunk);
-    if (chunk.length < 1e3) break;
+    const { data: chunk2 } = await sb.from("deals").select("company").eq("company_id", companyId).not("company", "is", null).range(from, from + 999);
+    if (!chunk2 || chunk2.length === 0) break;
+    dealNameRows.push(...chunk2);
+    if (chunk2.length < 1e3) break;
   }
   const dealNames = Array.from(new Set((dealNameRows || []).filter((d) => !isExcludedDealName(String(d.company || ""))).flatMap((d) => entityNameVariants(String(d.company || ""))).filter((n2) => n2.length >= 3 && !isExcludedDealName(n2))));
   if (dealNames.length > 0) {
@@ -3960,10 +3960,10 @@ async function loadReferralSourceMeetings(sb, companyId, startIso, endIso) {
   const clientDeals = [];
   for (let page2 = 0; page2 < 20; page2 += 1) {
     const from = page2 * 1e3;
-    const { data: chunk } = await sb.from("deals").select("id, contact_email, company_url, crm_company_id").eq("company_id", companyId).range(from, from + 999);
-    if (!chunk || chunk.length === 0) break;
-    clientDeals.push(...chunk);
-    if (chunk.length < 1e3) break;
+    const { data: chunk2 } = await sb.from("deals").select("id, contact_email, company_url, crm_company_id").eq("company_id", companyId).range(from, from + 999);
+    if (!chunk2 || chunk2.length === 0) break;
+    clientDeals.push(...chunk2);
+    if (chunk2.length < 1e3) break;
   }
   {
     const dealRows = clientDeals || [];
@@ -4846,27 +4846,373 @@ function sumInWindow(rows, dateOf, amountOf, start, end) {
   }, 0);
 }
 
-// src/lib/mcp/debtAdvisoryTiles.ts
+// src/lib/dashboardTiles/debtConversion.ts
+init_define_import_meta_env();
+init_excludedDeals();
+var PIPELINE_CONVERSION_DEFS = [
+  { title: "Proposal to Signed", numKey: "finalCreditItems", denKey: "proposalIssued" },
+  { title: "Signed to Submission", numKey: "submittedToLenders", denKey: "finalCreditItems" },
+  { title: "Submission to Terms Issued", numKey: "termsIssued", denKey: "submittedToLenders" },
+  { title: "Signed to Terms Issued", numKey: "termsIssued", denKey: "finalCreditItems" },
+  { title: "Signed to Terms Signed", numKey: "inDueDiligence", denKey: "finalCreditItems" },
+  { title: "Submission to Terms Signed", numKey: "inDueDiligence", denKey: "submittedToLenders" },
+  { title: "Terms Issued to Terms Signed", numKey: "inDueDiligence", denKey: "termsIssued" },
+  { title: "Terms Signed to Closed", numKey: "fundedInvoiced", denKey: "inDueDiligence" },
+  { title: "Deal Signed to Closed & Funded", numKey: "fundedInvoiced", denKey: "finalCreditItems" },
+  { title: "Submission to Closed", numKey: "fundedInvoiced", denKey: "submittedToLenders" }
+];
+var OTHER_METRICS_CONVERSION_TITLES = /* @__PURE__ */ new Set([
+  "Signed to Submission",
+  "Signed to Terms Issued",
+  "Signed to Terms Signed",
+  "Submission to Terms Signed",
+  "Submission to Closed"
+]);
+var CONVERSION_STAGE_LABELS = {
+  proposalIssued: "Proposal Issued",
+  finalCreditItems: "Signed",
+  submittedToLenders: "Submitted",
+  termsIssued: "Terms Issued",
+  inDueDiligence: "In Due Diligence (Terms Signed)",
+  fundedInvoiced: "Closed"
+};
 var DEBT_PIPES = [DEBT_ACTIVE_PIPELINE_ID, DEBT_IN_DEVELOPMENT_PIPELINE_ID];
+var TTM_CONVERSION_SPECS = {
+  proposalIssued: { stages: ["proposal-issued"], pipes: DEBT_PIPES, opts: {} },
+  finalCreditItems: {
+    stages: ["final-credit-items", "terms-issued", "in-due-diligence", "funded-invoiced"],
+    pipes: DEBT_PIPES,
+    opts: { firstEverInWindow: true, historyPipelineIds: [DEBT_ACTIVE_PIPELINE_ID] }
+  },
+  submittedToLenders: { stages: ["submitted-to-lenders", "lenders-in-review"], pipes: DEBT_PIPES, opts: {} },
+  termsIssued: { stages: ["terms-issued"], pipes: DEBT_PIPES, opts: {} },
+  inDueDiligence: { stages: ["in-due-diligence"], pipes: DEBT_PIPES, opts: {} },
+  fundedInvoiced: { stages: ["funded-invoiced"], pipes: [DEBT_ACTIVE_PIPELINE_ID], opts: {} }
+};
+var LIFETIME_STAGE_GROUPS = {
+  proposalIssued: ["proposal-issued"],
+  finalCreditItems: ["final-credit-items"],
+  submittedToLenders: ["submitted-to-lenders", "lenders-in-review"],
+  termsIssued: ["terms-issued"],
+  inDueDiligence: ["in-due-diligence"],
+  fundedInvoiced: ["funded-invoiced"]
+};
+async function fetchLifetimeStageDealIds(sb, paginate = false) {
+  const slugToGroup = /* @__PURE__ */ new Map();
+  const allSlugs = [];
+  for (const [group, slugs] of Object.entries(LIFETIME_STAGE_GROUPS)) {
+    for (const variant of expandStageLabels(slugs)) {
+      slugToGroup.set(variant, group);
+      allSlugs.push(variant);
+    }
+  }
+  const build = () => sb.from("deal_stage_history").select("deal_id, to_stage").eq("event_type", "stage_enter").eq("pipeline_id", DEBT_ACTIVE_PIPELINE_ID).in("to_stage", allSlugs);
+  const rows = [];
+  if (paginate) {
+    for (let from = 0; ; from += 1e3) {
+      const { data, error } = await build().order("id", { ascending: true }).range(from, from + 999);
+      if (error) throw error;
+      const page2 = data ?? [];
+      rows.push(...page2);
+      if (page2.length < 1e3) break;
+    }
+  } else {
+    const { data, error } = await build();
+    if (error) throw error;
+    rows.push(...data ?? []);
+  }
+  const out = {
+    proposalIssued: /* @__PURE__ */ new Set(),
+    finalCreditItems: /* @__PURE__ */ new Set(),
+    submittedToLenders: /* @__PURE__ */ new Set(),
+    termsIssued: /* @__PURE__ */ new Set(),
+    inDueDiligence: /* @__PURE__ */ new Set(),
+    fundedInvoiced: /* @__PURE__ */ new Set()
+  };
+  for (const r of rows) {
+    const g = slugToGroup.get(r.to_stage);
+    if (g) out[g].add(r.deal_id);
+  }
+  return out;
+}
+function computeCohortConversion(denDeals, reachedNumIds) {
+  const numDeals = denDeals.filter((d) => reachedNumIds.has(d.deal_id));
+  const numDollars = numDeals.reduce((s2, d) => s2 + (d.value ?? 0), 0);
+  const denDollars = denDeals.reduce((s2, d) => s2 + (d.value ?? 0), 0);
+  return {
+    numDeals,
+    numCount: numDeals.length,
+    denCount: denDeals.length,
+    numDollars,
+    denDollars,
+    countRate: denDeals.length > 0 ? numDeals.length / denDeals.length : null,
+    dollarRate: denDollars > 0 ? numDollars / denDollars : null
+  };
+}
+var TOTAL_REVENUE_OPPORTUNITY_STAGES = [
+  "final-credit-items",
+  "client-strategy-review",
+  "write-up-pending",
+  "submitted-to-lenders",
+  "lenders-in-review",
+  "terms-issued",
+  "in-due-diligence"
+];
+var TOTAL_REVENUE_OPPORTUNITY_STAGE_LABELS = {
+  "final-credit-items": "Final Credit Items",
+  "client-strategy-review": "Client Strategy Review",
+  "write-up-pending": "Write-Up Pending",
+  "submitted-to-lenders": "Submitted to Lenders",
+  "lenders-in-review": "Lenders in Review",
+  "terms-issued": "Terms Issued",
+  "in-due-diligence": "In Due Diligence"
+};
+async function fetchTotalRevenueOpportunityRows(sb) {
+  const stageLabels = TOTAL_REVENUE_OPPORTUNITY_STAGES.map((s2) => TOTAL_REVENUE_OPPORTUNITY_STAGE_LABELS[s2]);
+  const stageFilterValues = Array.from(/* @__PURE__ */ new Set([...TOTAL_REVENUE_OPPORTUNITY_STAGES, ...stageLabels]));
+  const { data: rows, error } = await sb.from("deals").select("id, company, value, total_fee, success_fee_percent, retainer_fee, milestone_fee, manager, stage, pipeline_id, created_at, status, projected_close_date").eq("pipeline_id", DEBT_ACTIVE_PIPELINE_ID).in("stage", stageFilterValues);
+  if (error) throw error;
+  const dealRows = rows ?? [];
+  const dealIds = dealRows.map((d) => d.id).filter(Boolean);
+  const qtsByDeal = /* @__PURE__ */ new Map();
+  if (dealIds.length > 0) {
+    const { data: msRows, error: msErr } = await sb.from("deal_milestones").select("deal_id, title, due_date").in("deal_id", dealIds).ilike("title", "%qualified%");
+    if (msErr) throw msErr;
+    for (const m of msRows ?? []) {
+      const t = String(m.title ?? "").toLowerCase();
+      if (!t.includes("term")) continue;
+      const dd = m.due_date;
+      if (!dd) continue;
+      const existing = qtsByDeal.get(m.deal_id);
+      if (!existing || dd < existing) qtsByDeal.set(m.deal_id, dd);
+    }
+  }
+  return dealRows.map((d) => ({ ...d, __qts_due_date: qtsByDeal.get(d.id) ?? null }));
+}
+function computeTotalRevenueOpportunity(rows) {
+  const excludedStatuses = /* @__PURE__ */ new Set(["closed-won", "closed-lost", "on-hold", "archived"]);
+  const deals = rows.filter((d) => {
+    const status = String(d.status ?? "").toLowerCase();
+    if (excludedStatuses.has(status)) return false;
+    if (isExcludedDealName(d.company)) return false;
+    return true;
+  }).map((d) => {
+    const stored = Number(d.total_fee);
+    const totalFee = Number.isFinite(stored) && stored > 0 ? stored : (() => {
+      const v = Number(d.value) || 0;
+      const pctRaw = Number(d.success_fee_percent);
+      if (!Number.isFinite(pctRaw) || pctRaw <= 0) return 0;
+      const pct = pctRaw > 1 ? pctRaw / 100 : pctRaw;
+      return v * pct;
+    })();
+    const retainerRaw = Number(d.retainer_fee);
+    const retainer = Number.isFinite(retainerRaw) && retainerRaw > 0 ? retainerRaw : 0;
+    const milestoneRaw = Number(d.milestone_fee);
+    const milestone = Number.isFinite(milestoneRaw) && milestoneRaw > 0 ? milestoneRaw : 0;
+    const closing = Math.max(0, totalFee - milestone);
+    return {
+      deal_id: d.id,
+      company: d.company ?? "\u2014",
+      value: totalFee,
+      manager: d.manager ?? null,
+      current_stage: d.stage,
+      entered_at: d.created_at,
+      pipeline_id: d.pipeline_id ?? "",
+      retainer_fee: retainer,
+      milestone_fee: milestone,
+      closing_fee: closing,
+      projected_close_date: d.projected_close_date ?? null,
+      qts_due_date: d.__qts_due_date ?? null
+    };
+  });
+  return { count: deals.length, dollarVolume: deals.reduce((s2, d) => s2 + (d.value || 0), 0), deals };
+}
+
+// src/lib/dashboardTiles/termsConversion.ts
+init_define_import_meta_env();
+init_excludedDeals();
+var TERMS_QUALIFYING_STAGES = ["submitted-to-lenders", "lenders-in-review"];
+var norm = (s2) => (s2 || "").toLowerCase().replace(/[_-]+/g, " ").trim();
+var TERMS_OR_LATER_TOKENS = [
+  "terms issued",
+  "term sheet",
+  "term sheets",
+  "in diligence",
+  "due diligence",
+  "diligence",
+  "approved",
+  "closing",
+  "closed & funded",
+  "closed and funded",
+  "funded",
+  "closed won"
+];
+var NEVER_TERMS_LABELS = /* @__PURE__ */ new Set(["passed", "not a fit", "unresponsive", "declined", "excluded"]);
+function isLenderTermsOrLater(stage, trackingStatus) {
+  const s2 = norm(stage);
+  const ts = norm(trackingStatus);
+  if (!s2) return false;
+  if (ts === "passed" || NEVER_TERMS_LABELS.has(s2)) return false;
+  return TERMS_OR_LATER_TOKENS.some((t) => s2.includes(t));
+}
+function buildStageLookup(configs) {
+  const lookup = /* @__PURE__ */ new Map();
+  for (const cfg of configs) {
+    const stages = Array.isArray(cfg.stages) ? cfg.stages : [];
+    const active = stages.filter((s2) => (s2?.group ?? "active") === "active");
+    const termsIndex = active.findIndex((s2) => {
+      const l = norm(s2?.label);
+      return l.includes("term sheet") || l.includes("terms issued");
+    });
+    const key = cfg.company_id ?? "";
+    const target = lookup.get(key) ?? /* @__PURE__ */ new Map();
+    lookup.set(key, target);
+    for (const s2 of stages) {
+      if (!s2?.id) continue;
+      target.set(s2.id, { label: s2.label ?? s2.id, group: s2.group ?? "active", activeIndex: active.findIndex((a) => a.id === s2.id), termsIndex });
+    }
+  }
+  return lookup;
+}
+function resolveStage(lookup, companyId, stageId) {
+  if (!stageId) return null;
+  const scoped = companyId ? lookup.get(companyId)?.get(stageId) : void 0;
+  return scoped ?? lookup.get("")?.get(stageId) ?? null;
+}
+async function selectAll(build, paginate) {
+  if (!paginate) {
+    const { data, error } = await build(0, 999);
+    if (error) throw error;
+    return data ?? [];
+  }
+  const out = [];
+  for (let from = 0; ; from += 1e3) {
+    const { data, error } = await build(from, from + 999);
+    if (error) throw error;
+    const page2 = data ?? [];
+    out.push(...page2);
+    if (page2.length < 1e3) break;
+  }
+  return out;
+}
+var chunk = (xs, n2) => {
+  const out = [];
+  for (let i = 0; i < xs.length; i += n2) out.push(xs.slice(i, i + n2));
+  return out;
+};
+async function loadTermsConversion(sb, startIso, endIso, paginate = false) {
+  const empty = { numerator: 0, denominator: 0, dealCount: 0, numeratorDeals: [], denominatorDeals: [] };
+  const histRows = await selectAll((from, to) => {
+    let q = sb.from("deal_stage_history").select("deal_id, changed_at").eq("event_type", "stage_enter").eq("pipeline_id", DEBT_ACTIVE_PIPELINE_ID).in("to_stage", expandStageLabels(TERMS_QUALIFYING_STAGES)).gte("changed_at", startIso);
+    if (endIso) q = q.lte("changed_at", endIso);
+    return paginate ? q.order("changed_at", { ascending: true }).order("deal_id", { ascending: true }).range(from, to) : q;
+  }, paginate);
+  const enteredAt = /* @__PURE__ */ new Map();
+  for (const r of histRows) {
+    if (!r.deal_id) continue;
+    const prev = enteredAt.get(r.deal_id);
+    if (!prev || r.changed_at && r.changed_at < prev) enteredAt.set(r.deal_id, r.changed_at);
+  }
+  const dealIds = Array.from(enteredAt.keys());
+  if (dealIds.length === 0) return empty;
+  const idChunks = paginate ? chunk(dealIds, 200) : [dealIds];
+  const [dealLists, cfgRes] = await Promise.all([
+    Promise.all(idChunks.map(async (ids) => {
+      const { data, error } = await sb.from("deals").select("id, company, company_id, value, manager, pipeline_id").in("id", ids);
+      if (error) throw error;
+      return data ?? [];
+    })),
+    sb.from("lender_stage_configs").select("company_id, stages").limit(500)
+  ]);
+  if (cfgRes.error) throw cfgRes.error;
+  const kept = dealLists.flat().filter((d) => !isExcludedDealName(d.company));
+  const keptIds = kept.map((d) => d.id);
+  if (keptIds.length === 0) return empty;
+  const dealById = new Map(kept.map((d) => [d.id, d]));
+  const lookup = buildStageLookup(cfgRes.data ?? []);
+  const keptChunks = paginate ? chunk(keptIds, 200) : [keptIds];
+  const rows = (await Promise.all(keptChunks.map((ids) => selectAll((from, to) => {
+    const q = sb.from("deal_lenders").select("id, deal_id, name, stage, tracking_status").in("deal_id", ids);
+    return paginate ? q.order("id", { ascending: true }).range(from, to) : q;
+  }, paginate)))).flat();
+  const classify = (r) => {
+    const deal = dealById.get(r.deal_id) ?? {};
+    const meta = resolveStage(lookup, deal.company_id ?? null, r.stage ?? null);
+    const label = meta?.label ?? r.stage ?? "\u2014";
+    const ts = norm(r.tracking_status);
+    let qualifies;
+    if (meta && meta.termsIndex >= 0) {
+      qualifies = meta.group === "active" && meta.activeIndex >= 0 && meta.activeIndex >= meta.termsIndex && ts !== "passed" && ts !== "excluded" && !NEVER_TERMS_LABELS.has(norm(label));
+    } else {
+      qualifies = isLenderTermsOrLater(label, r.tracking_status);
+    }
+    return { label, qualifies, deal };
+  };
+  const toRow = (r, label, deal) => ({
+    deal_id: r.deal_id,
+    company: `${deal.company ?? "Unknown deal"} \xB7 ${r.name ?? "Funding source"}`,
+    value: Number(deal.value) || 0,
+    manager: deal.manager ?? null,
+    current_stage: label,
+    entered_at: enteredAt.get(r.deal_id) ?? "",
+    pipeline_id: deal.pipeline_id ?? DEBT_ACTIVE_PIPELINE_ID
+  });
+  const isOutOfScope = (label, r) => {
+    const ts = norm(r.tracking_status);
+    if (ts === "excluded" || ts === "on deck") return true;
+    const l = norm(label);
+    return l === "on deck" || l === "excluded";
+  };
+  const denominatorDeals = [];
+  const numeratorDeals = [];
+  for (const r of rows) {
+    const { label, qualifies, deal } = classify(r);
+    if (isOutOfScope(label, r)) continue;
+    const row = toRow(r, label, deal);
+    denominatorDeals.push(row);
+    if (qualifies) numeratorDeals.push(row);
+  }
+  return { numerator: numeratorDeals.length, denominator: denominatorDeals.length, dealCount: keptIds.length, numeratorDeals, denominatorDeals };
+}
+function summarizeTermsConversion(d) {
+  const rate = d.denominator > 0 ? d.numerator / d.denominator : null;
+  const avg = d.dealCount > 0 ? d.numerator / d.dealCount : null;
+  return {
+    rate,
+    value: rate === null ? "\u2014" : `${(rate * 100).toFixed(1)}%`,
+    avgTermSheetsPerDeal: avg,
+    avgValue: avg === null ? "\u2014" : avg.toFixed(1)
+  };
+}
+
+// src/lib/mcp/debtAdvisoryTiles.ts
+init_dashboardPeriods();
+var TERMS_CONVERSION_TZ = "America/Chicago";
+var pct1 = (r) => r == null ? null : Math.round(r * 1e3) / 10;
+var conversionKey = (title) => title.toLowerCase().replace(/&/g, "and").replace(/[^a-z0-9]+/g, "_").replace(/^_|_$/g, "");
+var DEBT_PIPES2 = [DEBT_ACTIVE_PIPELINE_ID, DEBT_IN_DEVELOPMENT_PIPELINE_ID];
 var NDA_LABELS = ["ndaneeds-list-sent", "NDA/Needs List Sent", "NDA / Needs List Sent", "NDA/NEEDS LIST SENT", "NDA / NEEDS LIST SENT"];
 var SIGNED = ["final-credit-items", "terms-issued", "in-due-diligence", "funded-invoiced"];
 var TZ = "Period boundaries are UTC calendar dates (00:00:00Z start \u2192 23:59:59.999Z end), as on the dashboard.";
 var TEST = `test deals (Test-Niki's Store, Example Deal, names starting "test ") excluded`;
 var SPECS = {
-  onBoard: { stages: ["ndaneeds-list-sent"], pipes: DEBT_PIPES, opts: {
+  onBoard: { stages: ["ndaneeds-list-sent"], pipes: DEBT_PIPES2, opts: {
     excludeDealOwners: ["John Moffitt"],
     excludeChangedByUserIds: ["2e65a4b1-bd94-46ef-87c6-9afe697b3180"],
     historyPipelineIds: [DEBT_ACTIVE_PIPELINE_ID],
     exactStageLabels: NDA_LABELS,
     calendarYearDedupe: true
   } },
-  proposals: { stages: ["proposal-issued"], pipes: DEBT_PIPES, opts: { exactStageLabels: ["proposal-issued", "Proposal Issued"], calendarYearDedupe: true } },
-  signed: { stages: SIGNED, pipes: DEBT_PIPES, opts: { firstEverInWindow: true, historyPipelineIds: [DEBT_ACTIVE_PIPELINE_ID] } },
-  termsIssued: { stages: ["terms-issued"], pipes: DEBT_PIPES, opts: {} },
-  termsSigned: { stages: ["in-due-diligence"], pipes: DEBT_PIPES, opts: {} },
+  proposals: { stages: ["proposal-issued"], pipes: DEBT_PIPES2, opts: { exactStageLabels: ["proposal-issued", "Proposal Issued"], calendarYearDedupe: true } },
+  signed: { stages: SIGNED, pipes: DEBT_PIPES2, opts: { firstEverInWindow: true, historyPipelineIds: [DEBT_ACTIVE_PIPELINE_ID] } },
+  termsIssued: { stages: ["terms-issued"], pipes: DEBT_PIPES2, opts: {} },
+  termsSigned: { stages: ["in-due-diligence"], pipes: DEBT_PIPES2, opts: {} },
   closedOnly: { stages: ["funded-invoiced"], pipes: [DEBT_ACTIVE_PIPELINE_ID], opts: {} },
-  closedAny: { stages: ["funded-invoiced", "closed-won"], pipes: [DEBT_ACTIVE_PIPELINE_ID], opts: {} }
+  closedAny: { stages: ["funded-invoiced", "closed-won"], pipes: [DEBT_ACTIVE_PIPELINE_ID], opts: {} },
+  // Other Metrics conversion denominators (ttmCounts). Signed TTM reuses `signed` (identical spec).
+  submittedTtm: TTM_CONVERSION_SPECS.submittedToLenders
 };
+var TTM_SPEC_KEY = { finalCreditItems: "signed", submittedToLenders: "submittedTtm" };
 var minStr = (xs) => xs.reduce((a, b) => b < a ? b : a);
 var maxStr = (xs) => xs.reduce((a, b) => b > a ? b : a);
 async function debtAdvisoryTiles(sb, periods, inc, off, lim, now = /* @__PURE__ */ new Date()) {
@@ -4884,10 +5230,19 @@ async function debtAdvisoryTiles(sb, periods, inc, off, lim, now = /* @__PURE__ 
   const rowsBy = Object.fromEntries(keys.map((k, i) => [k, fetched[i]]));
   const twelveStart = minStr(windows.map((w) => w.twelve.startDate));
   const anchorEnd = maxStr(windows.map((w) => w.anchor));
-  const [invoices, hours] = await Promise.all([
+  const [invoices, hours, lifetime, troRows] = await Promise.all([
     fetchInvoiceRows(sb, DEBT_REALM_ID, twelveStart, anchorEnd),
-    fetchEligibleHourRows(sb, DEBT_PIPES, twelveStart, anchorEnd)
+    fetchEligibleHourRows(sb, DEBT_PIPES2, twelveStart, anchorEnd),
+    fetchLifetimeStageDealIds(sb, true),
+    fetchTotalRevenueOpportunityRows(sb)
   ]);
+  const tro = computeTotalRevenueOpportunity(troRows);
+  const termsByPeriod = await Promise.all(periods.map((p) => loadTermsConversion(
+    sb,
+    zonedTime(p.start, "00:00:00", TERMS_CONVERSION_TZ).toISOString(),
+    zonedTime(p.end, "23:59:59", TERMS_CONVERSION_TZ).toISOString(),
+    true
+  )));
   const metric = (k, startDate, endDate) => {
     const spec = SPECS[k];
     return computeStageEntryMetric(
@@ -4904,7 +5259,7 @@ async function debtAdvisoryTiles(sb, periods, inc, off, lim, now = /* @__PURE__ 
     return inc ? { rows: rows.slice(off, off + lim), rows_total: rows.length } : {};
   };
   const avg = (num3, den) => den > 0 ? num3 / den : null;
-  return windows.map(({ p, anchor, six, twelve }) => {
+  return windows.map(({ p, anchor, six, twelve }, periodIndex) => {
     const onBoard = metric("onBoard", p.start, p.end);
     const proposals = metric("proposals", p.start, p.end);
     const signed = metric("signed", p.start, p.end);
@@ -4921,6 +5276,7 @@ async function debtAdvisoryTiles(sb, periods, inc, off, lim, now = /* @__PURE__ 
     const six6 = `trailing window ${six.startDate} \u2192 ${six.endDate}`;
     const anchorNote = `Rolling windows end at the last day of the period's end month, capped at the current month (${anchor}).`;
     const countTile = (key, label, m, subtitle, definition) => ({
+      section: "sales",
       tile_key: key,
       tile_label: label,
       value: m.count,
@@ -4931,6 +5287,7 @@ async function debtAdvisoryTiles(sb, periods, inc, off, lim, now = /* @__PURE__ 
       ...drill(m.deals)
     });
     const avgTile = (key, label, v, unit, subtitle, definition, details, reason) => ({
+      section: "sales",
       tile_key: key,
       tile_label: label,
       value: v,
@@ -5044,12 +5401,304 @@ async function debtAdvisoryTiles(sb, periods, inc, off, lim, now = /* @__PURE__ 
         "no_deal_hours_in_trailing_12_months"
       )
     ];
+    for (const def of PIPELINE_CONVERSION_DEFS.filter((d) => OTHER_METRICS_CONVERSION_TITLES.has(d.title))) {
+      const specKey = TTM_SPEC_KEY[def.denKey];
+      if (!specKey) throw new Error(`No TTM spec for conversion denominator ${def.denKey}`);
+      const den = metric(specKey, twelve.startDate, twelve.endDate);
+      const c = computeCohortConversion(den.deals, lifetime[def.numKey]);
+      const numLabel = CONVERSION_STAGE_LABELS[def.numKey];
+      const denLabel = CONVERSION_STAGE_LABELS[def.denKey];
+      const reached = new Set(c.numDeals.map((d) => d.deal_id));
+      tiles.push({
+        section: "other-metrics",
+        tile_key: conversionKey(def.title),
+        tile_label: def.title,
+        value: pct1(c.countRate),
+        unit: "percent",
+        subtitle: `trailing 12 months (${ttm})`,
+        definition: `Of the deals that entered ${denLabel} in the trailing 12 calendar months (the ${denLabel === "Signed" ? "Debt Deals Signed" : "Submitted to Lenders / Lenders in Review"} stage-entry calculation), the share that have ever entered ${numLabel} on the Active Pipeline at any time; deal-count basis, the page's default (the $ toggle is returned in details). ${anchorNote}`,
+        ...c.countRate == null ? { no_data_reason: `no_deals_entered_${def.denKey}_in_trailing_12_months` } : {},
+        details: {
+          numerator: c.numCount,
+          denominator: c.denCount,
+          numerator_label: `Entered ${denLabel} (TTM) and ever reached ${numLabel}`,
+          denominator_label: `Entered ${denLabel} (TTM)`,
+          dollar_basis: { numerator: c.numDollars, denominator: c.denDollars, percent: pct1(c.dollarRate) },
+          window: twelve
+        },
+        ...inc ? (() => {
+          const rows = den.deals.map((d) => ({ deal_id: d.deal_id, company: d.company, value: d.value, entered_denominator_at: d.entered_at, current_stage: d.current_stage, reached_numerator: reached.has(d.deal_id) }));
+          return { rows: rows.slice(off, off + lim), rows_total: rows.length };
+        })() : {}
+      });
+    }
+    tiles.push({
+      section: "other-metrics",
+      tile_key: "total_revenue_opportunity",
+      tile_label: "Total Revenue Opportunity",
+      value: tro.dollarVolume,
+      unit: "usd",
+      subtitle: `${tro.count} deals \xB7 current snapshot`,
+      definition: "Sum of each deal's total fee (stored total fee, else deal value \xD7 success fee %) across deals currently on the Active Pipeline in Final Credit Items, Client Strategy Review, Write-Up Pending, Submitted to Lenders, Lenders in Review, Terms Issued or In Due Diligence, excluding closed-won / closed-lost / on-hold / archived statuses and test deals. It is a live snapshot, so every requested period returns the same value.",
+      details: { deal_count: tro.count, period_dependent: false },
+      ...inc ? {
+        rows: tro.deals.slice(off, off + lim).map((d) => ({ deal_id: d.deal_id, company: d.company, total_fee: d.value, current_stage: d.current_stage, retainer_fee: d.retainer_fee, milestone_fee: d.milestone_fee, closing_fee: d.closing_fee, projected_close_date: d.projected_close_date })),
+        rows_total: tro.deals.length
+      } : {}
+    });
+    const terms = termsByPeriod[periodIndex];
+    const ts = summarizeTermsConversion(terms);
+    const termsTz = `Cohort window ${p.start} 00:00:00 \u2192 ${p.end} 23:59:59 ${TERMS_CONVERSION_TZ} (the dashboard uses the viewer's browser time zone).`;
+    const termsRows = inc ? (() => {
+      const num3 = new Set(terms.numeratorDeals);
+      const rows = terms.denominatorDeals.map((r) => ({ deal_id: r.deal_id, deal_and_funding_source: r.company, funding_source_stage: r.current_stage, deal_entered_lender_review_at: r.entered_at, terms_or_later: num3.has(r) }));
+      return { rows: rows.slice(off, off + lim), rows_total: rows.length };
+    })() : {};
+    tiles.push({
+      section: "other-metrics",
+      tile_key: "terms_conversion_rate",
+      tile_label: "Terms Conversion Rate",
+      value: pct1(ts.rate),
+      unit: "percent",
+      subtitle: "funding sources at Terms Issued or later \xF7 funding sources added",
+      definition: `Funding sources at Term Sheets / Terms Issued or a later active stage \xF7 all funding sources (On Deck and Excluded left out) on Active Pipeline deals that entered Submitted to Lenders or Lenders in Review within the period; test deals excluded. ${termsTz}`,
+      ...ts.rate == null ? { no_data_reason: terms.dealCount === 0 ? "no_deals_entered_lender_review_in_period" : "no_funding_sources_on_cohort_deals" } : {},
+      details: { numerator: terms.numerator, denominator: terms.denominator, cohort_deals: terms.dealCount, display: ts.value },
+      ...termsRows
+    });
+    tiles.push({
+      section: "other-metrics",
+      tile_key: "avg_term_sheets_per_deal",
+      tile_label: "Avg. Term Sheets / Deal",
+      value: ts.avgTermSheetsPerDeal == null ? null : Math.round(ts.avgTermSheetsPerDeal * 10) / 10,
+      unit: "term_sheets_per_deal",
+      subtitle: "funding sources at Terms Issued or later \xF7 cohort deals",
+      definition: `Funding sources at Term Sheets / Terms Issued or later (the Terms Conversion Rate numerator) \xF7 the number of Active Pipeline deals that entered Submitted to Lenders or Lenders in Review within the period; test deals excluded. ${termsTz}`,
+      ...ts.avgTermSheetsPerDeal == null ? { no_data_reason: "no_deals_entered_lender_review_in_period" } : {},
+      details: { numerator: terms.numerator, denominator: terms.dealCount, exact_value: ts.avgTermSheetsPerDeal, display: ts.avgValue }
+    });
     return { period: p.period, start: p.start, end: p.end, tiles };
   });
 }
 
+// src/lib/mcp/lenderIntelligenceTiles.ts
+init_define_import_meta_env();
+init_excludedDeals();
+
+// src/lib/dashboardTiles/lenderIntelligence.ts
+init_define_import_meta_env();
+function normalizeLabel(s2) {
+  return (s2 || "").toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
+}
+function isSentToLendersStage(label) {
+  const n2 = normalizeLabel(label);
+  if (!n2) return false;
+  return n2 === "lenders in review" || n2.includes("lenders in review");
+}
+function isTermsIssuedStage(label) {
+  const n2 = normalizeLabel(label);
+  if (!n2) return false;
+  return n2 === "terms issued" || n2.includes("terms issued");
+}
+var GLOBAL_STAGE_KEY = "__global__";
+function buildStageLabelMaps(configs) {
+  const map = /* @__PURE__ */ new Map();
+  const global = /* @__PURE__ */ new Map();
+  for (const cfg of configs) {
+    const stages = Array.isArray(cfg.stages) ? cfg.stages : [];
+    let m = cfg.company_id ? map.get(cfg.company_id) : global;
+    if (cfg.company_id && !m) {
+      m = /* @__PURE__ */ new Map();
+      map.set(cfg.company_id, m);
+    }
+    const target = m ?? global;
+    for (const s2 of stages) {
+      if (s2?.id && s2?.label) {
+        target.set(s2.id, s2.label);
+        if (!global.has(s2.id)) global.set(s2.id, s2.label);
+      }
+    }
+  }
+  map.set(GLOBAL_STAGE_KEY, global);
+  return map;
+}
+function resolveLenderStageLabel(maps, stageRaw, companyId) {
+  if (!stageRaw) return "";
+  const isUuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(stageRaw);
+  if (isUuid) {
+    const fromCompany = companyId ? maps.get(companyId)?.get(stageRaw) : void 0;
+    if (fromCompany) return fromCompany;
+    return maps.get(GLOBAL_STAGE_KEY)?.get(stageRaw) ?? stageRaw;
+  }
+  return stageRaw;
+}
+function computeDealSentAt(history, dealCompanyById, maps) {
+  const global = maps.get(GLOBAL_STAGE_KEY) ?? /* @__PURE__ */ new Map();
+  const sent = /* @__PURE__ */ new Map();
+  const termsIssuedAt = /* @__PURE__ */ new Map();
+  for (const h of history) {
+    const companyId = dealCompanyById.get(h.deal_id) ?? null;
+    const resolved = (companyId ? maps.get(companyId)?.get(h.to_stage || "") : null) ?? global.get(h.to_stage || "") ?? h.to_stage;
+    const labels = [h.to_stage_label_raw, h.unresolved_stage_label, resolved];
+    const t = new Date(h.changed_at).getTime();
+    if (!Number.isFinite(t)) continue;
+    if (labels.some(isSentToLendersStage)) {
+      const prev = sent.get(h.deal_id);
+      if (prev == null || t < prev) sent.set(h.deal_id, t);
+    }
+    if (labels.some(isTermsIssuedStage)) {
+      const prev = termsIssuedAt.get(h.deal_id);
+      if (prev == null || t < prev) termsIssuedAt.set(h.deal_id, t);
+    }
+  }
+  for (const [dealId, ts] of termsIssuedAt) if (!sent.has(dealId)) sent.set(dealId, ts);
+  return sent;
+}
+function selectLenderIntelligenceRows(args) {
+  const { dealLenders, dealMap, dealSentAt, startMs, endMs, maps, lenderNameSet } = args;
+  const applyRange = startMs != null || endMs != null;
+  const out = [];
+  for (const dl of dealLenders) {
+    const deal = dealMap.get(dl.deal_id);
+    if (!deal) continue;
+    if (dl.excluded_at) continue;
+    if (applyRange) {
+      const sentTs = dealSentAt.get(dl.deal_id);
+      if (sentTs == null) continue;
+      if (startMs != null && sentTs < startMs) continue;
+      if (endMs != null && sentTs >= endMs) continue;
+    }
+    if (lenderNameSet && !lenderNameSet.has((dl.name || "").trim().toLowerCase())) continue;
+    const label = resolveLenderStageLabel(maps, dl.stage, deal.company_id);
+    if (normalizeLabel(label) === "on deck") continue;
+    out.push({ dl, deal, label });
+  }
+  return out;
+}
+function countActiveLenders(rows) {
+  const names2 = /* @__PURE__ */ new Map();
+  for (const r of rows) {
+    const display = (r.dl.name || "").trim() || "Unknown";
+    const key = display.toLowerCase();
+    if (!names2.has(key)) names2.set(key, display);
+  }
+  return { count: names2.size, names: Array.from(names2.values()) };
+}
+async function loadNewQualifiedLenders(sb, tenantId, startIso, endIso) {
+  const { data, error } = await sb.rpc("get_new_qualified_lenders", { p_tenant_id: tenantId, p_start: startIso, p_end: endIso });
+  if (error) throw error;
+  return data ?? [];
+}
+async function readAllPages(build) {
+  const out = [];
+  for (let from = 0; ; from += 1e3) {
+    const { data, error } = await build().range(from, from + 999);
+    if (error) throw error;
+    const page2 = data ?? [];
+    out.push(...page2);
+    if (page2.length < 1e3) break;
+  }
+  return out;
+}
+async function fetchLenderIntelligenceData(sb) {
+  const [dealLenders, deals, cfgRes, history] = await Promise.all([
+    readAllPages(() => sb.from("deal_lenders").select("id, deal_id, name, stage, substage, pass_reason, approved_at, excluded_at, created_at, updated_at").order("id", { ascending: true })),
+    readAllPages(() => sb.from("deals").select("id, company, company_id, deal_type, manager, created_at, value").order("id", { ascending: true })),
+    sb.from("lender_stage_configs").select("company_id, stages").limit(500),
+    readAllPages(() => sb.from("deal_stage_history").select("deal_id, to_stage, to_stage_label_raw, unresolved_stage_label, changed_at").eq("event_type", "stage_enter").order("changed_at", { ascending: true }).order("id", { ascending: true }))
+  ]);
+  if (cfgRes.error) throw cfgRes.error;
+  return { dealLenders, deals, stageConfigs: cfgRes.data ?? [], history };
+}
+
+// src/lib/mcp/lenderIntelligenceTiles.ts
+init_dashboardPeriods();
+var LENDER_INTEL_TZ = "America/Chicago";
+function lenderIntelBounds(p) {
+  const start = zonedTime(p.start, "00:00:00", LENDER_INTEL_TZ);
+  const end = new Date(zonedTime(p.end, "23:59:59", LENDER_INTEL_TZ).getTime() + 999);
+  return { start, end };
+}
+async function lenderIntelligenceTiles(sb, companyId, periods, inc, off, lim) {
+  const { dealLenders, deals, stageConfigs, history } = await fetchLenderIntelligenceData(sb);
+  const maps = buildStageLabelMaps(stageConfigs);
+  const dealCompanyById = /* @__PURE__ */ new Map();
+  const dealMap = /* @__PURE__ */ new Map();
+  for (const d of deals) {
+    dealCompanyById.set(d.id, d.company_id ?? null);
+    if (isExcludedDealName(d.company)) continue;
+    dealMap.set(d.id, { company: d.company ?? null, company_id: d.company_id ?? null });
+  }
+  const dealSentAt = computeDealSentAt(history, dealCompanyById, maps);
+  const tz = `Period boundaries are ${LENDER_INTEL_TZ} local time (start 00:00:00 \u2192 end 23:59:59.999), as the dashboard builds them in the viewer's browser.`;
+  const pageRows = (rows) => inc ? { rows: rows.slice(off, off + lim), rows_total: rows.length } : {};
+  const out = [];
+  for (const p of periods) {
+    const { start, end } = lenderIntelBounds(p);
+    const scoped = selectLenderIntelligenceRows({
+      dealLenders,
+      dealMap,
+      dealSentAt,
+      startMs: start.getTime(),
+      endMs: end.getTime(),
+      maps,
+      lenderNameSet: null
+    });
+    const active = countActiveLenders(scoped);
+    const byLender = /* @__PURE__ */ new Map();
+    for (const r of scoped) {
+      const display = (r.dl.name || "").trim() || "Unknown";
+      const key = display.toLowerCase();
+      const agg = byLender.get(key) ?? { funding_source: display, deals: /* @__PURE__ */ new Set(), deal_names: /* @__PURE__ */ new Set() };
+      agg.deals.add(r.dl.deal_id);
+      if (r.deal.company) agg.deal_names.add(r.deal.company);
+      byLender.set(key, agg);
+    }
+    const activeRows = Array.from(byLender.values()).map((a) => ({ funding_source: a.funding_source, deal_count: a.deals.size, deals: Array.from(a.deal_names).sort() })).sort((a, b) => b.deal_count - a.deal_count || a.funding_source.localeCompare(b.funding_source));
+    const qualified = await loadNewQualifiedLenders(sb, companyId, start.toISOString(), end.toISOString());
+    const tiles = [
+      {
+        section: "kpis",
+        tile_key: "active_lenders",
+        tile_label: "Active Lenders",
+        value: active.count,
+        unit: "count",
+        subtitle: "across all deals",
+        definition: `Distinct funding sources (trimmed, case-insensitive name) on deal funding-source rows whose deal first entered Lenders in Review (or, when it never did, Terms Issued) within the period, excluding funding sources excluded from the deal, funding sources currently On Deck and test deals; each funding source counts once however many deals or sub-periods it spans. ${tz}`,
+        ...active.count === 0 ? { no_data_reason: "no_deals_sent_to_lenders_in_period" } : {},
+        details: { deal_funding_source_rows: scoped.length, deals_sent: new Set(scoped.map((r) => r.dl.deal_id)).size },
+        ...pageRows(activeRows)
+      },
+      {
+        section: "kpis",
+        tile_key: "new_qualified_lenders",
+        tile_label: "New Qualified Lenders",
+        value: qualified.length,
+        unit: "count",
+        subtitle: "added or contact updated \u2192 on a deal within 2 weeks",
+        definition: `Funding sources in this workspace that were added to the directory or had primary-contact details changed within the period and were then attached to a deal within 14 days (the attachment also inside the period), counted once per funding source at its earliest qualifying event; bulk-import batches (one created timestamp shared by 3 or more deals) and excluded attachments never count. ${tz}`,
+        ...qualified.length === 0 ? { no_data_reason: "no_qualifying_lenders_in_period" } : {},
+        ...pageRows(qualified.map((q) => ({
+          lender_id: q.lender_id,
+          funding_source: q.lender_name,
+          trigger: q.trigger_kind,
+          trigger_at: q.trigger_at,
+          deal_id: q.deal_id,
+          deal: q.deal_company,
+          attached_at: q.deal_added_at
+        })))
+      }
+    ];
+    out.push({ period: p.period, start: p.start, end: p.end, tiles });
+  }
+  return out;
+}
+
 // src/lib/mcp/tools/get-dashboard-tile-values.ts
 var SALES_BD_TZ = "America/Chicago";
+function withSection(tiles) {
+  return tiles.map((t) => ({ section: t.tile_key === "sales_model" ? "sales-model" : "kpis", ...t }));
+}
 function page(rows, include, offset, limit) {
   return include ? { rows: rows.slice(offset, offset + limit), rows_total: rows.length } : {};
 }
@@ -5395,10 +6044,10 @@ async function finservMetrics(sb, companyId, p, inc, off, lim) {
 var get_dashboard_tile_values_default = defineTool50({
   name: "get_dashboard_tile_values",
   title: "Get Insights dashboard tile values",
-  description: "Read-only. management-review returns JT/JM/SW report KPI values, targets, definitions and sources (tab defaults all); unsupported live resolvers explicitly return null. Returns the values shown on Insights dashboard tiles for one or more periods, using the same shared queries the dashboards use: sales-bd-page (Meetings w/ Existing Referral Sources, New Referral Sources Added, Deals & Dollars on the Board, Conversion Rate), sales-dashboard-v2 (Sales Calls, Deals on Board, Proposals Issued, Avg. New Deal on Board, FinServ KPI tiles, and every Sales Model row with forecast/actual/variance; untracked actuals return null with no_data_reason), finserv-financial-metrics (Total Clients, Total MRR, Avg. Revenue / Client, Clients Signed, MRR Signed, Net Revenue Retention, Total Revenue), consolidated-debt-pipeline = Debt Advisory Metrics SALES section (Deals on the Board, Proposals Issued, Debt Deals Signed / Dollars Signed, Terms Issued, Terms Signed, Deals Closed, Average Deal on the Board, Average Deal Signed, Average Revenue per Deal Signed, Average Deal Closed, Average Revenue per Deal Closed, Revenue per Deal Hour; Owner = All / Manager = All). Each tile includes a one-sentence definition and time-zone basis. Stage spellings are matched at read time; stored data is never changed. Set include_rows for paginated drill rows.",
+  description: "Read-only. management-review returns JT/JM/SW report KPI values, targets, definitions and sources (tab defaults all); unsupported live resolvers explicitly return null. Returns the values shown on Insights dashboard tiles for one or more periods, using the same shared queries the dashboards use: sales-bd-page (Meetings w/ Existing Referral Sources, New Referral Sources Added, Deals & Dollars on the Board, Conversion Rate), sales-dashboard-v2 (Sales Calls, Deals on Board, Proposals Issued, Avg. New Deal on Board, FinServ KPI tiles, and every Sales Model row with forecast/actual/variance; untracked actuals return null with no_data_reason), finserv-financial-metrics (Total Clients, Total MRR, Avg. Revenue / Client, Clients Signed, MRR Signed, Net Revenue Retention, Total Revenue), consolidated-debt-pipeline = Debt Advisory Metrics SALES section (Deals on the Board, Proposals Issued, Debt Deals Signed / Dollars Signed, Terms Issued, Terms Signed, Deals Closed, Average Deal on the Board, Average Deal Signed, Average Revenue per Deal Signed, Average Deal Closed, Average Revenue per Deal Closed, Revenue per Deal Hour; Owner = All / Manager = All) plus the OTHER METRICS section (Signed to Submission, Signed to Terms Issued, Signed to Terms Signed, Submission to Terms Signed, Submission to Closed, Total Revenue Opportunity, Terms Conversion Rate, Avg. Term Sheets / Deal), lender-intelligence (Active Lenders = distinct funding sources for the whole requested period, so a custom range returns one de-duplicated count, never a sum of months; New Qualified Lenders = the dashboard's server-side calculation, which ignores bulk-import batches). Every tile carries a section field (e.g. sales, other-metrics, kpis, sales-model); ratio tiles return numerator and denominator in details; null values carry no_data_reason. Each tile includes a one-sentence definition and time-zone basis. Stage spellings are matched at read time; stored data is never changed. Set include_rows for paginated drill rows.",
   inputSchema: {
     tab: z53.enum(["jt", "jm", "sw", "all"]).default("all").describe("Report tab for management-review."),
-    dashboard_id: z53.enum(["management-review", "sales-bd-page", "sales-dashboard-v2", "finserv-financial-metrics", "consolidated-debt-pipeline"]),
+    dashboard_id: z53.enum(["management-review", "sales-bd-page", "sales-dashboard-v2", "finserv-financial-metrics", "consolidated-debt-pipeline", "lender-intelligence"]),
     view: z53.enum(["month", "quarter", "custom"]).default("month"),
     period: z53.string().trim().max(10).optional().describe('"YYYY-MM" (month view) or "YYYY-QN" (quarter view).'),
     periods: z53.array(z53.string().trim().max(10)).max(60).optional().describe("Several periods in one call; overrides period."),
@@ -5443,10 +6092,15 @@ var get_dashboard_tile_values_default = defineTool50({
         return textResult({ dashboard_id, view, periods: output }, { dashboard_id });
       }
       const companyId = await companyIdFor(sb, ctx);
+      if (dashboard_id === "lender-intelligence") {
+        const lenderOut = await lenderIntelligenceTiles(sb, companyId, resolved, include_rows, rows_offset, rows_limit);
+        const payload2 = { dashboard_id, view, time_zone: LENDER_INTEL_TZ, periods: lenderOut };
+        return textResult(payload2, payload2);
+      }
       const out = [];
       for (const p of resolved) {
         const tiles = dashboard_id === "sales-dashboard-v2" ? await salesDashboardV2(sb, companyId, p, include_rows, rows_offset, rows_limit) : dashboard_id === "sales-bd-page" ? await salesBdPage(sb, ctx, companyId, p, include_rows, rows_offset, rows_limit) : await finservMetrics(sb, companyId, p, include_rows, rows_offset, rows_limit);
-        out.push({ period: p.period, start: p.start, end: p.end, tiles });
+        out.push({ period: p.period, start: p.start, end: p.end, tiles: withSection(tiles) });
       }
       const payload = {
         dashboard_id,
@@ -5575,9 +6229,9 @@ var list_pipelines_default = defineTool52({
       for (let offset = 0; ; offset += pageSize) {
         const { data: page2, error: dealErr } = await sb.from("deals").select("id, company, stage, status, on_hold, pipeline_id").order("created_at", { ascending: false }).range(offset, offset + pageSize - 1);
         if (dealErr) return errorResult(dealErr.message);
-        const chunk = page2 ?? [];
-        rows.push(...chunk);
-        if (chunk.length < pageSize) break;
+        const chunk2 = page2 ?? [];
+        rows.push(...chunk2);
+        if (chunk2.length < pageSize) break;
       }
       const kept = rows.filter((r) => !isExcludedDealName2(r.company));
       excludedTestDeals = rows.length - kept.length;
@@ -8923,9 +9577,9 @@ var get_funnel_velocity_default = defineTool97({
       for (let offset = 0; ; offset += pageSize) {
         const { data: page2, error: histErr } = await sb.from("deal_stage_history").select("deal_id, to_stage, changed_at").eq("pipeline_id", pipeline_id).order("changed_at", { ascending: true }).range(offset, offset + pageSize - 1);
         if (histErr) return errorResult(histErr.message);
-        const chunk = page2 ?? [];
-        rows.push(...chunk);
-        if (chunk.length < pageSize) break;
+        const chunk2 = page2 ?? [];
+        rows.push(...chunk2);
+        if (chunk2.length < pageSize) break;
       }
       const firstEntry = /* @__PURE__ */ new Map();
       for (const r of rows) {
@@ -12002,13 +12656,13 @@ var NORMALIZED_ALIAS_MAP = (() => {
 })();
 function resolveCategoryAlias(category) {
   if (CATEGORY_ALIASES[category]) return CATEGORY_ALIASES[category];
-  const norm = normalizeCategoryKey(category);
-  if (NORMALIZED_ALIAS_MAP[norm]) return NORMALIZED_ALIAS_MAP[norm];
+  const norm2 = normalizeCategoryKey(category);
+  if (NORMALIZED_ALIAS_MAP[norm2]) return NORMALIZED_ALIAS_MAP[norm2];
   for (const c of CASH_OUT_CATEGORIES) {
-    if (normalizeCategoryKey(c) === norm) return c;
+    if (normalizeCategoryKey(c) === norm2) return c;
   }
   for (const c of CASH_IN_CATEGORIES) {
-    if (normalizeCategoryKey(c) === norm) return c;
+    if (normalizeCategoryKey(c) === norm2) return c;
   }
   return category;
 }

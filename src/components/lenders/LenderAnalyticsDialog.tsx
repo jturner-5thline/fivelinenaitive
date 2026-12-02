@@ -11,6 +11,16 @@ import { Button } from '@/components/ui/button';
 import { CalendarRange, TrendingUp, Download, Search, Target, ChevronRight } from 'lucide-react';
 import { supabase } from '@/integrations/supabase/client';
 import { isExcludedDealName } from '@/utils/excludedDeals';
+import {
+  buildStageLabelMaps,
+  computeDealSentAt,
+  fetchLenderIntelligenceData,
+  isTerminal,
+  normalizeLabel,
+  resolveLenderStageLabel,
+  selectLenderIntelligenceRows,
+  stageOrdinal,
+} from '@/lib/dashboardTiles/lenderIntelligence';
 import { useLenderCallCounts } from '@/hooks/useLenderCallCounts';
 import { useInsightsTimeframeOptional } from '@/contexts/InsightsTimeframeContext';
 import { useCompany } from '@/hooks/useCompany';
@@ -169,26 +179,6 @@ const HEADER_STYLE: CSSProperties = {
   borderBottom: '1px solid var(--border-subtle)',
 };
 
-function normalizeLabel(s: string | null | undefined): string {
-  return (s || '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
-}
-
-function isSentToLendersStage(label: string | null | undefined): boolean {
-  const n = normalizeLabel(label);
-  if (!n) return false;
-  // Attribution rule: a deal counts for a lender based on the timestamp it
-  // entered the "Lenders in Review" stage. "Initial Lender Review" is
-  // intentionally NOT treated as an alias — use the Terms Issued fallback
-  // below for deals that never logged Lenders in Review.
-  return n === 'lenders in review' || n.includes('lenders in review');
-}
-
-function isTermsIssuedStage(label: string | null | undefined): boolean {
-  const n = normalizeLabel(label);
-  if (!n) return false;
-  return n === 'terms issued' || n.includes('terms issued');
-}
-
 /**
  * Render a lender/funding-source stage as a coloured tag.
  *  - Red   : "Not a Fit", "Passed", "Declined", "Lost"
@@ -247,40 +237,6 @@ function StageTag({ label }: { label: string | null | undefined }) {
       {pretty}
     </span>
   );
-}
-
-/** Returns ordinal milestone reached (1..7) for a normalized label, or 0 if not on the linear path.
- *  Ordinal 7 = "Draft Terms" or any later stage (terms issued, due diligence, agreement pending,
- *  funded/invoiced, closed/won). Conversion rate = (ord >= 7) / (added to deal). */
-function stageOrdinal(label: string): number {
-  const n = normalizeLabel(label);
-  if (!n) return 0;
-  // Post-terms progression counts as "reached Draft Terms or later".
-  if (
-    n.includes('term') ||
-    n.includes('due diligence') ||
-    n.includes('diligence') ||
-    n.includes('agreement') ||
-    n.includes('funded') ||
-    n.includes('invoiced') ||
-    n.includes('closed') ||
-    n === 'won'
-  ) return 7;
-  if (n.includes('management call completed') || n.includes('mgmt call completed')) return 6;
-  if (n.includes('management call') || n.includes('mgmt call')) return 5;
-  if (n.includes('reviewing') || n === 'in review' || n.includes('in review')) return 4;
-  if (n.includes('sent drl') || n.includes('drl sent') || n.includes('submitted')) return 3;
-  if (n.includes('inquiry')) return 2;
-  if (n.includes('outreach') || n.includes('introduced') || n === 'on deck') return 1;
-  return 0;
-}
-
-function isTerminal(label: string, passReason: string | null): { passed: boolean; unresponsive: boolean; onHold: boolean } {
-  const n = normalizeLabel(label);
-  const passed = !!passReason || n.includes('pass') || n.includes('declin') || n.includes('not a fit') || n === 'lost';
-  const unresponsive = n.includes('unresponsive') || n.includes('stale') || n.includes('no response');
-  const onHold = n.includes('on hold');
-  return { passed, unresponsive, onHold };
 }
 
 function bucketFor(label: string, ord: number, t: ReturnType<typeof isTerminal>): Bucket {
@@ -385,88 +341,17 @@ export function LenderAnalyticsDialog({
       setLoading(true);
       setError(null);
       try {
-        const fetchStageHistoryRows = async () => {
-          const pageSize = 1000;
-          const all: Array<{
-            deal_id: string;
-            to_stage: string | null;
-            to_stage_label_raw: string | null;
-            unresolved_stage_label: string | null;
-            changed_at: string;
-          }> = [];
-
-          for (let from = 0; ; from += pageSize) {
-            const { data, error } = await supabase
-              .from('deal_stage_history')
-              .select('deal_id, to_stage, to_stage_label_raw, unresolved_stage_label, changed_at')
-              .eq('event_type', 'stage_enter')
-              .order('changed_at', { ascending: true })
-              .range(from, from + pageSize - 1);
-            if (error) throw error;
-            const rows = (data ?? []) as typeof all;
-            all.push(...rows);
-            if (rows.length < pageSize) break;
-          }
-
-          return all;
-        };
-
-        const [dlRes, dRes, scRes, stageHistoryRows] = await Promise.all([
-          // Fetch all deal_lenders; timeframe filtering happens client-side
-          // against the earliest "sent to lenders" stage transition.
-          // deal_lenders.created_at was backfilled during migration, so all
-          // rows share ~identical timestamps and can't drive cohort filtering.
-        supabase.from('deal_lenders').select('id, deal_id, name, stage, substage, pass_reason, approved_at, excluded_at, created_at, updated_at').limit(10000),
-          supabase.from('deals').select('id, company, company_id, deal_type, manager, created_at, value').limit(10000),
-          supabase.from('lender_stage_configs').select('company_id, stages').limit(500),
-          fetchStageHistoryRows(),
-        ]);
+        // Shared with the MCP dashboard tool; pages through every row (a
+        // single request stops at 1,000 rows and silently dropped data).
+        const data = await fetchLenderIntelligenceData(supabase);
         if (cancelled) return;
-        if (dlRes.error) throw dlRes.error;
-        if (dRes.error) throw dRes.error;
-        if (scRes.error) throw scRes.error;
-        setDealLenders((dlRes.data ?? []) as DealLenderRow[]);
-        setDeals((dRes.data ?? []) as DealRow[]);
-        setStageConfigs((scRes.data ?? []) as StageConfigRow[]);
-        const dealsById = new Map<string, DealRow>();
-        for (const d of (dRes.data ?? []) as DealRow[]) dealsById.set(d.id, d);
-        const globalStages = new Map<string, string>();
-        const stagesByCompany = new Map<string, Map<string, string>>();
-        for (const cfg of (scRes.data ?? []) as StageConfigRow[]) {
-          const stages = Array.isArray(cfg.stages) ? cfg.stages as Array<{ id?: string; label?: string }> : [];
-          const target = cfg.company_id ? stagesByCompany.get(cfg.company_id) ?? new Map<string, string>() : globalStages;
-          if (cfg.company_id) stagesByCompany.set(cfg.company_id, target);
-          for (const stage of stages) {
-            if (!stage?.id || !stage?.label) continue;
-            target.set(stage.id, stage.label);
-            if (!globalStages.has(stage.id)) globalStages.set(stage.id, stage.label);
-          }
-        }
-        const sent = new Map<string, number>();
-        const termsIssuedAt = new Map<string, number>();
-        for (const h of stageHistoryRows) {
-          const deal = dealsById.get(h.deal_id);
-          const resolvedStageLabel =
-            (deal?.company_id ? stagesByCompany.get(deal.company_id)?.get(h.to_stage || '') : null) ??
-            globalStages.get(h.to_stage || '') ??
-            h.to_stage;
-          const labels = [h.to_stage_label_raw, h.unresolved_stage_label, resolvedStageLabel];
-          const t = new Date(h.changed_at).getTime();
-          if (!Number.isFinite(t)) continue;
-          if (labels.some(isSentToLendersStage)) {
-            const prev = sent.get(h.deal_id);
-            if (prev == null || t < prev) sent.set(h.deal_id, t);
-          }
-          if (labels.some(isTermsIssuedStage)) {
-            const prev = termsIssuedAt.get(h.deal_id);
-            if (prev == null || t < prev) termsIssuedAt.set(h.deal_id, t);
-          }
-        }
-        // Fallback: for any deal without a "Lenders in Review" entry, use the
-        // earliest "Terms Issued" entry as the attribution timestamp.
-        for (const [dealId, ts] of termsIssuedAt) {
-          if (!sent.has(dealId)) sent.set(dealId, ts);
-        }
+        setDealLenders(data.dealLenders as DealLenderRow[]);
+        setDeals(data.deals as DealRow[]);
+        setStageConfigs(data.stageConfigs);
+        // Shared with the MCP dashboard tool (src/lib/dashboardTiles/lenderIntelligence.ts).
+        const dealCompanyById = new Map<string, string | null>();
+        for (const d of data.deals as DealRow[]) dealCompanyById.set(d.id, d.company_id);
+        const sent = computeDealSentAt(data.history, dealCompanyById, buildStageLabelMaps(data.stageConfigs));
         setDealSentAt(sent);
       } catch (e: any) {
         if (!cancelled) setError(e?.message ?? 'Failed to load analytics');
@@ -478,36 +363,10 @@ export function LenderAnalyticsDialog({
   }, [open, embedded, dateRange, tfStartIso, tfEndIso]);
 
   // Build stage id -> label map per company (+ global fallback)
-  const stageLabelByCompany = useMemo(() => {
-    const map = new Map<string, Map<string, string>>();
-    const global = new Map<string, string>();
-    for (const cfg of stageConfigs) {
-      const stages = Array.isArray(cfg.stages) ? cfg.stages as Array<{ id?: string; label?: string }> : [];
-      let m = cfg.company_id ? map.get(cfg.company_id) : global;
-      if (cfg.company_id && !m) { m = new Map(); map.set(cfg.company_id, m); }
-      const target = m ?? global;
-      for (const s of stages) {
-        if (s?.id && s?.label) {
-          target.set(s.id, s.label);
-          if (!global.has(s.id)) global.set(s.id, s.label);
-        }
-      }
-    }
-    map.set('__global__', global);
-    return map;
-  }, [stageConfigs]);
+  const stageLabelByCompany = useMemo(() => buildStageLabelMaps(stageConfigs), [stageConfigs]);
 
   function resolveLabel(stageRaw: string | null, companyId: string | null): string {
-    if (!stageRaw) return '';
-    // If it's a UUID, look it up
-    const isUuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(stageRaw);
-    if (isUuid) {
-      const cMap = companyId ? stageLabelByCompany.get(companyId) : null;
-      const fromCompany = cMap?.get(stageRaw);
-      if (fromCompany) return fromCompany;
-      return stageLabelByCompany.get('__global__')?.get(stageRaw) ?? stageRaw;
-    }
-    return stageRaw;
+    return resolveLenderStageLabel(stageLabelByCompany, stageRaw, companyId);
   }
 
   // Restrict to non-excluded deals and (if lender list filtered) to lenders in the filtered set
@@ -546,27 +405,19 @@ export function LenderAnalyticsDialog({
     const out: Enriched[] = [];
     const start = rangeStart(dateRange)?.getTime() ?? null;
     const end = rangeEnd(dateRange)?.getTime() ?? null;
-    const applyRange = start != null || end != null;
-    for (const dl of dealLenders) {
-      const deal = dealMap.get(dl.deal_id);
-      if (!deal) continue;
-      // Skip lenders that were explicitly excluded from this deal — they
-      // should not count toward Active Lenders, Submitted, Terms, etc.
-      if ((dl as any).excluded_at) continue;
-      // Attribute the fanout to when the deal entered "Submitted to Lenders"
-      // / "Lenders in Review" / "Initial Lender Review" so YTD, TTM and
-      // per-year selections reflect real send activity.
-      if (applyRange) {
-        const sentTs = dealSentAt.get(dl.deal_id);
-        if (sentTs == null) continue;
-        if (start != null && sentTs < start) continue;
-        if (end != null && sentTs >= end) continue;
-      }
-      if (lenderScopeActive && !lenderNameSet.has((dl.name || '').trim().toLowerCase())) continue;
-      const label = resolveLabel(dl.stage, deal.company_id);
-      // Skip lenders currently sitting in "On Deck" — they aren't actively
-      // engaged in the deal and should not count toward Active Lenders.
-      if (normalizeLabel(label) === 'on deck') continue;
+    // Scope filter shared with the MCP dashboard tool: visible non-test deal,
+    // lender not excluded, deal sent to lenders in range, optional lender
+    // directory scope, lender not currently On Deck.
+    const scoped = selectLenderIntelligenceRows({
+      dealLenders,
+      dealMap,
+      dealSentAt,
+      startMs: start,
+      endMs: end,
+      maps: stageLabelByCompany,
+      lenderNameSet: lenderScopeActive ? lenderNameSet : null,
+    });
+    for (const { dl, deal, label } of scoped) {
       const sentAt = dealSentAt.get(dl.deal_id) ?? null;
       const ord = stageOrdinal(label);
       const terminal = isTerminal(label, dl.pass_reason);
