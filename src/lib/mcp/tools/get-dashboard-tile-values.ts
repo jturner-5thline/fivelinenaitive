@@ -14,7 +14,8 @@ import { FINSERV_QBO_REALM_ID, loadFinServNewMrrAdded, loadFinServNrr, loadFinSe
 import { MASTER_PLAN_KEYS, PLAN_OVERLAY_MAP, ROW_ORDER, mergeMasterPlanRows, seedPlanValue, type MetricKey } from "../../dashboardTiles/salesModelPlan";
 import { SALES_BD_TZ, resolveSalesBdTiles, salesBdTiles } from "../salesBdTiles";
 import { selectTiles } from "../tileSelection";
-import { debtAdvisoryTiles } from "../debtAdvisoryTiles";
+import { SOURCED_VIA_DEBT_TILES, SOURCED_VIA_UNSUPPORTED_DEBT_TILES, debtAdvisoryTiles } from "../debtAdvisoryTiles";
+import { describeSourcedVia, parseSourcedVia, sourcedViaInput, sourcedViaMatchInput } from "../sourcedVia";
 import { LENDER_INTEL_TZ, lenderIntelligenceTiles } from "../lenderIntelligenceTiles";
 
 type Tile = {
@@ -199,7 +200,7 @@ export default defineTool({
   name: "get_dashboard_tile_values",
   title: "Get Insights dashboard tile values",
   description:
-    "Read-only. management-review returns JT/JM/SW report KPI values, targets, definitions and sources (tab defaults all); unsupported live resolvers explicitly return null. Returns the values shown on Insights dashboard tiles for one or more periods, using the same shared queries the dashboards use: sales-bd-page (Meetings w/ Existing Referral Sources, New Referral Sources Added, Deals & Dollars on the Board, Conversion Rate), sales-dashboard-v2 (Sales Calls, Deals on Board, Proposals Issued, Avg. New Deal on Board, FinServ KPI tiles, and every Sales Model row with forecast/actual/variance; untracked actuals return null with no_data_reason), finserv-financial-metrics (Total Clients, Total MRR, Avg. Revenue / Client, Clients Signed, MRR Signed, Net Revenue Retention, Total Revenue), consolidated-debt-pipeline = Debt Advisory Metrics SALES section (Deals on the Board, Proposals Issued, Debt Deals Signed / Dollars Signed, Terms Issued, Terms Signed, Deals Closed, Average Deal on the Board, Average Deal Signed, Average Revenue per Deal Signed, Average Deal Closed, Average Revenue per Deal Closed, Revenue per Deal Hour; Owner = All / Manager = All) plus the OTHER METRICS section (Signed to Submission, Signed to Terms Issued, Signed to Terms Signed, Submission to Terms Signed, Submission to Closed, Total Revenue Opportunity, Terms Conversion Rate, Avg. Term Sheets / Deal), lender-intelligence (Active Lenders = distinct funding sources for the whole requested period, so a custom range returns one de-duplicated count, never a sum of months; New Qualified Lenders = the dashboard's server-side calculation, which ignores bulk-import batches). Every tile carries a section field (e.g. sales, other-metrics, kpis, sales-model); ratio tiles return numerator and denominator in details; null values carry no_data_reason. Each tile includes a one-sentence definition and time-zone basis. Stage spellings are matched at read time; stored data is never changed. Optional tiles = list of tile_key values to return only those tiles (sales-bd-page skips computing the rest; e.g. [meetings_with_referral_sources, new_referral_sources_added]). sales-bd-page shares its lookups across all requested periods (12+ months per call); if a period cannot finish within the request time budget, the call still succeeds with complete=false and incomplete_periods listing the period, tiles and reason, and those tiles return value null with no_data_reason starting not_computed:. Set include_rows for paginated drill rows.",
+    "Read-only. management-review returns JT/JM/SW report KPI values, targets, definitions and sources (tab defaults all); unsupported live resolvers explicitly return null. Returns the values shown on Insights dashboard tiles for one or more periods, using the same shared queries the dashboards use: sales-bd-page (Meetings w/ Existing Referral Sources, New Referral Sources Added, Deals & Dollars on the Board, Conversion Rate), sales-dashboard-v2 (Sales Calls, Deals on Board, Proposals Issued, Avg. New Deal on Board, FinServ KPI tiles, and every Sales Model row with forecast/actual/variance; untracked actuals return null with no_data_reason), finserv-financial-metrics (Total Clients, Total MRR, Avg. Revenue / Client, Clients Signed, MRR Signed, Net Revenue Retention, Total Revenue), consolidated-debt-pipeline = Debt Advisory Metrics SALES section (Deals on the Board, Proposals Issued, Debt Deals Signed / Dollars Signed, Terms Issued, Terms Signed, Deals Closed, Average Deal on the Board, Average Deal Signed, Average Revenue per Deal Signed, Average Deal Closed, Average Revenue per Deal Closed, Revenue per Deal Hour; Owner = All / Manager = All) plus the OTHER METRICS section (Signed to Submission, Signed to Terms Issued, Signed to Terms Signed, Submission to Terms Signed, Submission to Closed, Total Revenue Opportunity, Terms Conversion Rate, Avg. Term Sheets / Deal), lender-intelligence (Active Lenders = distinct funding sources for the whole requested period, so a custom range returns one de-duplicated count, never a sum of months; New Qualified Lenders = the dashboard's server-side calculation, which ignores bulk-import batches). Every tile carries a section field (e.g. sales, other-metrics, kpis, sales-model); ratio tiles return numerator and denominator in details; null values carry no_data_reason. Each tile includes a one-sentence definition and time-zone basis. Stage spellings are matched at read time; stored data is never changed. Optional tiles = list of tile_key values to return only those tiles (sales-bd-page skips computing the rest; e.g. [meetings_with_referral_sources, new_referral_sources_added]). sales-bd-page shares its lookups across all requested periods (12+ months per call); if a period cannot finish within the request time budget, the call still succeeds with complete=false and incomplete_periods listing the period, tiles and reason, and those tiles return value null with no_data_reason starting not_computed:. Optional sourced_via (consolidated-debt-pipeline only), e.g. \"Inbound\": returns Deals on the Board / Dollars on the Board and the other deal-count tiles (Proposals Issued, Debt Deals Signed, Terms Issued, Terms Signed, Deals Closed, Average Deal on the Board / Signed / Closed) using the same calculation restricted to deals with that Sourced Via tag; firm-level tiles (QuickBooks revenue, deal hours, conversion cohorts, Total Revenue Opportunity, Terms Conversion) are omitted and listed in sourced_via_unsupported_tiles. Set include_rows for paginated drill rows.",
   inputSchema: {
     tab: z.enum(["jt","jm","sw","all"]).default("all").describe("Report tab for management-review."),
     dashboard_id: z.enum(["management-review", "sales-bd-page", "sales-dashboard-v2", "finserv-financial-metrics", "consolidated-debt-pipeline", "lender-intelligence"]),
@@ -210,14 +211,25 @@ export default defineTool({
     to: z.string().trim().max(10).optional().describe("Custom view end YYYY-MM-DD."),
     tiles: z.array(z.string().trim().min(1).max(80)).max(40).optional()
       .describe('Optional tile_key filter, e.g. ["meetings_with_referral_sources","new_referral_sources_added"]. Only those tiles are returned; for sales-bd-page the others are not computed at all. Not used by management-review.'),
+    sourced_via: sourcedViaInput,
+    sourced_via_match: sourcedViaMatchInput,
     include_rows: z.boolean().default(false),
     rows_limit: z.number().int().min(1).max(500).default(100),
     rows_offset: z.number().int().min(0).default(0),
   },
   annotations: { readOnlyHint: true, idempotentHint: true, openWorldHint: false },
-  handler: async ({ dashboard_id, tab, view, period, periods, from, to, tiles, include_rows, rows_limit, rows_offset }, ctx) => {
+  handler: async ({ dashboard_id, tab, view, period, periods, from, to, tiles, sourced_via, sourced_via_match, include_rows, rows_limit, rows_offset }, ctx) => {
     const authErr = requireAuth(ctx);
     if (authErr) return authErr;
+    const { filter: sourceFilter, error: sourceError } = parseSourcedVia(sourced_via, sourced_via_match);
+    if (sourceError) return errorResult(sourceError);
+    if (sourceFilter && dashboard_id !== "consolidated-debt-pipeline") {
+      return errorResult('sourced_via is supported only for dashboard_id "consolidated-debt-pipeline" (Deals & Dollars on the Board). For other deal totals by source use get_pipeline_metrics or list_deals with sourced_via.');
+    }
+    if (sourceFilter && tiles?.length) {
+      const unsupported = tiles.filter((t) => !(SOURCED_VIA_DEBT_TILES as readonly string[]).includes(t));
+      if (unsupported.length) return errorResult(`These tiles cannot be filtered by sourced_via: ${unsupported.join(", ")}. Supported: ${SOURCED_VIA_DEBT_TILES.join(", ")}.`);
+    }
     let resolved: ResolvedPeriod[];
     try {
       if (view === "custom") {
@@ -232,9 +244,13 @@ export default defineTool({
       }
       const sb = supabaseForUser(ctx) as AnySupabase;
       if (dashboard_id === "consolidated-debt-pipeline") {
-        const debtOut = selectTiles(await debtAdvisoryTiles(sb, resolved, include_rows, rows_offset, rows_limit), tiles, dashboard_id);
+        const debtOut = selectTiles(await debtAdvisoryTiles(sb, resolved, include_rows, rows_offset, rows_limit, new Date(), sourceFilter), tiles, dashboard_id);
         if ("error" in debtOut) return errorResult(debtOut.error);
-        const payload = { dashboard_id, view, time_zone: "UTC", periods: debtOut.periods };
+        const payload = {
+          dashboard_id, view, time_zone: "UTC",
+          ...(sourceFilter ? { sourced_via_filter: describeSourcedVia(sourceFilter), sourced_via_unsupported_tiles: SOURCED_VIA_UNSUPPORTED_DEBT_TILES } : {}),
+          periods: debtOut.periods,
+        };
         return textResult(payload, payload);
       }
       if (dashboard_id === "management-review") {

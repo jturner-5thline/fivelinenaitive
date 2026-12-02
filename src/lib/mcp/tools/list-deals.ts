@@ -1,12 +1,13 @@
 import { defineTool } from "@lovable.dev/mcp-js";
 import { z } from "zod";
 import { supabaseForUser, requireAuth, textResult, errorResult, withStageLabels, resolveStageInput } from "../supabase";
+import { describeSourcedVia, parseSourcedVia, sourcedViaInput, sourcedViaMatchInput, sourcedViaOrExpression } from "../sourcedVia";
 
 export default defineTool({
   name: "list_deals",
   title: "List deals",
   description:
-    "List EVERY deal the signed-in user can see, across ALL pipelines. No implicit pipeline, owner, stage, or status filter is applied — results are only narrowed by the filters you pass explicitly. By default returns a summary column set: id, company, stage (raw pipeline-scoped stage id), stage_label (the human stage name from the deal's assigned pipeline — ALWAYS report this, never the raw id, because stage ids are overloaded across pipelines), pipeline_id, pipeline_name, value, closing_date, created_at, deal_owner, manager, status, updated_at. Pass `fields: \"*\"` to get EVERY column on each deal (all pipeline-specific fields included — this is how you extract complete deal records in bulk), or a comma-separated column list to choose your own set; use `describe_schema` with table `deals` to see the available column names. Pagination: pass `limit` and `offset`; the response includes `total_count` (matching rows regardless of limit), `returned`, `next_offset`, and `has_more` — keep calling with `next_offset` until `has_more` is false to walk the entire set across all pipelines. The response also includes `pipeline_breakdown` (distinct pipelines present in this page) so you can confirm coverage.",
+    "List EVERY deal the signed-in user can see, across ALL pipelines. No implicit pipeline, owner, stage, or status filter is applied — results are only narrowed by the filters you pass explicitly. By default returns a summary column set: id, company, stage (raw pipeline-scoped stage id), stage_label (the human stage name from the deal's assigned pipeline — ALWAYS report this, never the raw id, because stage ids are overloaded across pipelines), pipeline_id, pipeline_name, value, closing_date, created_at, deal_owner, manager, status, sourced_via, updated_at. Filter by lead source with `sourced_via` (e.g. \"Inbound\"; case-insensitive; `sourced_via_match: \"starts_with\"` also matches variants like \"Referral - Service Provider\"). Pass `fields: \"*\"` to get EVERY column on each deal (all pipeline-specific fields included — this is how you extract complete deal records in bulk), or a comma-separated column list to choose your own set; use `describe_schema` with table `deals` to see the available column names. Pagination: pass `limit` and `offset`; the response includes `total_count` (matching rows regardless of limit), `returned`, `next_offset`, and `has_more` — keep calling with `next_offset` until `has_more` is false to walk the entire set across all pipelines. The response also includes `pipeline_breakdown` (distinct pipelines present in this page) so you can confirm coverage.",
   inputSchema: {
     query: z.string().trim().min(1).max(200).optional().describe("Substring search across the company / deal name."),
     stage: z.string().trim().min(1).max(100).optional().describe("Stage id (e.g. 'nda-needs-list') or the stage's display label; requires pipeline_id when passing a label."),
@@ -17,6 +18,8 @@ export default defineTool({
     created_to: z.string().trim().max(40).optional().describe("ISO date/timestamp upper bound on created_at (exclusive)."),
     closing_from: z.string().trim().max(40).optional().describe("ISO date lower bound on closing_date (inclusive)."),
     closing_to: z.string().trim().max(40).optional().describe("ISO date upper bound on closing_date (exclusive)."),
+    sourced_via: sourcedViaInput,
+    sourced_via_match: sourcedViaMatchInput,
     fields: z
       .string()
       .trim()
@@ -28,16 +31,18 @@ export default defineTool({
   },
   annotations: { readOnlyHint: true, idempotentHint: true, openWorldHint: false },
   handler: async (
-    { query, stage, pipeline_id, status, owner_email, created_from, created_to, closing_from, closing_to, fields, limit, offset },
+    { query, stage, pipeline_id, status, owner_email, created_from, created_to, closing_from, closing_to, sourced_via, sourced_via_match, fields, limit, offset },
     ctx,
   ) => {
     const authErr = requireAuth(ctx);
     if (authErr) return authErr;
+    const { filter: sourceFilter, error: sourceError } = parseSourcedVia(sourced_via, sourced_via_match);
+    if (sourceError) return errorResult(sourceError);
     const sb = supabaseForUser(ctx);
     const stageFilter = stage ? await resolveStageInput(sb, pipeline_id, stage) : undefined;
 
     const DEFAULT_FIELDS =
-      "id, company, stage, status, value, closing_date, created_at, pipeline_id, deal_owner, manager, updated_at";
+      "id, company, stage, status, value, closing_date, created_at, pipeline_id, deal_owner, manager, sourced_via, updated_at";
     // `fields` is a column projection, never raw SQL: allow only identifier
     // characters, and always keep the columns the stage-label resolver needs.
     let selection = DEFAULT_FIELDS;
@@ -74,6 +79,7 @@ export default defineTool({
     if (created_to) q = q.lt("created_at", created_to);
     if (closing_from) q = q.gte("closing_date", closing_from);
     if (closing_to) q = q.lt("closing_date", closing_to);
+    if (sourceFilter) q = q.or(sourcedViaOrExpression(sourceFilter));
 
     const { data, error, count } = await q;
     if (error) return errorResult(error.message);
@@ -97,6 +103,7 @@ export default defineTool({
       offset,
       next_offset: has_more ? next : null,
       has_more,
+      ...(sourceFilter ? { sourced_via_filter: describeSourcedVia(sourceFilter) } : {}),
       pipeline_breakdown: Array.from(breakdown.values()).sort((a, b) => b.deals - a.deals),
       deals: rows,
     };

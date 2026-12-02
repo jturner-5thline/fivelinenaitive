@@ -2,6 +2,7 @@ import { defineTool } from "@lovable.dev/mcp-js";
 import { z } from "zod";
 import { supabaseForUser, requireAuth, textResult, errorResult } from "../supabase";
 import { groupAggregate, isExcludedDealName, monthKey, sum } from "../insights";
+import { NO_SOURCE, describeSourcedVia, parseSourcedVia, sourcedViaInput, sourcedViaMatchInput, sourcedViaOrExpression } from "../sourcedVia";
 
 type Row = {
   id: string;
@@ -17,6 +18,7 @@ type Row = {
   deal_owner: string | null;
   on_hold: boolean | null;
   pipeline_id: string | null;
+  sourced_via: string | null;
   created_at: string;
   updated_at: string;
   closing_date: string | null;
@@ -27,7 +29,7 @@ export default defineTool({
   name: "get_pipeline_metrics",
   title: "Get pipeline metrics (Insights)",
   description:
-    "Compute the deal-pipeline metrics that power the Insights dashboards: total and average deal value, fee totals (total/retainer/milestone), deal counts, and breakdowns by stage, status, deal type, manager, owner, pipeline, and month. Supports a timeframe window on created_at, updated_at, or closing date, plus optional pipeline/manager/status filters. Global test-deal exclusions (Test-Niki's Store, Example Deal, names starting with 'test ') are applied exactly as in the UI.",
+    "Compute the deal-pipeline metrics that power the Insights dashboards: total and average deal value, fee totals (total/retainer/milestone), deal counts, and breakdowns by stage, status, deal type, manager, owner, pipeline, Sourced Via (lead source, e.g. Inbound) and month. Pass sourced_via (e.g. \"Inbound\") to restrict every figure to deals with that tag. Supports a timeframe window on created_at, updated_at, or closing date, plus optional pipeline/manager/status filters. Global test-deal exclusions (Test-Niki's Store, Example Deal, names starting with 'test ') are applied exactly as in the UI.",
   inputSchema: {
     date_field: z
       .enum(["created_at", "updated_at", "closing_date", "dashboard_closing_date"])
@@ -39,16 +41,20 @@ export default defineTool({
     manager: z.string().trim().max(120).optional(),
     status: z.string().trim().max(60).optional(),
     stage: z.string().trim().max(100).optional(),
+    sourced_via: sourcedViaInput,
+    sourced_via_match: sourcedViaMatchInput,
     include_deals: z.boolean().default(false).describe("Also return the underlying deal rows used in the aggregation."),
   },
   annotations: { readOnlyHint: true, idempotentHint: true, openWorldHint: false },
-  handler: async ({ date_field, from, to, pipeline_id, manager, status, stage, include_deals }, ctx) => {
+  handler: async ({ date_field, from, to, pipeline_id, manager, status, stage, sourced_via, sourced_via_match, include_deals }, ctx) => {
     const authErr = requireAuth(ctx);
     if (authErr) return authErr;
+    const { filter: sourceFilter, error: sourceError } = parseSourcedVia(sourced_via, sourced_via_match);
+    if (sourceError) return errorResult(sourceError);
     const sb = supabaseForUser(ctx);
 
     const select =
-      "id, company, value, total_fee, retainer_fee, milestone_fee, status, stage, deal_type, manager, deal_owner, on_hold, pipeline_id, created_at, updated_at, closing_date, dashboard_closing_date";
+      "id, company, value, total_fee, retainer_fee, milestone_fee, status, stage, deal_type, manager, deal_owner, on_hold, pipeline_id, sourced_via, created_at, updated_at, closing_date, dashboard_closing_date";
 
     const rows: Row[] = [];
     const pageSize = 1000;
@@ -60,6 +66,7 @@ export default defineTool({
       if (manager) q = q.eq("manager", manager);
       if (status) q = q.eq("status", status);
       if (stage) q = q.eq("stage", stage);
+      if (sourceFilter) q = q.or(sourcedViaOrExpression(sourceFilter));
       const { data, error } = await q;
       if (error) return errorResult(error.message);
       const page = (data ?? []) as unknown as Row[];
@@ -113,11 +120,12 @@ export default defineTool({
 
     const payload = {
       timeframe: { date_field, from: from ?? null, to: to ?? null },
-      filters: { pipeline_id: pipeline_id ?? null, manager: manager ?? null, status: status ?? null, stage: stage ?? null },
+      filters: { pipeline_id: pipeline_id ?? null, manager: manager ?? null, status: status ?? null, stage: stage ?? null, sourced_via: sourceFilter ? describeSourcedVia(sourceFilter) : null },
       summary,
       by_stage: groupAggregate(deals, (d) => d.stage ?? "unknown", value),
       by_pipeline_stage: byPipeline,
       by_status: groupAggregate(deals, (d) => d.status ?? "unknown", value),
+      by_sourced_via: groupAggregate(deals, (d) => (d.sourced_via ?? "").trim() || NO_SOURCE, value),
       by_type: groupAggregate(deals, (d) => d.deal_type ?? "unknown", value),
       by_manager: groupAggregate(deals, (d) => d.manager ?? "unassigned", value),
       by_owner: groupAggregate(deals, (d) => d.deal_owner ?? "unassigned", value),

@@ -17,6 +17,7 @@ import {
 } from "../dashboardTiles/debtConversion";
 import { loadTermsConversion, summarizeTermsConversion } from "../dashboardTiles/termsConversion";
 import { zonedTime, type ResolvedPeriod } from "./dashboardPeriods";
+import { describeSourcedVia, fetchSourcedViaByDealId, filterRowsBySourcedVia, type SourcedViaFilter } from "./sourcedVia";
 
 /** One dashboard tile; `section` names the page section it sits in (e.g. "sales", "other-metrics"). */
 export type DashboardTile = {
@@ -56,7 +57,20 @@ const TTM_SPEC_KEY = { finalCreditItems: "signed", submittedToLenders: "submitte
 const minStr = (xs: string[]) => xs.reduce((a, b) => (b < a ? b : a));
 const maxStr = (xs: string[]) => xs.reduce((a, b) => (b > a ? b : a));
 
-export async function debtAdvisoryTiles(sb: AnySb, periods: ResolvedPeriod[], inc: boolean, off: number, lim: number, now = new Date()) {
+/** Tiles a Sourced Via filter can apply to: deal counts, deal dollars and per-deal averages. */
+export const SOURCED_VIA_DEBT_TILES = [
+  "deals_on_the_board", "proposals_issued", "debt_deals_signed", "terms_issued", "terms_signed", "deals_closed",
+  "average_deal_on_the_board", "average_deal_signed", "average_deal_closed",
+] as const;
+/** Firm-level figures (QuickBooks revenue, deal hours, funding-source cohorts, live snapshot) cannot be split by a deal's lead source. */
+export const SOURCED_VIA_UNSUPPORTED_DEBT_TILES = [
+  "average_revenue_per_deal_signed", "average_revenue_per_deal_closed", "revenue_per_deal_hour",
+  "total_revenue_opportunity", "terms_conversion_rate", "avg_term_sheets_per_deal", "signed_to_submission",
+  "signed_to_terms_issued", "signed_to_terms_signed", "submission_to_terms_signed", "submission_to_closed",
+];
+const DEAL_SPEC_KEYS = ["onBoard", "proposals", "signed", "termsIssued", "termsSigned", "closedOnly", "closedAny"];
+
+export async function debtAdvisoryTiles(sb: AnySb, periods: ResolvedPeriod[], inc: boolean, off: number, lim: number, now = new Date(), sourceFilter: SourcedViaFilter | null = null) {
   const windows = periods.map((p) => {
     const anchor = rollingAnchor(p.end, now);
     return { p, anchor, six: rollingMonthsWindow(anchor, 6), twelve: rollingMonthsWindow(anchor, 12) };
@@ -65,11 +79,17 @@ export async function debtAdvisoryTiles(sb: AnySb, periods: ResolvedPeriod[], in
   const allEnds = windows.flatMap((w) => [w.p.end, w.anchor]);
   const wide = { start: minStr(allStarts), end: maxStr(allEnds) };
 
-  const keys = Object.keys(SPECS);
+  const keys = sourceFilter ? DEAL_SPEC_KEYS : Object.keys(SPECS);
   const fetched = await Promise.all([
     ...keys.map((k) => fetchStageEntryRows(sb, SPECS[k].stages, wide, SPECS[k].pipes, { ...SPECS[k].opts, paginate: true })),
   ]);
   const rowsBy: Record<string, StageRow[]> = Object.fromEntries(keys.map((k, i) => [k, fetched[i]]));
+  if (sourceFilter) {
+    // Filter stage-entry rows by the deal's Sourced Via before the per-company collapse, then compute exactly as the tiles do.
+    const sources = await fetchSourcedViaByDealId(sb, keys.flatMap((k) => rowsBy[k].map((r) => String(r.deal_id))));
+    for (const k of keys) rowsBy[k] = filterRowsBySourcedVia(rowsBy[k], sources, sourceFilter);
+    return sourcedViaDebtTiles(windows, rowsBy, sourceFilter, inc, off, lim);
+  }
   const twelveStart = minStr(windows.map((w) => w.twelve.startDate));
   const anchorEnd = maxStr(windows.map((w) => w.anchor));
   const [invoices, hours, lifetime, troRows] = await Promise.all([
@@ -215,6 +235,54 @@ export async function debtAdvisoryTiles(sb: AnySb, periods: ResolvedPeriod[], in
       ...(ts.avgTermSheetsPerDeal == null ? { no_data_reason: "no_deals_entered_lender_review_in_period" } : {}),
       details: { numerator: terms.numerator, denominator: terms.dealCount, exact_value: ts.avgTermSheetsPerDeal, display: ts.avgValue },
     });
+    return { period: p.period, start: p.start, end: p.end, tiles };
+  });
+}
+
+type DebtWindow = { p: ResolvedPeriod; anchor: string; six: { startDate: string; endDate: string }; twelve: { startDate: string; endDate: string } };
+
+/** Debt Advisory deal tiles restricted to deals with the requested Sourced Via tag. */
+function sourcedViaDebtTiles(windows: DebtWindow[], rowsBy: Record<string, StageRow[]>, filter: SourcedViaFilter, inc: boolean, off: number, lim: number) {
+  const label = filter.values.join(" / ");
+  const note = `Only deals whose Sourced Via is ${filter.match === "starts_with" ? "or starts with " : ""}${filter.values.map((v) => `"${v}"`).join(" or ")} (case-insensitive); the deal's current tag is used.`;
+  const metric = (k: string, startDate: string, endDate: string) => {
+    const spec = SPECS[k];
+    return computeStageEntryMetric(rowsBy[k], spec.stages, { startDate, endDate }, spec.pipes, spec.opts, stageEntryFetchWindow(startDate, endDate, spec.opts));
+  };
+  const drill = (deals: ReturnType<typeof metric>["deals"]) => {
+    const rows = deals.map((d) => ({ deal_id: d.deal_id, company: d.company, value: d.value, stage_entered: d.to_stage, entered_at: d.entered_at, current_stage: d.current_stage }));
+    return inc ? { rows: rows.slice(off, off + lim), rows_total: rows.length } : {};
+  };
+  const avg = (num: number, den: number) => (den > 0 ? num / den : null);
+  return windows.map(({ p, anchor, six }) => {
+    const count = (key: string, tileLabel: string, m: ReturnType<typeof metric>, subtitle: string, definition: string): Tile => ({
+      section: "sales", tile_key: key, tile_label: tileLabel, value: m.count, unit: "count",
+      subtitle: `${subtitle} · ${label} · $${Math.round(m.dollarVolume).toLocaleString("en-US")}`,
+      definition: `${definition} ${note} ${TZ}`, details: { dollars: m.dollarVolume, sourced_via: describeSourcedVia(filter) }, ...drill(m.deals),
+    });
+    const average = (key: string, tileLabel: string, m: ReturnType<typeof metric>, subtitle: string, definition: string, reason: string, extra: Record<string, unknown> = {}): Tile => {
+      const v = avg(m.dollarVolume, m.count);
+      return { section: "sales", tile_key: key, tile_label: tileLabel, value: v, unit: "usd", subtitle: `${subtitle} · ${label}`,
+        definition: `${definition} ${note}`, details: { numerator: m.dollarVolume, denominator: m.count, sourced_via: describeSourcedVia(filter), ...extra },
+        ...(v == null ? { no_data_reason: reason } : {}) };
+    };
+    const onBoard = metric("onBoard", p.start, p.end);
+    const anchorNote = `Rolling windows end at the last day of the period's end month, capped at the current month (${anchor}).`;
+    const tiles: Tile[] = [
+      count("deals_on_the_board", "Deals on the Board", onBoard, "entered NDA / Needs List Sent",
+        "Same calculation as the Deals on the Board tile (first entry into NDA / Needs List Sent logged on the Active Pipeline, John Moffitt exclusions, test deals excluded, collapsed by company per calendar year); $ = Dollars on the Board at the time of entry."),
+      count("proposals_issued", "Proposals Issued", metric("proposals", p.start, p.end), "entered Proposal Issued", "Same calculation as the Proposals Issued tile."),
+      count("debt_deals_signed", "Debt Deals Signed", metric("signed", p.start, p.end), "first entered a signed stage", "Same calculation as the Debt Deals Signed tile; $ = Dollars Signed."),
+      count("terms_issued", "Terms Issued", metric("termsIssued", p.start, p.end), "entered Terms Issued", "Same calculation as the Terms Issued tile."),
+      count("terms_signed", "Terms Signed", metric("termsSigned", p.start, p.end), "entered In Due Diligence", "Same calculation as the Terms Signed tile."),
+      count("deals_closed", "Deals Closed", metric("closedOnly", p.start, p.end), "entered Funded / Invoiced", "Same calculation as the Deals Closed tile; $ = Dollars Funded."),
+      average("average_deal_on_the_board", "Average Deal on the Board", onBoard, "selected period · $ on the Board ÷ Deals on the Board",
+        "Dollars on the Board ÷ Deals on the Board for the selected period.", "no_deals_on_board_in_period"),
+      average("average_deal_signed", "Average Deal Signed", metric("signed", six.startDate, six.endDate), "trailing 6 months",
+        `Dollars Signed ÷ Debt Deals Signed over the trailing 6 calendar months. ${anchorNote}`, "no_signed_deals_in_trailing_6_months", { window: six }),
+      average("average_deal_closed", "Average Deal Closed", metric("closedAny", six.startDate, six.endDate), "trailing 6 months",
+        `Deal value ÷ deals entering Funded / Invoiced or Closed Won on the Active Pipeline over the trailing 6 calendar months. ${anchorNote}`, "no_closed_deals_in_trailing_6_months", { window: six }),
+    ];
     return { period: p.period, start: p.start, end: p.end, tiles };
   });
 }
