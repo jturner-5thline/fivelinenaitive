@@ -224,6 +224,7 @@ interface MetricCardConfig {
 
 interface ConversionBreakdown {
   dealRates?: TermsConversionPerDeal[];
+  termSheetAverage?: boolean;
   formula: string;
   numeratorLabel: string;
   denominatorLabel: string;
@@ -1273,7 +1274,7 @@ function DrilldownModalInner({
                   <UITooltip>
                     <TooltipTrigger asChild>
                       <div className="text-[11px] font-semibold uppercase tracking-wide text-muted-foreground cursor-help underline decoration-dotted underline-offset-2">
-                        Conversion rate
+                        {conversionBreakdown.termSheetAverage ? 'Average term sheets per deal' : 'Conversion rate'}
                       </div>
                     </TooltipTrigger>
                     <TooltipContent side="bottom" className="max-w-xs text-[11px] leading-relaxed">
@@ -1404,7 +1405,7 @@ function DrilldownModalInner({
                   <th className="text-left px-3 py-2 text-xs text-muted-foreground">Deal</th>
                   <th className="text-right px-3 py-2 text-xs text-muted-foreground">Terms Issued or Later</th>
                   <th className="text-right px-3 py-2 text-xs text-muted-foreground">Eligible Lenders</th>
-                  <th className="text-right px-3 py-2 text-xs text-muted-foreground">Conversion Rate</th>
+                  <th className="text-right px-3 py-2 text-xs text-muted-foreground">{conversionBreakdown.termSheetAverage ? 'Included in Average' : 'Conversion Rate'}</th>
                 </tr>
               </thead>
               <tbody>
@@ -1413,7 +1414,7 @@ function DrilldownModalInner({
                     <td className="px-3 py-2"><DealLink dealId={d.deal_id}>{d.company}</DealLink></td>
                     <td className="px-3 py-2 text-right tabular-nums">{d.numerator}</td>
                     <td className="px-3 py-2 text-right tabular-nums">{d.denominator}</td>
-                    <td className="px-3 py-2 text-right tabular-nums">{d.rate == null ? 'Excluded' : `${(d.rate * 100).toFixed(1)}%`}</td>
+                    <td className="px-3 py-2 text-right tabular-nums">{d.rate == null ? 'Excluded' : conversionBreakdown.termSheetAverage ? 'Yes' : `${(d.rate * 100).toFixed(1)}%`}</td>
                   </tr>
                 ))}
               </tbody>
@@ -2783,15 +2784,17 @@ export function ConsolidatedDebtPipelineDashboard({
       drilldownMetricType: 'none' as const,
       conversionBreakdown: {
         formula:
-          '(Funding sources at Terms Issued or later) ÷ (Deals that entered Submitted to Lenders / Lenders in ' +
-          `Review in the last 12 months) = ${termsConversionRate.numerator} ÷ ${termsConversionRate.dealCount} = ` +
-          `${termsConversionRate.avgValue}`,
+          'Equal-weight average of per-deal Terms Issued or later counts, for deals entering Submitted to Lenders / ' +
+          `Lenders in Review in ${termsConversionRate.periodLabel}. Deals with no eligible lenders are excluded; ` +
+          `deals with lenders but no terms count as zero. ${termsConversionRate.numerator} ÷ ${termsConversionRate.eligibleDealCount} = ${termsConversionRate.avgValue}`,
+        dealRates: termsConversionRate.dealRates,
+        termSheetAverage: true,
         numeratorLabel: 'Funding sources that reached Terms Issued or later',
-        denominatorLabel: 'TTM qualifying deals',
+        denominatorLabel: `Eligible deals (${termsConversionRate.periodLabel})`,
         numeratorDeals: termsConversionRate.numeratorDeals,
         denominatorDeals: [],
         numeratorCount: termsConversionRate.numerator,
-        denominatorCount: termsConversionRate.dealCount,
+        denominatorCount: termsConversionRate.eligibleDealCount,
         percentText: termsConversionRate.avgValue,
       },
     },

@@ -29,7 +29,7 @@ export interface TermsConversionRateResult {
   dealRates: TermsConversionPerDeal[];
   eligibleDealCount: number;
   excludedDealCount: number;
-  /** Average funding sources at Term Sheets or later per cohort deal. */
+  /** Average funding sources at Term Sheets or later per deal with in-scope lenders. */
   avgTermSheetsPerDeal: number | null;
   /** Formatted average, or '—'. */
   avgValue: string;

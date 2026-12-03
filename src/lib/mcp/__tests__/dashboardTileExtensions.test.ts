@@ -143,7 +143,7 @@ describe("Debt Advisory → Other Metrics", () => {
     expect(c.dollarRate).toBeCloseTo(0.75);
   });
 
-  it("Terms Conversion Rate averages per-deal ratios while Avg. Term Sheets / Deal stays unchanged", async () => {
+  it("both metrics average eligible deals using the existing lender classifications", async () => {
     const { sb } = fakeSb({
       deal_stage_history: [{ deal_id: "d1", changed_at: "2026-08-01T00:00:00Z" }, { deal_id: "d2", changed_at: "2026-08-03T00:00:00Z" }, { deal_id: "t", changed_at: "2026-08-03T00:00:00Z" }],
       deals: [{ id: "d1", company: "Alpha", company_id: null, value: 1, manager: null, pipeline_id: "p" }, { id: "d2", company: "Beta", company_id: null, value: 1, manager: null, pipeline_id: "p" }, { id: "t", company: "Test Co", company_id: null, value: 1, manager: null, pipeline_id: "p" }],
@@ -196,13 +196,39 @@ describe("Debt Advisory → Other Metrics", () => {
     expect(s.rate).toBeCloseTo(1 / 6);
     expect(s.eligibleDealCount).toBe(2);
     expect(s.excludedDealCount).toBe(1);
-    expect(s.avgTermSheetsPerDeal).toBeCloseTo(1 / 3);
+    expect(s.avgTermSheetsPerDeal).toBeCloseTo(0.5);
   });
 
   it("returns no rate when all cohort deals have zero eligible lenders", () => {
     expect(summarizeTermsConversion({ numerator: 0, denominator: 0, dealCount: 1, dealRates: [
       { deal_id: "a", company: "A", numerator: 0, denominator: 0, rate: null },
-    ] })).toMatchObject({ rate: null, eligibleDealCount: 0, excludedDealCount: 1, avgTermSheetsPerDeal: 0 });
+    ] })).toMatchObject({ rate: null, eligibleDealCount: 0, excludedDealCount: 1, avgTermSheetsPerDeal: null, avgValue: "—" });
+  });
+
+  it("averages counts equally and exposes the same eligible denominator and rows in MCP", async () => {
+    const { sb, writes } = fakeSb({
+      deal_stage_history: ["a", "b", "c", "d"].map(deal_id => ({ deal_id, changed_at: "2026-08-01T00:00:00Z" })),
+      deals: ["a", "b", "c", "d"].map(id => ({ id, company: `Deal ${id}`, company_id: null })),
+      lender_stage_configs: [],
+      deal_lenders: [15, 3, 1, 0].flatMap((count, i) => Array.from({ length: count }, (_, j) => ({
+        id: `${i}-${j}`, deal_id: ["a", "b", "c", "d"][i], name: `Lender ${j}`,
+        stage: i < 2 && j < (i === 0 ? 3 : 1) ? "Terms Issued" : "Submitted",
+      }))),
+    });
+    const data = await loadTermsConversion(sb, "2026-08-01", "2026-08-31", true);
+    expect(summarizeTermsConversion(data).avgTermSheetsPerDeal).toBeCloseTo((3 + 1 + 0) / 3);
+    const [out] = await debtAdvisoryTiles(sb, [resolvePeriod("2026-08")], true, 1, 2, new Date("2026-12-03"));
+    const average = out.tiles.find(t => t.tile_key === "avg_term_sheets_per_deal");
+    const conversion = out.tiles.find(t => t.tile_key === "terms_conversion_rate");
+    expect(average?.value).toBe(1.3);
+    expect(average?.details).toMatchObject({ numerator: 4, denominator: 3, cohort_deals: 4, excluded_zero_lender_deals: 1 });
+    expect(average?.details?.denominator).toBe(conversion?.details?.denominator);
+    expect(average?.rows_total).toBe(4);
+    expect(average?.rows).toEqual([
+      { deal_id: "b", company: "Deal b", terms_or_later: 1, in_scope_funding_sources: 3, included_in_average: true },
+      { deal_id: "c", company: "Deal c", terms_or_later: 0, in_scope_funding_sources: 1, included_in_average: true },
+    ]);
+    expect(writes).toEqual([]);
   });
 
   it("returns every Other Metrics tile with its section, label, unit and an empty-data reason", async () => {

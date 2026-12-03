@@ -230,15 +230,17 @@ export async function loadTermsConversion(sb: AnySb, startIso: string, endIso: s
   return { numerator: numeratorDeals.length, denominator: denominatorDeals.length, dealCount: keptIds.length, dealRates, numeratorDeals, denominatorDeals };
 }
 
-/** Rate gives each eligible deal equal weight; average term sheets per deal is unchanged. */
+/** Both averages give each deal with in-scope lenders equal weight. */
 export function summarizeTermsConversion(d: Pick<TermsConversionData, "numerator" | "denominator" | "dealCount" | "dealRates">) {
   const eligible = d.dealRates.filter((deal) => deal.denominator > 0);
   const rateSum = eligible.reduce((sum, deal) => sum + deal.numerator / deal.denominator, 0);
   const rate = eligible.length > 0 ? rateSum / eligible.length : null;
-  const avg = d.dealCount > 0 ? d.numerator / d.dealCount : null;
+  const termSheetSum = eligible.reduce((sum, deal) => sum + deal.numerator, 0);
+  const avg = eligible.length > 0 ? termSheetSum / eligible.length : null;
   return {
     rate,
     rateSum,
+    termSheetSum,
     eligibleDealCount: eligible.length,
     excludedDealCount: d.dealRates.length - eligible.length,
     value: rate === null ? "—" : `${(rate * 100).toFixed(1)}%`,

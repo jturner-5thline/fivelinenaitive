@@ -5555,10 +5555,12 @@ function summarizeTermsConversion(d) {
   const eligible = d.dealRates.filter((deal) => deal.denominator > 0);
   const rateSum = eligible.reduce((sum2, deal) => sum2 + deal.numerator / deal.denominator, 0);
   const rate = eligible.length > 0 ? rateSum / eligible.length : null;
-  const avg = d.dealCount > 0 ? d.numerator / d.dealCount : null;
+  const termSheetSum = eligible.reduce((sum2, deal) => sum2 + deal.numerator, 0);
+  const avg = eligible.length > 0 ? termSheetSum / eligible.length : null;
   return {
     rate,
     rateSum,
+    termSheetSum,
     eligibleDealCount: eligible.length,
     excludedDealCount: d.dealRates.length - eligible.length,
     value: rate === null ? "\u2014" : `${(rate * 100).toFixed(1)}%`,
@@ -5879,10 +5881,11 @@ async function debtAdvisoryTiles(sb, periods, inc, off, lim, now = /* @__PURE__ 
       tile_label: "Avg. Term Sheets / Deal",
       value: ts.avgTermSheetsPerDeal == null ? null : Math.round(ts.avgTermSheetsPerDeal * 10) / 10,
       unit: "term_sheets_per_deal",
-      subtitle: "funding sources at Terms Issued or later \xF7 cohort deals",
-      definition: `Funding sources at Term Sheets / Terms Issued or later (total term-sheet funding sources) \xF7 the number of Active Pipeline deals that entered Submitted to Lenders or Lenders in Review within the period; test deals excluded. ${termsTz}`,
-      ...ts.avgTermSheetsPerDeal == null ? { no_data_reason: "no_deals_entered_lender_review_in_period" } : {},
-      details: { numerator: terms.numerator, denominator: terms.dealCount, exact_value: ts.avgTermSheetsPerDeal, display: ts.avgValue }
+      subtitle: "equal-weight average of each eligible deal\u2019s term-sheet count",
+      definition: `Unweighted average of per-deal funding-source counts at Term Sheets / Terms Issued or later, for Active Pipeline deals that entered Submitted to Lenders or Lenders in Review within the period. Uses the same eligible deals as Terms Conversion Rate: On Deck and Excluded lenders left out; zero-lender deals excluded; deals with lenders but no terms count as zero; test deals excluded. ${termsTz}`,
+      ...ts.avgTermSheetsPerDeal == null ? { no_data_reason: terms.dealCount === 0 ? "no_deals_entered_lender_review_in_period" : "no_funding_sources_on_cohort_deals" } : {},
+      details: { aggregation: "unweighted_deal_average", numerator: ts.termSheetSum, denominator: ts.eligibleDealCount, cohort_deals: terms.dealCount, excluded_zero_lender_deals: ts.excludedDealCount, exact_value: ts.avgTermSheetsPerDeal, display: ts.avgValue },
+      ...inc ? { rows: terms.dealRates.slice(off, off + lim).map((d) => ({ deal_id: d.deal_id, company: d.company, terms_or_later: d.numerator, in_scope_funding_sources: d.denominator, included_in_average: d.denominator > 0 })), rows_total: terms.dealRates.length } : {}
     });
     return { period: p.period, start: p.start, end: p.end, tiles };
   });

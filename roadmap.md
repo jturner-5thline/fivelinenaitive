@@ -186,3 +186,8 @@
 - [x] Switch shared Insights/MCP calculation to equal-weight deal averages; preserve cohort, exclusions, and Avg. Term Sheets / Deal.
 - [x] Updated per-deal drilldown; 313 MCP tests passed (three added regressions), automatic build/typecheck passed, changed-file lint had no errors and two existing dashboard warnings. Signed-in 1198×726 and 390×844 preview math/open/close/reopen and mobile horizontal scroll verified: 6.1% across 19 deals, no relevant request/runtime errors; no data writes, sync or communications.
 - [ ] Publish the app and refresh Claude connector for hosted parity — requires user publication; published application and hosted MCP are not verified.
+
+## Eligible-deal Average Term Sheets
+- [x] Average per-deal term-sheet counts over the same eligible deals as Terms Conversion Rate; update drilldown and MCP without data writes.
+- [x] 314 MCP tests passed, including eligible denominator/count/pagination regressions; changed-code lint passed with two existing dashboard warnings, automatic build passed. Signed-in 1198×726 and 390×844 preview reconciled 12 term-sheet lenders / 19 eligible deals = 0.6, with identical conversion cohort; open/close/reopen and mobile scrolling passed without relevant runtime/request failures. No records changed or dependencies removed.
+- [ ] Publish and refresh Claude connector for hosted parity — requires user publication; published app/hosted MCP not verified.
