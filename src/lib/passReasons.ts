@@ -178,6 +178,49 @@ export function passReasonCategories(raw: string | null | undefined, knownLabels
   return out;
 }
 
+export interface PassReasonCount {
+  category: string;
+  count: number;
+}
+
+/** Pick-list spelling of a category when it matches one ignoring case, else the text as stored. */
+export function canonicalPassReasonLabel(category: string, knownLabels?: string[]): string {
+  const labels = knownLabels ?? STANDARD_PASS_REASONS.map((r) => r.label);
+  return labels.find((l) => labelKey(l) === labelKey(category)) ?? category.trim();
+}
+
+/**
+ * Category counts for the Pass Reason charts (Analytics, Reports, Funding Source
+ * analytics). Each stored pass_reason counts once under every category it holds,
+ * spelling differences in case merge into the pick-list label, and the newer
+ * standard categories are always listed, at 0 when no pass uses them yet.
+ * Sorted by count, then pick-list order.
+ */
+export function countPassReasonCategories(
+  rawValues: Array<string | null | undefined>,
+  knownLabels?: string[],
+): PassReasonCount[] {
+  const labels = knownLabels ?? STANDARD_PASS_REASONS.map((r) => r.label);
+  const counts = new Map<string, PassReasonCount>();
+  for (const raw of rawValues) {
+    for (const category of passReasonCategories(raw, labels)) {
+      const label = canonicalPassReasonLabel(category, labels);
+      const key = labelKey(label);
+      const entry = counts.get(key);
+      if (entry) entry.count++;
+      else counts.set(key, { category: label, count: 1 });
+    }
+  }
+  for (const r of NEW_PASS_REASONS) {
+    if (!counts.has(labelKey(r.label))) counts.set(labelKey(r.label), { category: r.label, count: 0 });
+  }
+  const order = new Map(labels.map((l, i) => [labelKey(l), i]));
+  const rank = (c: PassReasonCount) => order.get(labelKey(c.category)) ?? labels.length;
+  return Array.from(counts.values()).sort(
+    (a, b) => b.count - a.count || rank(a) - rank(b) || a.category.localeCompare(b.category),
+  );
+}
+
 /** Free text of a legacy "Other: text" entry, or ''. */
 export function legacyOtherPassText(raw: string | null | undefined, knownLabels?: string[]): string {
   const legacy = splitPassReasons(raw, knownLabels).find((l) => norm(l).startsWith('other:'));

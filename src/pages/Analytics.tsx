@@ -1,4 +1,4 @@
-import { passReasonCategories } from '@/lib/passReasons';
+import { countPassReasonCategories } from '@/lib/passReasons';
 import { useState, useMemo, useEffect, useCallback, lazy, Suspense } from 'react';
 import { Helmet } from 'react-helmet-async';
 import { Plus, Pencil, Trash2, BarChart3, LineChart, PieChart, AreaChart, GripVertical, CalendarIcon, RotateCcw, LayoutGrid, Grid2X2, Grid3X3, Save, FolderOpen, TrendingUp, TrendingDown, ArrowUpDown, AlertTriangle, Clock, Download, FileText, Filter, X } from 'lucide-react';
@@ -258,47 +258,11 @@ const getChartData = (dataSource: string, allDeals: Deal[], dateRange?: DateRang
     }
     
     case 'lender-pass-reasons': {
-      const passReasonCounts: Record<string, number> = {};
-      filteredDeals.forEach(deal => {
-        deal.lenders?.forEach(lender => {
-          if (lender.trackingStatus === 'passed' && lender.passReason) {
-            passReasonCategories(lender.passReason).forEach(category => {
-              passReasonCounts[category] = (passReasonCounts[category] || 0) + 1;
-            });
-          }
-        });
-      });
-      let passEntries = Object.keys(passReasonCounts).length === 0
-        ? [
-            { name: 'Deal size too small', value: 5 },
-            { name: 'Industry mismatch', value: 8 },
-            { name: 'Risk profile', value: 4 },
-            { name: 'Timing issues', value: 3 },
-            { name: 'Terms not competitive', value: 6 },
-            { name: 'Geographic constraints', value: 2 },
-            { name: 'Leverage too high', value: 3 },
-            { name: 'Sponsor concerns', value: 1 },
-            { name: 'Regulatory issues', value: 1 },
-            { name: 'Collateral shortfall', value: 2 },
-            { name: 'Credit quality', value: 4 },
-            { name: 'Market conditions', value: 1 },
-          ]
-        : Object.entries(passReasonCounts).map(([name, value]) => ({ name, value }));
-      passEntries.sort((a, b) => b.value - a.value);
-      const totalPassCount = passEntries.reduce((s, e) => s + e.value, 0);
-      const threshold = totalPassCount * 0.05;
-      const topReasons: typeof passEntries = [];
-      let otherCount = 0;
-      passEntries.forEach((entry, i) => {
-        if (i < 8 && entry.value >= threshold && entry.name !== 'Other') {
-          topReasons.push(entry);
-        } else {
-          otherCount += entry.value;
-        }
-      });
-      // Single merged "Other" bucket
-      if (otherCount > 0) topReasons.push({ name: 'Other', value: otherCount });
-      return topReasons;
+      // Real category counts only: every reason with its own bar, nothing folded into "Other".
+      const passed = filteredDeals.flatMap(deal =>
+        (deal.lenders || []).filter(l => l.trackingStatus === 'passed' && l.passReason).map(l => l.passReason)
+      );
+      return countPassReasonCategories(passed).map(({ category, count }) => ({ name: category, value: count }));
     }
     
     case 'hours-by-manager': {

@@ -1,4 +1,4 @@
-import { passReasonCategories } from '@/lib/passReasons';
+import { passReasonCategories, canonicalPassReasonLabel, NEW_PASS_REASONS } from '@/lib/passReasons';
 import { useState, useMemo, useEffect } from 'react';
 import {
   Dialog,
@@ -656,13 +656,19 @@ export function LenderAnalyticsDialog({
     const m = new Map<string, { reason: string; key: string; count: number; rows: Enriched[] }>();
     for (const r of withReason) {
       // One count per category, so "Deal Size, Timing" counts under both.
-      for (const category of passReasonCategories(r.pass_reason)) {
+      for (const stored of passReasonCategories(r.pass_reason)) {
+        const category = canonicalPassReasonLabel(stored);
         const key = category.toLowerCase();
         let agg = m.get(key);
         if (!agg) { agg = { reason: category, key, count: 0, rows: [] }; m.set(key, agg); }
         agg.count++;
         agg.rows.push(r);
       }
+    }
+    // The newer standard categories are always listed, at 0 until a pass uses them.
+    for (const r of NEW_PASS_REASONS) {
+      const key = r.label.toLowerCase();
+      if (!m.has(key)) m.set(key, { reason: r.label, key, count: 0, rows: [] });
     }
     const list = Array.from(m.values()).sort((a, b) => b.count - a.count);
     const coverage = passed.length > 0 ? withReason.length / passed.length : 0;
@@ -799,7 +805,7 @@ export function LenderAnalyticsDialog({
 
   const passReasonsRanked = useMemo(() => {
     const total = passReasonsAgg.totalPassed || 1;
-    return passReasonsAgg.list.slice(0, 8).map((p) => ({
+    return passReasonsAgg.list.map((p) => ({
       reason: p.reason,
       key: p.key,
       count: p.count,
@@ -1065,7 +1071,7 @@ export function LenderAnalyticsDialog({
                     </div>
                   </IntelPanel>
 
-                  <IntelPanel title="Top 5 Pass Reasons">
+                  <IntelPanel title="Pass Reasons">
                     <div className="px-4 py-3">
                       {passReasonsRanked.length === 0 ? (
                         <div className="py-4 text-center text-[12px] text-slate-500">
@@ -1073,13 +1079,14 @@ export function LenderAnalyticsDialog({
                         </div>
                       ) : (
                         <>
-                          <ul className="space-y-1">
-                            {passReasonsRanked.slice(0, 5).map((p) => (
+                          <ul className="space-y-1 max-h-[210px] overflow-y-auto pr-1">
+                            {passReasonsRanked.map((p) => (
                               <li key={p.key}>
                                 <button
                                   type="button"
                                   onClick={() => setOpenPassReason(p.key)}
-                                  title={`View ${p.count} pass${p.count === 1 ? '' : 'es'} · lenders and deals`}
+                                  disabled={p.count === 0}
+                                  title={p.count === 0 ? 'No passes with this reason in this period' : `View ${p.count} pass${p.count === 1 ? '' : 'es'} · lenders and deals`}
                                   className="group w-full flex items-baseline justify-between gap-3 rounded-md px-2 py-1.5 text-left text-[12.5px] text-slate-100 hover:bg-slate-800/60 hover:text-white transition-colors"
                                 >
                                   <span className="flex items-center gap-1.5 flex-1 min-w-0">

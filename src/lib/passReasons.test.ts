@@ -9,6 +9,7 @@ import {
   buildPassReasonValue,
   composePassNote,
   extractOtherPassNote,
+  countPassReasonCategories,
 } from './passReasons';
 
 const METRIC = 'Metric Issues (Inefficient Customer Acquisition, poor LTV/CAC ratio, high S&M spend)';
@@ -120,5 +121,38 @@ describe('shared pass reason pick list', () => {
     const r = checkPassReasonLabels('deal size, Too small', STANDARD_PASS_REASONS);
     expect(r.value).toBe('Deal Size, Too small');
     expect(r.unknown).toEqual(['Too small']);
+  });
+});
+
+describe('pass reason chart counts', () => {
+  const count = (raws: Array<string | null>) =>
+    Object.fromEntries(countPassReasonCategories(raws).map((c) => [c.category, c.count]));
+
+  it('counts each category of a multi-reason pass, including the six new reasons', () => {
+    const counts = count(['Deal Size, Timing', 'Deal Size', 'Geography', `${METRIC}, Legal / Reputational`, null, '']);
+    expect(counts['Deal Size']).toBe(2);
+    expect(counts['Timing']).toBe(1);
+    expect(counts['Geography']).toBe(1);
+    expect(counts['Legal / Reputational']).toBe(1);
+    expect(counts[METRIC]).toBe(1);
+  });
+
+  it('lists the six new reasons at 0 when no pass uses them and leaves unused older reasons out', () => {
+    const list = countPassReasonCategories(['Industry or Sector']);
+    expect(list[0]).toEqual({ category: 'Industry or Sector', count: 1 });
+    expect(list.slice(1)).toEqual(NEW_PASS_REASONS.map((r) => ({ category: r.label, count: 0 })));
+  });
+
+  it('merges case differences and legacy "Other: text" into the pick-list category', () => {
+    const counts = count(['Refinancing too much', 'Refinancing Too Much', 'Other: too small, not enough AR', 'Other']);
+    expect(counts['Refinancing Too Much']).toBe(2);
+    expect(counts['Other']).toBe(2);
+    expect(Object.keys(counts).some((k) => k.startsWith('Other:'))).toBe(false);
+  });
+
+  it('keeps a reason that is not in the pick list as its own category, sorted by count', () => {
+    const list = countPassReasonCategories(['Wrong geo', 'Wrong geo', 'Timing']);
+    expect(list[0]).toEqual({ category: 'Wrong geo', count: 2 });
+    expect(list[1]).toEqual({ category: 'Timing', count: 1 });
   });
 });

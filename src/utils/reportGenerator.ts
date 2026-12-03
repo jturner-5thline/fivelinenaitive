@@ -1,4 +1,4 @@
-import { passReasonCategories } from '@/lib/passReasons';
+import { countPassReasonCategories } from '@/lib/passReasons';
 import jsPDF from 'jspdf';
 import autoTable from 'jspdf-autotable';
 import { Deal, DealStatus, STAGE_CONFIG, STATUS_CONFIG, ENGAGEMENT_TYPE_CONFIG } from '@/types/deal';
@@ -528,15 +528,11 @@ export const generatePassAnalysisReport = (
   exportFormat: 'pdf' | 'csv' | 'xlsx'
 ): void => {
   // Collect all pass reasons
-  const passReasons: Record<string, number> = {};
   const passedLenders: { lender: string; deal: string; reason: string }[] = [];
 
   deals.forEach(deal => {
     deal.lenders?.forEach(lender => {
       if (lender.trackingStatus === 'passed' && lender.passReason) {
-        passReasonCategories(lender.passReason).forEach((category) => {
-          passReasons[category] = (passReasons[category] || 0) + 1;
-        });
         passedLenders.push({
           lender: lender.name,
           deal: deal.company,
@@ -563,20 +559,19 @@ export const generatePassAnalysisReport = (
   doc.text('Pass Reason Analysis', 14, yPos);
   yPos += 10;
 
-  const totalPasses = Object.values(passReasons).reduce((a, b) => a + b, 0);
+  const reasonCounts = countPassReasonCategories(passedLenders.map(p => p.reason));
+  const totalPasses = reasonCounts.reduce((a, b) => a + b.count, 0);
   doc.setFontSize(10);
   doc.setTextColor(100, 100, 100);
   doc.text(`${totalPasses} total passes analyzed across ${deals.length} deals`, 14, yPos);
   yPos += 10;
 
   // Reason breakdown
-  const reasonData = Object.entries(passReasons)
-    .sort((a, b) => b[1] - a[1])
-    .map(([reason, count]) => [
-      reason,
-      count.toString(),
-      formatPercent((count / totalPasses) * 100),
-    ]);
+  const reasonData = reasonCounts.map(({ category, count }) => [
+    category,
+    count.toString(),
+    formatPercent(totalPasses > 0 ? (count / totalPasses) * 100 : 0),
+  ]);
 
   autoTable(doc, {
     startY: yPos,
