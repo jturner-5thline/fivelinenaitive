@@ -1,6 +1,7 @@
 import { defineTool } from "@lovable.dev/mcp-js";
 import { z } from "zod";
 import { supabaseForUser, requireAuth, textResult, errorResult } from "../supabase";
+import { NEW_TERM_COLUMNS, RATE_TYPES } from "@/lib/deals/termSheet";
 
 /**
  * Edits one funding source's row on a deal (deal_lenders) — never the
@@ -18,6 +19,22 @@ const fieldSchema = {
   quote_rate: z.number().finite().nullable().optional(),
   quote_term: z.string().max(200).nullable().optional(),
   pass_reason: z.string().max(2000).nullable().optional(),
+  // Term sheet (see src/lib/deals/termSheet.ts). Percent fields are percentage points (11 = 11%).
+  facility_type: z.string().trim().min(1).max(100).nullable().optional().describe("Term loan, Delayed-draw term loan, Revolver, ABL, AR facility, Factoring, CAPEX/equipment, MRR line, Revenue-based, Other"),
+  tranches: z.string().max(500).nullable().optional(),
+  rate_type: z.enum(RATE_TYPES).nullable().optional().describe("fixed: quote_rate is the fixed rate. floating: use rate_index + rate_spread; quote_rate may hold the current all-in rate."),
+  rate_index: z.string().trim().min(1).max(100).nullable().optional().describe("Floating only, e.g. SOFR, Prime"),
+  rate_spread: z.number().finite().min(0).max(1000).nullable().optional().describe("Floating only: spread over the index, in %"),
+  interest_only_months: z.number().int().min(0).max(600).nullable().optional(),
+  advance_rate: z.number().finite().min(0).max(1000).nullable().optional().describe("Advance rate in %"),
+  origination_fee: z.number().finite().min(0).max(1000).nullable().optional().describe("Origination / closing fee, in %"),
+  unused_line_fee: z.number().finite().min(0).max(1000).nullable().optional().describe("Unused line fee, in %"),
+  exit_fee: z.number().finite().min(0).max(1000).nullable().optional().describe("Exit / success fee, in %"),
+  prepayment_terms: z.string().max(500).nullable().optional(),
+  personal_guarantee: z.boolean().nullable().optional(),
+  covenants: z.string().max(2000).nullable().optional(),
+  warrants: z.boolean().nullable().optional(),
+  warrant_coverage: z.string().max(500).nullable().optional(),
   submitted_at: z.string().datetime({ offset: true }).nullable().optional(),
   approved_at: z.string().datetime({ offset: true }).nullable().optional(),
   passed_at: z.string().datetime({ offset: true }).nullable().optional(),
@@ -36,7 +53,7 @@ const itemSchema = z.object({
 });
 type Item = z.infer<typeof itemSchema>;
 export const TIMESTAMP_FIELDS = ["submitted_at", "approved_at", "passed_at", "declined_at", "excluded_at", "on_hold_at", "on_deck_at", "last_status_change_at"] as const;
-const EDITABLE = ["stage", "tracking_status", "tags", "quote_amount", "quote_rate", "quote_term", "pass_reason", ...TIMESTAMP_FIELDS, "selected_contact_id"] as const;
+const EDITABLE = ["stage", "tracking_status", "tags", "quote_amount", "quote_rate", "quote_term", "pass_reason", ...TIMESTAMP_FIELDS, "selected_contact_id", ...NEW_TERM_COLUMNS] as const;
 
 /** Timestamps are written verbatim (no now() stamping) when preserve_timestamps is set or any timestamp is supplied. */
 export function useRawTimestamps(item: Item): boolean {
@@ -65,7 +82,7 @@ export default defineTool({
   name: "update_deal_lender",
   title: "Update funding source on deal",
   description:
-    "Edit one funding source's deal-specific row (notes, stage, tracking_status, tags, quote fields, pass_reason, status timestamps submitted_at/approved_at/passed_at/declined_at/excluded_at/on_hold_at/on_deck_at/last_status_change_at as ISO or null to clear, selected_contact_id = a lender_contacts id of that lender or null) without touching the master lender directory. preserve_timestamps:true stops a stage change from stamping now(). Target by deal_id + lender_id (master lender id) or deal_lender_id; or pass `updates` (up to 100). response_mode compact returns only lender_id, deal_lender_id, outcome, stage. Never creates rows.",
+    "Edit one funding source's deal-specific row (notes, stage, tracking_status, tags, quote fields (quote_amount = facility amount, quote_rate, quote_term = maturity), term-sheet fields (facility_type, tranches, rate_type fixed|floating, rate_index, rate_spread, interest_only_months, advance_rate, origination_fee, unused_line_fee, exit_fee, prepayment_terms, personal_guarantee, covenants, warrants, warrant_coverage; percents as numbers, null clears; terms_updated_at is set automatically), pass_reason, status timestamps submitted_at/approved_at/passed_at/declined_at/excluded_at/on_hold_at/on_deck_at/last_status_change_at as ISO or null to clear, selected_contact_id = a lender_contacts id of that lender or null) without touching the master lender directory. preserve_timestamps:true stops a stage change from stamping now(). Target by deal_id + lender_id (master lender id) or deal_lender_id; or pass `updates` (up to 100). response_mode compact returns only lender_id, deal_lender_id, outcome, stage. Never creates rows.",
   inputSchema: {
     deal_id: z.string().uuid(),
     lender_id: z.string().uuid().optional(),

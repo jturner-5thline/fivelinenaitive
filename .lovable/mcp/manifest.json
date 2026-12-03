@@ -6428,7 +6428,7 @@
       {
         "name": "update_deal_lender",
         "title": "Update funding source on deal",
-        "description": "Edit one funding source's deal-specific row (notes, stage, tracking_status, tags, quote fields, pass_reason, status timestamps submitted_at/approved_at/passed_at/declined_at/excluded_at/on_hold_at/on_deck_at/last_status_change_at as ISO or null to clear, selected_contact_id = a lender_contacts id of that lender or null) without touching the master lender directory. preserve_timestamps:true stops a stage change from stamping now(). Target by deal_id + lender_id (master lender id) or deal_lender_id; or pass `updates` (up to 100). response_mode compact returns only lender_id, deal_lender_id, outcome, stage. Never creates rows.",
+        "description": "Edit one funding source's deal-specific row (notes, stage, tracking_status, tags, quote fields (quote_amount = facility amount, quote_rate, quote_term = maturity), term-sheet fields (facility_type, tranches, rate_type fixed|floating, rate_index, rate_spread, interest_only_months, advance_rate, origination_fee, unused_line_fee, exit_fee, prepayment_terms, personal_guarantee, covenants, warrants, warrant_coverage; percents as numbers, null clears; terms_updated_at is set automatically), pass_reason, status timestamps submitted_at/approved_at/passed_at/declined_at/excluded_at/on_hold_at/on_deck_at/last_status_change_at as ISO or null to clear, selected_contact_id = a lender_contacts id of that lender or null) without touching the master lender directory. preserve_timestamps:true stops a stage change from stamping now(). Target by deal_id + lender_id (master lender id) or deal_lender_id; or pass `updates` (up to 100). response_mode compact returns only lender_id, deal_lender_id, outcome, stage. Never creates rows.",
         "annotations": {
           "readOnlyHint": false,
           "destructiveHint": false,
@@ -6525,6 +6525,180 @@
                 {
                   "type": "string",
                   "maxLength": 2000
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "facility_type": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 100
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Term loan, Delayed-draw term loan, Revolver, ABL, AR facility, Factoring, CAPEX/equipment, MRR line, Revenue-based, Other"
+            },
+            "tranches": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "maxLength": 500
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "rate_type": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "enum": [
+                    "fixed",
+                    "floating"
+                  ]
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "fixed: quote_rate is the fixed rate. floating: use rate_index + rate_spread; quote_rate may hold the current all-in rate."
+            },
+            "rate_index": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 100
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Floating only, e.g. SOFR, Prime"
+            },
+            "rate_spread": {
+              "anyOf": [
+                {
+                  "type": "number",
+                  "minimum": 0,
+                  "maximum": 1000
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Floating only: spread over the index, in %"
+            },
+            "interest_only_months": {
+              "anyOf": [
+                {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 600
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "advance_rate": {
+              "anyOf": [
+                {
+                  "type": "number",
+                  "minimum": 0,
+                  "maximum": 1000
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Advance rate in %"
+            },
+            "origination_fee": {
+              "anyOf": [
+                {
+                  "type": "number",
+                  "minimum": 0,
+                  "maximum": 1000
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Origination / closing fee, in %"
+            },
+            "unused_line_fee": {
+              "anyOf": [
+                {
+                  "type": "number",
+                  "minimum": 0,
+                  "maximum": 1000
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Unused line fee, in %"
+            },
+            "exit_fee": {
+              "anyOf": [
+                {
+                  "type": "number",
+                  "minimum": 0,
+                  "maximum": 1000
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Exit / success fee, in %"
+            },
+            "prepayment_terms": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "maxLength": 500
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "personal_guarantee": {
+              "type": [
+                "boolean",
+                "null"
+              ]
+            },
+            "covenants": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "maxLength": 2000
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "warrants": {
+              "type": [
+                "boolean",
+                "null"
+              ]
+            },
+            "warrant_coverage": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "maxLength": 500
                 },
                 {
                   "type": "null"
@@ -6672,6 +6846,51 @@
                   },
                   "pass_reason": {
                     "$ref": "#/properties/pass_reason"
+                  },
+                  "facility_type": {
+                    "$ref": "#/properties/facility_type"
+                  },
+                  "tranches": {
+                    "$ref": "#/properties/tranches"
+                  },
+                  "rate_type": {
+                    "$ref": "#/properties/rate_type"
+                  },
+                  "rate_index": {
+                    "$ref": "#/properties/rate_index"
+                  },
+                  "rate_spread": {
+                    "$ref": "#/properties/rate_spread"
+                  },
+                  "interest_only_months": {
+                    "$ref": "#/properties/interest_only_months"
+                  },
+                  "advance_rate": {
+                    "$ref": "#/properties/advance_rate"
+                  },
+                  "origination_fee": {
+                    "$ref": "#/properties/origination_fee"
+                  },
+                  "unused_line_fee": {
+                    "$ref": "#/properties/unused_line_fee"
+                  },
+                  "exit_fee": {
+                    "$ref": "#/properties/exit_fee"
+                  },
+                  "prepayment_terms": {
+                    "$ref": "#/properties/prepayment_terms"
+                  },
+                  "personal_guarantee": {
+                    "$ref": "#/properties/personal_guarantee"
+                  },
+                  "covenants": {
+                    "$ref": "#/properties/covenants"
+                  },
+                  "warrants": {
+                    "$ref": "#/properties/warrants"
+                  },
+                  "warrant_coverage": {
+                    "$ref": "#/properties/warrant_coverage"
                   },
                   "submitted_at": {
                     "$ref": "#/properties/submitted_at"
@@ -7098,7 +7317,7 @@
       {
         "name": "list_deal_funding_sources",
         "title": "List deal funding sources / lenders",
-        "description": "List funding sources (lenders) attached to deals — the same records shown in a deal's Funding Sources tab. Pass deal_id to scope to one deal, or omit it to return funding sources across ALL deals and ALL pipelines the caller can see (RLS scoped). Optional filters: deal_query (substring of the deal/company name), pipeline_id, tracking_status, stage, lender_name. Each row returns the funding source name, funding_source_type (lender_type from the master directory, e.g. senior debt / sub debt / mezzanine / equity), loan_types, commitment/quote amount, rate and term, stage + tracking bucket (active, on-deck, on-hold, passed, excluded) as status, pass reason, status-change timestamps, and the linked deal_id / deal_name / pipeline_id. Capital-stack position is not tracked as a discrete field; funding_source_type and loan_types are the closest available signal. Results are paginated: the response returns total_count, returned, offset, next_offset and has_more — keep calling with next_offset until has_more is false to cover the entire book.",
+        "description": "List funding sources (lenders) attached to deals — the same records shown in a deal's Funding Sources tab. Pass deal_id to scope to one deal, or omit it to return funding sources across ALL deals and ALL pipelines the caller can see (RLS scoped). Optional filters: deal_query (substring of the deal/company name), pipeline_id, tracking_status, stage, lender_name. Each row returns the funding source name, funding_source_type (lender_type from the master directory, e.g. senior debt / sub debt / mezzanine / equity), loan_types, commitment/quote amount, rate and term, the structured term-sheet fields (facility_type, tranches, rate_type, rate_index, rate_spread, interest_only_months, advance_rate, origination_fee, unused_line_fee, exit_fee, prepayment_terms, personal_guarantee, covenants, warrants, warrant_coverage, terms_updated_at), stage + tracking bucket (active, on-deck, on-hold, passed, excluded) as status, pass reason, status-change timestamps, and the linked deal_id / deal_name / pipeline_id. Capital-stack position is not tracked as a discrete field; funding_source_type and loan_types are the closest available signal. Results are paginated: the response returns total_count, returned, offset, next_offset and has_more — keep calling with next_offset until has_more is false to cover the entire book.",
         "annotations": {
           "readOnlyHint": true,
           "idempotentHint": true,

@@ -13,6 +13,7 @@ import { HubSpotDealBadge } from '@/components/integrations/hubspot/HubSpotDealB
 import { LenderFlagIndicator, LenderNotesPopover } from '@/components/lenders/LenderNotesPopover';
 import { LenderCommsTimeline } from '@/components/lenders/LenderCommsTimeline';
 import { DealLenderContactPicker } from '@/components/deal/DealLenderContactPicker';
+import { LenderTermSheetSection, LenderTermSummary } from '@/components/deal/LenderTermSheetSection';
 import { LenderHistoryHint } from '@/components/deal/LenderHistoryHint';
 import { FundingSourceMixPie } from '@/components/deal/FundingSourceMixPie';
 import { useRequestStatusChange } from '@/components/deal/StatusChangeGate';
@@ -5806,6 +5807,7 @@ export default function DealDetail() {
                                       >
                                         {lender.name}
                                       </button>
+                                        <LenderTermSummary dealId={deal.id} dealLenderId={lender.id} />
                                         <LenderNoteTimestamp
                                           updatedAt={lender.notesUpdatedAt}
                                           additionalDates={[
@@ -6228,6 +6230,7 @@ export default function DealDetail() {
                                               >
                                                 {lender.name}
                                               </button>
+                                               <LenderTermSummary dealId={deal.id} dealLenderId={lender.id} />
                                                <LenderNoteTimestamp
                                                  updatedAt={lender.notesUpdatedAt}
                                                  additionalDates={[
@@ -7035,6 +7038,14 @@ export default function DealDetail() {
                             title: masterLender?.contact_title ?? null,
                             email: masterLender?.email ?? null,
                           }}
+                        />
+
+                        {/* Term sheet */}
+                        <LenderTermSheetSection
+                          key={dealLender.id}
+                          dealId={deal.id}
+                          dealLenderId={dealLender.id}
+                          isTermSheetStage={dealLender.stage === 'term-sheets' || /term sheet/i.test(currentStage?.label ?? '')}
                         />
 
                         {/* Notes — larger */}

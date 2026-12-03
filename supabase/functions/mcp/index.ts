@@ -10309,6 +10309,35 @@ var add_lender_to_deal_default = defineTool80({
 init_define_import_meta_env();
 import { defineTool as defineTool81 } from "npm:@lovable.dev/mcp-js@3.0.0";
 import { z as z85 } from "npm:zod@^3.23.0";
+
+// src/lib/deals/termSheet.ts
+init_define_import_meta_env();
+
+// src/lib/formatters/currency.ts
+init_define_import_meta_env();
+
+// src/lib/deals/termSheet.ts
+var RATE_TYPES = ["fixed", "floating"];
+var NEW_TERM_COLUMNS = [
+  "facility_type",
+  "tranches",
+  "rate_type",
+  "rate_index",
+  "rate_spread",
+  "interest_only_months",
+  "advance_rate",
+  "origination_fee",
+  "unused_line_fee",
+  "exit_fee",
+  "prepayment_terms",
+  "personal_guarantee",
+  "covenants",
+  "warrants",
+  "warrant_coverage"
+];
+var TERM_COLUMNS = ["quote_amount", "quote_rate", "quote_term", ...NEW_TERM_COLUMNS];
+
+// src/lib/mcp/tools/update-deal-lender.ts
 var fieldSchema = {
   notes: z85.string().max(1e4).nullable().optional(),
   mode: z85.enum(["replace", "append", "prepend"]).default("replace"),
@@ -10319,6 +10348,22 @@ var fieldSchema = {
   quote_rate: z85.number().finite().nullable().optional(),
   quote_term: z85.string().max(200).nullable().optional(),
   pass_reason: z85.string().max(2e3).nullable().optional(),
+  // Term sheet (see src/lib/deals/termSheet.ts). Percent fields are percentage points (11 = 11%).
+  facility_type: z85.string().trim().min(1).max(100).nullable().optional().describe("Term loan, Delayed-draw term loan, Revolver, ABL, AR facility, Factoring, CAPEX/equipment, MRR line, Revenue-based, Other"),
+  tranches: z85.string().max(500).nullable().optional(),
+  rate_type: z85.enum(RATE_TYPES).nullable().optional().describe("fixed: quote_rate is the fixed rate. floating: use rate_index + rate_spread; quote_rate may hold the current all-in rate."),
+  rate_index: z85.string().trim().min(1).max(100).nullable().optional().describe("Floating only, e.g. SOFR, Prime"),
+  rate_spread: z85.number().finite().min(0).max(1e3).nullable().optional().describe("Floating only: spread over the index, in %"),
+  interest_only_months: z85.number().int().min(0).max(600).nullable().optional(),
+  advance_rate: z85.number().finite().min(0).max(1e3).nullable().optional().describe("Advance rate in %"),
+  origination_fee: z85.number().finite().min(0).max(1e3).nullable().optional().describe("Origination / closing fee, in %"),
+  unused_line_fee: z85.number().finite().min(0).max(1e3).nullable().optional().describe("Unused line fee, in %"),
+  exit_fee: z85.number().finite().min(0).max(1e3).nullable().optional().describe("Exit / success fee, in %"),
+  prepayment_terms: z85.string().max(500).nullable().optional(),
+  personal_guarantee: z85.boolean().nullable().optional(),
+  covenants: z85.string().max(2e3).nullable().optional(),
+  warrants: z85.boolean().nullable().optional(),
+  warrant_coverage: z85.string().max(500).nullable().optional(),
   submitted_at: z85.string().datetime({ offset: true }).nullable().optional(),
   approved_at: z85.string().datetime({ offset: true }).nullable().optional(),
   passed_at: z85.string().datetime({ offset: true }).nullable().optional(),
@@ -10336,7 +10381,7 @@ var itemSchema = z85.object({
   ...fieldSchema
 });
 var TIMESTAMP_FIELDS = ["submitted_at", "approved_at", "passed_at", "declined_at", "excluded_at", "on_hold_at", "on_deck_at", "last_status_change_at"];
-var EDITABLE = ["stage", "tracking_status", "tags", "quote_amount", "quote_rate", "quote_term", "pass_reason", ...TIMESTAMP_FIELDS, "selected_contact_id"];
+var EDITABLE = ["stage", "tracking_status", "tags", "quote_amount", "quote_rate", "quote_term", "pass_reason", ...TIMESTAMP_FIELDS, "selected_contact_id", ...NEW_TERM_COLUMNS];
 function useRawTimestamps(item2) {
   return item2.preserve_timestamps === true || TIMESTAMP_FIELDS.some((k) => item2[k] !== void 0);
 }
@@ -10363,7 +10408,7 @@ function buildUpdates(row, item2) {
 var update_deal_lender_default = defineTool81({
   name: "update_deal_lender",
   title: "Update funding source on deal",
-  description: "Edit one funding source's deal-specific row (notes, stage, tracking_status, tags, quote fields, pass_reason, status timestamps submitted_at/approved_at/passed_at/declined_at/excluded_at/on_hold_at/on_deck_at/last_status_change_at as ISO or null to clear, selected_contact_id = a lender_contacts id of that lender or null) without touching the master lender directory. preserve_timestamps:true stops a stage change from stamping now(). Target by deal_id + lender_id (master lender id) or deal_lender_id; or pass `updates` (up to 100). response_mode compact returns only lender_id, deal_lender_id, outcome, stage. Never creates rows.",
+  description: "Edit one funding source's deal-specific row (notes, stage, tracking_status, tags, quote fields (quote_amount = facility amount, quote_rate, quote_term = maturity), term-sheet fields (facility_type, tranches, rate_type fixed|floating, rate_index, rate_spread, interest_only_months, advance_rate, origination_fee, unused_line_fee, exit_fee, prepayment_terms, personal_guarantee, covenants, warrants, warrant_coverage; percents as numbers, null clears; terms_updated_at is set automatically), pass_reason, status timestamps submitted_at/approved_at/passed_at/declined_at/excluded_at/on_hold_at/on_deck_at/last_status_change_at as ISO or null to clear, selected_contact_id = a lender_contacts id of that lender or null) without touching the master lender directory. preserve_timestamps:true stops a stage change from stamping now(). Target by deal_id + lender_id (master lender id) or deal_lender_id; or pass `updates` (up to 100). response_mode compact returns only lender_id, deal_lender_id, outcome, stage. Never creates rows.",
   inputSchema: {
     deal_id: z85.string().uuid(),
     lender_id: z85.string().uuid().optional(),
@@ -10806,7 +10851,7 @@ import { z as z94 } from "npm:zod@^3.23.0";
 var list_deal_funding_sources_default = defineTool90({
   name: "list_deal_funding_sources",
   title: "List deal funding sources / lenders",
-  description: "List funding sources (lenders) attached to deals \u2014 the same records shown in a deal's Funding Sources tab. Pass deal_id to scope to one deal, or omit it to return funding sources across ALL deals and ALL pipelines the caller can see (RLS scoped). Optional filters: deal_query (substring of the deal/company name), pipeline_id, tracking_status, stage, lender_name. Each row returns the funding source name, funding_source_type (lender_type from the master directory, e.g. senior debt / sub debt / mezzanine / equity), loan_types, commitment/quote amount, rate and term, stage + tracking bucket (active, on-deck, on-hold, passed, excluded) as status, pass reason, status-change timestamps, and the linked deal_id / deal_name / pipeline_id. Capital-stack position is not tracked as a discrete field; funding_source_type and loan_types are the closest available signal. Results are paginated: the response returns total_count, returned, offset, next_offset and has_more \u2014 keep calling with next_offset until has_more is false to cover the entire book.",
+  description: "List funding sources (lenders) attached to deals \u2014 the same records shown in a deal's Funding Sources tab. Pass deal_id to scope to one deal, or omit it to return funding sources across ALL deals and ALL pipelines the caller can see (RLS scoped). Optional filters: deal_query (substring of the deal/company name), pipeline_id, tracking_status, stage, lender_name. Each row returns the funding source name, funding_source_type (lender_type from the master directory, e.g. senior debt / sub debt / mezzanine / equity), loan_types, commitment/quote amount, rate and term, the structured term-sheet fields (facility_type, tranches, rate_type, rate_index, rate_spread, interest_only_months, advance_rate, origination_fee, unused_line_fee, exit_fee, prepayment_terms, personal_guarantee, covenants, warrants, warrant_coverage, terms_updated_at), stage + tracking bucket (active, on-deck, on-hold, passed, excluded) as status, pass reason, status-change timestamps, and the linked deal_id / deal_name / pipeline_id. Capital-stack position is not tracked as a discrete field; funding_source_type and loan_types are the closest available signal. Results are paginated: the response returns total_count, returned, offset, next_offset and has_more \u2014 keep calling with next_offset until has_more is false to cover the entire book.",
   inputSchema: {
     deal_id: z94.string().uuid().optional().describe("Optional. Omit to return funding sources across all deals."),
     deal_query: z94.string().trim().min(1).max(200).optional().describe("Substring filter on the deal/company name."),
@@ -10844,7 +10889,7 @@ var list_deal_funding_sources_default = defineTool90({
       if (dealIds.length === 0) return textResult([], { count: 0, total_count: 0, has_more: false, next_offset: null });
     }
     let q = sb.from("deal_lenders").select(
-      "id, deal_id, name, stage, substage, tracking_status, tags, score, notes, pass_reason, quote_amount, quote_rate, quote_term, submitted_at, approved_at, declined_at, passed_at, on_deck_at, on_hold_at, excluded_at, last_status_change_at, last_contact_at, master_lender_id, selected_contact_id, created_at, updated_at, master_lenders:master_lender_id(id, name, lender_type, tier, loan_types), deals:deal_id(id, company, company_id, pipeline_id, stage, status)",
+      "id, deal_id, name, stage, substage, tracking_status, tags, score, notes, pass_reason, quote_amount, quote_rate, quote_term, facility_type, tranches, rate_type, rate_index, rate_spread, interest_only_months, advance_rate, origination_fee, unused_line_fee, exit_fee, prepayment_terms, personal_guarantee, covenants, warrants, warrant_coverage, terms_updated_at, submitted_at, approved_at, declined_at, passed_at, on_deck_at, on_hold_at, excluded_at, last_status_change_at, last_contact_at, master_lender_id, selected_contact_id, created_at, updated_at, master_lenders:master_lender_id(id, name, lender_type, tier, loan_types), deals:deal_id(id, company, company_id, pipeline_id, stage, status)",
       { count: "exact" }
     ).order("last_status_change_at", { ascending: false, nullsFirst: false }).order("id", { ascending: true }).range(offset, offset + limit - 1);
     if (deal_id) q = q.eq("deal_id", deal_id);

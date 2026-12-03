@@ -11150,12 +11150,17 @@ export type Database = {
       }
       deal_lenders: {
         Row: {
+          advance_rate: number | null
           approved_at: string | null
+          covenants: string | null
           created_at: string
           deal_id: string
           declined_at: string | null
           excluded_at: string | null
+          exit_fee: number | null
+          facility_type: string | null
           id: string
+          interest_only_months: number | null
           last_contact_at: string | null
           last_status_change_at: string | null
           master_lender_id: string | null
@@ -11163,28 +11168,44 @@ export type Database = {
           notes: string | null
           on_deck_at: string | null
           on_hold_at: string | null
+          origination_fee: number | null
           pass_reason: string | null
           passed_at: string | null
+          personal_guarantee: boolean | null
+          prepayment_terms: string | null
           quote_amount: number | null
           quote_rate: number | null
           quote_term: string | null
+          rate_index: string | null
+          rate_spread: number | null
+          rate_type: string | null
           score: number | null
           selected_contact_id: string | null
           stage: string
           submitted_at: string | null
           substage: string | null
           tags: string[]
+          terms_updated_at: string | null
           tracking_status: string | null
+          tranches: string | null
+          unused_line_fee: number | null
           updated_at: string
+          warrant_coverage: string | null
+          warrants: boolean | null
         }
         ComputedFields: never
         Insert: {
+          advance_rate?: number | null
           approved_at?: string | null
+          covenants?: string | null
           created_at?: string
           deal_id: string
           declined_at?: string | null
           excluded_at?: string | null
+          exit_fee?: number | null
+          facility_type?: string | null
           id?: string
+          interest_only_months?: number | null
           last_contact_at?: string | null
           last_status_change_at?: string | null
           master_lender_id?: string | null
@@ -11192,27 +11213,43 @@ export type Database = {
           notes?: string | null
           on_deck_at?: string | null
           on_hold_at?: string | null
+          origination_fee?: number | null
           pass_reason?: string | null
           passed_at?: string | null
+          personal_guarantee?: boolean | null
+          prepayment_terms?: string | null
           quote_amount?: number | null
           quote_rate?: number | null
           quote_term?: string | null
+          rate_index?: string | null
+          rate_spread?: number | null
+          rate_type?: string | null
           score?: number | null
           selected_contact_id?: string | null
           stage?: string
           submitted_at?: string | null
           substage?: string | null
           tags?: string[]
+          terms_updated_at?: string | null
           tracking_status?: string | null
+          tranches?: string | null
+          unused_line_fee?: number | null
           updated_at?: string
+          warrant_coverage?: string | null
+          warrants?: boolean | null
         }
         Update: {
+          advance_rate?: number | null
           approved_at?: string | null
+          covenants?: string | null
           created_at?: string
           deal_id?: string
           declined_at?: string | null
           excluded_at?: string | null
+          exit_fee?: number | null
+          facility_type?: string | null
           id?: string
+          interest_only_months?: number | null
           last_contact_at?: string | null
           last_status_change_at?: string | null
           master_lender_id?: string | null
@@ -11220,19 +11257,30 @@ export type Database = {
           notes?: string | null
           on_deck_at?: string | null
           on_hold_at?: string | null
+          origination_fee?: number | null
           pass_reason?: string | null
           passed_at?: string | null
+          personal_guarantee?: boolean | null
+          prepayment_terms?: string | null
           quote_amount?: number | null
           quote_rate?: number | null
           quote_term?: string | null
+          rate_index?: string | null
+          rate_spread?: number | null
+          rate_type?: string | null
           score?: number | null
           selected_contact_id?: string | null
           stage?: string
           submitted_at?: string | null
           substage?: string | null
           tags?: string[]
+          terms_updated_at?: string | null
           tracking_status?: string | null
+          tranches?: string | null
+          unused_line_fee?: number | null
           updated_at?: string
+          warrant_coverage?: string | null
+          warrants?: boolean | null
         }
         Relationships: [
           {
@@ -32889,12 +32937,17 @@ export type Database = {
           p_raw?: boolean
         }
         Returns: {
+          advance_rate: number | null
           approved_at: string | null
+          covenants: string | null
           created_at: string
           deal_id: string
           declined_at: string | null
           excluded_at: string | null
+          exit_fee: number | null
+          facility_type: string | null
           id: string
+          interest_only_months: number | null
           last_contact_at: string | null
           last_status_change_at: string | null
           master_lender_id: string | null
@@ -32902,19 +32955,30 @@ export type Database = {
           notes: string | null
           on_deck_at: string | null
           on_hold_at: string | null
+          origination_fee: number | null
           pass_reason: string | null
           passed_at: string | null
+          personal_guarantee: boolean | null
+          prepayment_terms: string | null
           quote_amount: number | null
           quote_rate: number | null
           quote_term: string | null
+          rate_index: string | null
+          rate_spread: number | null
+          rate_type: string | null
           score: number | null
           selected_contact_id: string | null
           stage: string
           submitted_at: string | null
           substage: string | null
           tags: string[]
+          terms_updated_at: string | null
           tracking_status: string | null
+          tranches: string | null
+          unused_line_fee: number | null
           updated_at: string
+          warrant_coverage: string | null
+          warrants: boolean | null
         }
         SetofOptions: {
           from: "*"
