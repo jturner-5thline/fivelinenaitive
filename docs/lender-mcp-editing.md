@@ -8,7 +8,7 @@ Verified: 39 MCP tests, saved disposable PostgreSQL assertions (text modes/lengt
 
 ## Important limitations
 
-- Tools preserve **existing permissions**, not universal write access. Author-only notes and administrator-only sync records remain restricted. Several requested tables have no existing DELETE, UPDATE or INSERT policy, so those operations return permission errors rather than widening access. In particular fit/disqualification/pass-detection/pass-pattern deletes, sync-request create/delete, sync-decision update/delete and dismissal updates can be unavailable under current RLS. A tool in the catalog is not a grant.
+- Tools preserve **existing permissions**, not universal write access. Author-only notes and administrator-only sync records remain restricted. Several requested tables have no existing DELETE, UPDATE or INSERT policy, so those operations return permission errors rather than widening access. In particular fit/disqualification/pass-detection/pass-pattern deletes, sync-request create/delete, sync-decision update/delete and history-warning dismissal updates can be unavailable under current RLS. Duplicate-dismissal updates are allowed for workspace members (Dec 2026), who could already create and delete them. A tool in the catalog is not a grant.
 - `lender_notes_history` stores **deal-specific** notes and requires a deal_lender_id. Directory note edits/deletes are instead preserved in the new tenant-scoped, append-only `lender_master_note_history`; existing deal-note history remains unchanged.
 - `delete_lender` is a **soft archive** (`active=false`). Related rows and storage are preserved. Deal-linked archive requires force:true and existing deletion permission.
 - Merge is all-or-nothing and refuses duplicate deal links, two primary contacts, unique conflicts, inaccessible rows, computed-analytics references, or remaining operational/array references. It does not silently drop conflicts or rewrite tasks, analytics, queues or agents. Attachment paths remain unchanged. Non-empty kept values (including false and zero) win; source values are retained in the deletion audit. Lenders with unsupported references must resolve them before merge.
@@ -37,6 +37,12 @@ Supply exactly one of content_base64 (optional data-URL prefix accepted) or a pu
 ### Related tables
 
 Each requested table has create/update/delete tools (singular names, e.g. update_lender_pass_detection). lender_id identifies the parent; record_id identifies updates/deletes. Identity, tenancy, actor and review timestamps are server-derived, never caller-writable. source/change_reason are accepted. Confirmed/dismissed detection status stamps the verified caller. describe_schema returns actual columns and editable contracts. Computed analytics remain read-only.
+
+### Engagement deletes and duplicate dismissals (Dec 2026)
+
+`delete_lender_engagement` takes `engagement_id` or `engagement_ids` (max 50, all-or-nothing) plus `confirm:true`, `source` and `change_reason`. Only the author or an admin can delete; each removed row is stored in full as one `lender_audit_logs.old_value` on its funding source.
+
+`update_lender_duplicate_dismissal` / `delete_lender_duplicate_dismissal` look the record up by `record_id`; `lender_id` may be any lender in `lender_ids`. Updates need at least 2 distinct same-workspace ids and rebuild `dismissal_key`. To re-test: on a disposable local PostgreSQL apply `sql/lender-engagement-dismissal-fixture.sql`, the `mcp_engagement_delete_dismissal_lookup` migration, then `sql/lender-engagement-dismissal.sql` with ON_ERROR_STOP=1.
 
 ## Re-running isolated SQL tests
 

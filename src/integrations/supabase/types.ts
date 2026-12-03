@@ -32785,6 +32785,15 @@ export type Database = {
         }
         Returns: Json
       }
+      mcp_delete_lender_engagements: {
+        Args: {
+          p_change_reason?: string
+          p_confirm?: boolean
+          p_engagement_ids: string[]
+          p_source?: string
+        }
+        Returns: Json
+      }
       mcp_describe_tables: {
         Args: { p_tables: string[] }
         Returns: {

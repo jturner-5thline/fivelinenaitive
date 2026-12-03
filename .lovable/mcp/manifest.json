@@ -1649,6 +1649,56 @@
         "outputSchema": null
       },
       {
+        "name": "delete_lender_engagement",
+        "title": "Delete a funding source engagement",
+        "description": "Permanently delete one lender_engagements row by engagement_id, or up to 50 by engagement_ids (all-or-nothing: if any id is missing or not deletable, nothing is deleted). Acts as the caller under existing RLS: only the person who logged an engagement, or an admin, can delete it. An id that is not visible returns \"Record not found or access denied\" and changes nothing. Each deleted row is written in full to lender_audit_logs on its funding source (old_value) with source and change_reason. Requires confirm:true. Returns { deleted: true, engagement } or, for engagement_ids, { deleted: true, count, engagements }.",
+        "annotations": {
+          "readOnlyHint": false,
+          "destructiveHint": true,
+          "idempotentHint": false,
+          "openWorldHint": false
+        },
+        "inputSchema": {
+          "type": "object",
+          "properties": {
+            "engagement_id": {
+              "type": "string",
+              "format": "uuid",
+              "description": "lender_engagements.id (from list_lender_engagements or log_lender_engagement). Use this or engagement_ids, not both."
+            },
+            "engagement_ids": {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "format": "uuid"
+              },
+              "minItems": 1,
+              "maxItems": 50,
+              "description": "Several lender_engagements ids to delete together (max 50), all-or-nothing."
+            },
+            "confirm": {
+              "type": "boolean",
+              "const": true,
+              "description": "Must be true; the delete cannot be undone."
+            },
+            "source": {
+              "type": "string",
+              "maxLength": 1000
+            },
+            "change_reason": {
+              "type": "string",
+              "maxLength": 2000
+            }
+          },
+          "required": [
+            "confirm"
+          ],
+          "additionalProperties": false,
+          "$schema": "http://json-schema.org/draft-07/schema#"
+        },
+        "outputSchema": null
+      },
+      {
         "name": "list_lender_engagements",
         "title": "List funding source engagements",
         "description": "Read lender_engagements (newest first) filtered by lender_id, contact_id, crm_company_id, deal_id, activity_type[], since, until; paginated with total_count/next_offset.",
@@ -10756,7 +10806,7 @@
       {
         "name": "create_lender_duplicate_dismissal",
         "title": "create lender duplicate dismissals",
-        "description": "create a lender_duplicate_dismissals record, acting as the caller under existing RLS. Writable fields: dismissal_key, lender_ids. Does not write identity, company/tenant, author/reviewer, lender ownership, timestamps or computed fields. lender_id scopes the record; server derives ownership and actor. Every changed field is audited transactionally in lender_audit_logs with source/change_reason. Existing author/admin-only restrictions remain; insufficient permissions return errors. Deletes require confirm:true; missing rows never silently succeed. No FLEx calls.",
+        "description": "create a lender_duplicate_dismissals record, acting as the caller under existing RLS. Writable fields: dismissal_key, lender_ids. Does not write identity, company/tenant, author/reviewer, lender ownership, timestamps or computed fields. lender_id scopes the record; server derives ownership and actor. Update/delete find the record by record_id; lender_id must be any lender in its lender_ids, otherwise the call fails with \"lender_id is not part of this dismissal\". dismissal_key is rebuilt from lender_ids, and the change is audited on every lender in the old and new sets. Every changed field is audited transactionally in lender_audit_logs with source/change_reason. Existing author/admin-only restrictions remain; insufficient permissions return errors. Deletes require confirm:true; missing rows never silently succeed. No FLEx calls.",
         "annotations": {
           "readOnlyHint": false,
           "destructiveHint": false,
@@ -10777,7 +10827,8 @@
             },
             "dismissal_key": {
               "type": "string",
-              "maxLength": 20000
+              "maxLength": 20000,
+              "description": "Derived server-side from lender_ids (sorted ids joined by \"__\"). Omit it; a value that does not match is rejected."
             },
             "lender_ids": {
               "type": "array",
@@ -10785,7 +10836,9 @@
                 "type": "string",
                 "format": "uuid"
               },
-              "maxItems": 100
+              "minItems": 2,
+              "maxItems": 100,
+              "description": "Full set of master_lenders ids for this dismissal: at least 2 distinct ids, all in the caller's workspace. On update it replaces the stored set."
             },
             "source": {
               "type": "string",
@@ -10807,7 +10860,7 @@
       {
         "name": "update_lender_duplicate_dismissal",
         "title": "update lender duplicate dismissals",
-        "description": "update a lender_duplicate_dismissals record, acting as the caller under existing RLS. Writable fields: dismissal_key, lender_ids. Does not write identity, company/tenant, author/reviewer, lender ownership, timestamps or computed fields. lender_id scopes the record; server derives ownership and actor. Every changed field is audited transactionally in lender_audit_logs with source/change_reason. Existing author/admin-only restrictions remain; insufficient permissions return errors. Deletes require confirm:true; missing rows never silently succeed. No FLEx calls.",
+        "description": "update a lender_duplicate_dismissals record, acting as the caller under existing RLS. Writable fields: dismissal_key, lender_ids. Does not write identity, company/tenant, author/reviewer, lender ownership, timestamps or computed fields. lender_id scopes the record; server derives ownership and actor. Update/delete find the record by record_id; lender_id must be any lender in its lender_ids, otherwise the call fails with \"lender_id is not part of this dismissal\". dismissal_key is rebuilt from lender_ids, and the change is audited on every lender in the old and new sets. Every changed field is audited transactionally in lender_audit_logs with source/change_reason. Existing author/admin-only restrictions remain; insufficient permissions return errors. Deletes require confirm:true; missing rows never silently succeed. No FLEx calls.",
         "annotations": {
           "readOnlyHint": false,
           "destructiveHint": false,
@@ -10827,7 +10880,8 @@
             },
             "dismissal_key": {
               "type": "string",
-              "maxLength": 20000
+              "maxLength": 20000,
+              "description": "Derived server-side from lender_ids (sorted ids joined by \"__\"). Omit it; a value that does not match is rejected."
             },
             "lender_ids": {
               "type": "array",
@@ -10835,7 +10889,9 @@
                 "type": "string",
                 "format": "uuid"
               },
-              "maxItems": 100
+              "minItems": 2,
+              "maxItems": 100,
+              "description": "Full set of master_lenders ids for this dismissal: at least 2 distinct ids, all in the caller's workspace. On update it replaces the stored set."
             },
             "source": {
               "type": "string",
@@ -10858,7 +10914,7 @@
       {
         "name": "delete_lender_duplicate_dismissal",
         "title": "delete lender duplicate dismissals",
-        "description": "delete a lender_duplicate_dismissals record, acting as the caller under existing RLS. Writable fields: dismissal_key, lender_ids. Does not write identity, company/tenant, author/reviewer, lender ownership, timestamps or computed fields. lender_id scopes the record; server derives ownership and actor. Every changed field is audited transactionally in lender_audit_logs with source/change_reason. Existing author/admin-only restrictions remain; insufficient permissions return errors. Deletes require confirm:true; missing rows never silently succeed. No FLEx calls.",
+        "description": "delete a lender_duplicate_dismissals record, acting as the caller under existing RLS. Writable fields: dismissal_key, lender_ids. Does not write identity, company/tenant, author/reviewer, lender ownership, timestamps or computed fields. lender_id scopes the record; server derives ownership and actor. Update/delete find the record by record_id; lender_id must be any lender in its lender_ids, otherwise the call fails with \"lender_id is not part of this dismissal\". dismissal_key is rebuilt from lender_ids, and the change is audited on every lender in the old and new sets. Every changed field is audited transactionally in lender_audit_logs with source/change_reason. Existing author/admin-only restrictions remain; insufficient permissions return errors. Deletes require confirm:true; missing rows never silently succeed. No FLEx calls.",
         "annotations": {
           "readOnlyHint": false,
           "destructiveHint": true,
@@ -10902,7 +10958,7 @@
       {
         "name": "create_lender_history_warning_dismissal",
         "title": "create lender history warning dismissals",
-        "description": "create a lender_history_warning_dismissals record, acting as the caller under existing RLS. Writable fields: deal_id. Does not write identity, company/tenant, author/reviewer, lender ownership, timestamps or computed fields. lender_id scopes the record; server derives ownership and actor. Every changed field is audited transactionally in lender_audit_logs with source/change_reason. Existing author/admin-only restrictions remain; insufficient permissions return errors. Deletes require confirm:true; missing rows never silently succeed. No FLEx calls.",
+        "description": "create a lender_history_warning_dismissals record, acting as the caller under existing RLS. Writable fields: deal_id. Does not write identity, company/tenant, author/reviewer, lender ownership, timestamps or computed fields. lender_id scopes the record; server derives ownership and actor. Update/delete find the record by record_id and it must carry this lender's name. Only the user who dismissed a warning can delete it; these records cannot be updated. Every changed field is audited transactionally in lender_audit_logs with source/change_reason. Existing author/admin-only restrictions remain; insufficient permissions return errors. Deletes require confirm:true; missing rows never silently succeed. No FLEx calls.",
         "annotations": {
           "readOnlyHint": false,
           "destructiveHint": false,
@@ -10945,7 +11001,7 @@
       {
         "name": "update_lender_history_warning_dismissal",
         "title": "update lender history warning dismissals",
-        "description": "update a lender_history_warning_dismissals record, acting as the caller under existing RLS. Writable fields: deal_id. Does not write identity, company/tenant, author/reviewer, lender ownership, timestamps or computed fields. lender_id scopes the record; server derives ownership and actor. Every changed field is audited transactionally in lender_audit_logs with source/change_reason. Existing author/admin-only restrictions remain; insufficient permissions return errors. Deletes require confirm:true; missing rows never silently succeed. No FLEx calls.",
+        "description": "update a lender_history_warning_dismissals record, acting as the caller under existing RLS. Writable fields: deal_id. Does not write identity, company/tenant, author/reviewer, lender ownership, timestamps or computed fields. lender_id scopes the record; server derives ownership and actor. Update/delete find the record by record_id and it must carry this lender's name. Only the user who dismissed a warning can delete it; these records cannot be updated. Every changed field is audited transactionally in lender_audit_logs with source/change_reason. Existing author/admin-only restrictions remain; insufficient permissions return errors. Deletes require confirm:true; missing rows never silently succeed. No FLEx calls.",
         "annotations": {
           "readOnlyHint": false,
           "destructiveHint": false,
@@ -10988,7 +11044,7 @@
       {
         "name": "delete_lender_history_warning_dismissal",
         "title": "delete lender history warning dismissals",
-        "description": "delete a lender_history_warning_dismissals record, acting as the caller under existing RLS. Writable fields: deal_id. Does not write identity, company/tenant, author/reviewer, lender ownership, timestamps or computed fields. lender_id scopes the record; server derives ownership and actor. Every changed field is audited transactionally in lender_audit_logs with source/change_reason. Existing author/admin-only restrictions remain; insufficient permissions return errors. Deletes require confirm:true; missing rows never silently succeed. No FLEx calls.",
+        "description": "delete a lender_history_warning_dismissals record, acting as the caller under existing RLS. Writable fields: deal_id. Does not write identity, company/tenant, author/reviewer, lender ownership, timestamps or computed fields. lender_id scopes the record; server derives ownership and actor. Update/delete find the record by record_id and it must carry this lender's name. Only the user who dismissed a warning can delete it; these records cannot be updated. Every changed field is audited transactionally in lender_audit_logs with source/change_reason. Existing author/admin-only restrictions remain; insufficient permissions return errors. Deletes require confirm:true; missing rows never silently succeed. No FLEx calls.",
         "annotations": {
           "readOnlyHint": false,
           "destructiveHint": true,

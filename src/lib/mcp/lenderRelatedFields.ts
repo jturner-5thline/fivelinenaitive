@@ -82,8 +82,8 @@ export const LENDER_RELATED_FIELDS = {
     notes: z.string().max(20000).nullable().optional(),
   },
   lender_duplicate_dismissals: {
-    dismissal_key: z.string().max(20000).optional(),
-    lender_ids: z.array(z.string().uuid()).max(100).optional(),
+    dismissal_key: z.string().max(20000).optional().describe("Derived server-side from lender_ids (sorted ids joined by \"__\"). Omit it; a value that does not match is rejected."),
+    lender_ids: z.array(z.string().uuid()).min(2).max(100).optional().describe("Full set of master_lenders ids for this dismissal: at least 2 distinct ids, all in the caller's workspace. On update it replaces the stored set."),
   },
   lender_history_warning_dismissals: {
     deal_id: z.string().uuid().optional(),

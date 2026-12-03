@@ -195,3 +195,7 @@
 ## Trailing-12-month terms metrics
 - [x] Terms Conversion Rate and Avg. Term Sheets / Deal use the trailing 12 calendar months ending at the selected period's end month (capped at the current month) on Insights and MCP; drilldown header shows the window.
 - [ ] Publish the app and refresh the Claude connector for hosted parity — requires user publication.
+
+## Connector: engagement delete + duplicate-dismissal lookup
+- [x] `delete_lender_engagement` (single or up to 50, all-or-nothing, full-row audit) and record_id-based update/delete for "not duplicate" markings; isolated database assertions and connector tests pass.
+- [ ] Publish the app and refresh the Claude connector, then delete the six Censys engagements on Collective Capital Ventures through the new tool — requires user publication.

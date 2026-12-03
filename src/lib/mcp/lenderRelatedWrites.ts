@@ -22,11 +22,17 @@ export async function writeLenderRelated(
   return textResult(data);
 }
 
+/** How lender_id relates to the record on tables that have no lender id column. */
+const TABLE_NOTES: Partial<Record<LenderRelatedTable, string>> = {
+  lender_duplicate_dismissals: "Update/delete find the record by record_id; lender_id must be any lender in its lender_ids, otherwise the call fails with \"lender_id is not part of this dismissal\". dismissal_key is rebuilt from lender_ids, and the change is audited on every lender in the old and new sets.",
+  lender_history_warning_dismissals: "Update/delete find the record by record_id and it must carry this lender's name. Only the user who dismissed a warning can delete it; these records cannot be updated.",
+};
+
 export function defineLenderRelatedTool(table: LenderRelatedTable, action: "create" | "update" | "delete", name: string) {
   const fields = LENDER_RELATED_FIELDS[table];
   return defineTool({
     name, title: `${action} ${table.replace(/_/g, " ")}`,
-    description: `${action} a ${table} record, acting as the caller under existing RLS. Writable fields: ${Object.keys(fields).join(", ")}. Does not write identity, company/tenant, author/reviewer, lender ownership, timestamps or computed fields. lender_id scopes the record; server derives ownership and actor. Every changed field is audited transactionally in lender_audit_logs with source/change_reason. Existing author/admin-only restrictions remain; insufficient permissions return errors. Deletes require confirm:true; missing rows never silently succeed. No FLEx calls.`,
+    description: `${action} a ${table} record, acting as the caller under existing RLS. Writable fields: ${Object.keys(fields).join(", ")}. Does not write identity, company/tenant, author/reviewer, lender ownership, timestamps or computed fields. lender_id scopes the record; server derives ownership and actor.${TABLE_NOTES[table] ? ` ${TABLE_NOTES[table]}` : ""} Every changed field is audited transactionally in lender_audit_logs with source/change_reason. Existing author/admin-only restrictions remain; insufficient permissions return errors. Deletes require confirm:true; missing rows never silently succeed. No FLEx calls.`,
     inputSchema: {
       lender_id: z.string().uuid(),
       record_id: action === "create" ? z.string().uuid().optional().describe("Not used on creation; IDs are generated.") : z.string().uuid(),

@@ -21,6 +21,7 @@ import updateDealFees from './tools/update-deal-fees';
 import getDealQualifiers from './tools/get-deal-qualifiers';
 import upsertDealQualifiers from './tools/upsert-deal-qualifiers';
 import logLenderEngagement from "./tools/log-lender-engagement";
+import deleteLenderEngagement from "./tools/delete-lender-engagement";
 import listLenderEngagements from "./tools/list-lender-engagements";
 import listLenderMetStatus from "./tools/list-lender-met-status";
 import addLenderDealHistory from "./tools/add-lender-deal-history";
@@ -194,7 +195,7 @@ export default defineMcp({
     acceptedAudiences: "authenticated",
   }),
   tools: [
-    createDeal, manageInsightsReportDraft, setInsightsMetricOverride, setInsightsReportLock, listInsightsReportVersions, refreshInsightsData, manageInsightsFormula, manageInsightsPage, getInsightsDashboardTab, updateInsightsDashboardTab, manageInsightsDashboardLayout, listInsightsDashboardChanges, updateDealFees, getDealQualifiers, upsertDealQualifiers, logLenderEngagement, listLenderEngagements, listLenderMetStatus, addLenderDealHistory, updateLenderDealHistory, listLenderDealHistory, addLenderIntroPath, updateLenderIntroPath, listLenderIntroPaths, addLenderCompanyOwner, listLenderCompanyOwners, listWorkspaceUsers, listAllLenderCompanyOwners, listLenderStageEvents, upsertLenderPerformance, listLenderPerformance,
+    createDeal, manageInsightsReportDraft, setInsightsMetricOverride, setInsightsReportLock, listInsightsReportVersions, refreshInsightsData, manageInsightsFormula, manageInsightsPage, getInsightsDashboardTab, updateInsightsDashboardTab, manageInsightsDashboardLayout, listInsightsDashboardChanges, updateDealFees, getDealQualifiers, upsertDealQualifiers, logLenderEngagement, deleteLenderEngagement, listLenderEngagements, listLenderMetStatus, addLenderDealHistory, updateLenderDealHistory, listLenderDealHistory, addLenderIntroPath, updateLenderIntroPath, listLenderIntroPaths, addLenderCompanyOwner, listLenderCompanyOwners, listWorkspaceUsers, listAllLenderCompanyOwners, listLenderStageEvents, upsertLenderPerformance, listLenderPerformance,
     getMasterPlan,
     upsertMasterPlanTargets,
     upsertHeadcount,
