@@ -6428,7 +6428,7 @@
       {
         "name": "update_deal_lender",
         "title": "Update funding source on deal",
-        "description": "Edit one funding source's deal-specific row (notes, stage, tracking_status, tags, quote fields (quote_amount = facility amount, quote_rate, quote_term = maturity), term-sheet fields (facility_type, tranches, rate_type fixed|floating, rate_index, rate_spread, interest_only_months, advance_rate, origination_fee, unused_line_fee, exit_fee, prepayment_terms, personal_guarantee, covenants, warrants, warrant_coverage; percents as numbers, null clears; terms_updated_at is set automatically), pass_reason, status timestamps submitted_at/approved_at/passed_at/declined_at/excluded_at/on_hold_at/on_deck_at/last_status_change_at as ISO or null to clear, selected_contact_id = a lender_contacts id of that lender or null) without touching the master lender directory. preserve_timestamps:true stops a stage change from stamping now(). Target by deal_id + lender_id (master lender id) or deal_lender_id; or pass `updates` (up to 100). response_mode compact returns only lender_id, deal_lender_id, outcome, stage. Never creates rows.",
+        "description": "Edit one funding source's deal-specific row (notes, stage, tracking_status, tags, quote fields (quote_amount = facility amount, quote_rate, quote_term = maturity), term-sheet fields (facility_type, tranches, rate_type fixed|floating, rate_index, rate_spread, interest_only_months, advance_rate, origination_fee, unused_line_fee, exit_fee, prepayment_terms, personal_guarantee, covenants, warrants, warrant_coverage; percents as numbers, null clears; terms_updated_at is set automatically), pass_reason (label(s) from list_field_options deal_lenders.pass_reason, comma-separated; unknown labels are rejected with the valid list unless allow_new_options:true; null clears), status timestamps submitted_at/approved_at/passed_at/declined_at/excluded_at/on_hold_at/on_deck_at/last_status_change_at as ISO or null to clear, selected_contact_id = a lender_contacts id of that lender or null) without touching the master lender directory. preserve_timestamps:true stops a stage change from stamping now(). Target by deal_id + lender_id (master lender id) or deal_lender_id; or pass `updates` (up to 100). response_mode compact returns only lender_id, deal_lender_id, outcome, stage. Never creates rows.",
         "annotations": {
           "readOnlyHint": false,
           "destructiveHint": false,
@@ -6529,7 +6529,8 @@
                 {
                   "type": "null"
                 }
-              ]
+              ],
+              "description": "Pass Reason label(s) from list_field_options deal_lenders.pass_reason, comma-separated for several (a label containing commas is one value); null clears."
             },
             "facility_type": {
               "anyOf": [
@@ -6927,6 +6928,11 @@
               },
               "minItems": 1,
               "maxItems": 100
+            },
+            "allow_new_options": {
+              "type": "boolean",
+              "default": false,
+              "description": "Save pass_reason labels that are not in the Pass Reason pick list (see list_field_options deal_lenders.pass_reason)."
             },
             "response_mode": {
               "type": "string",
@@ -13395,7 +13401,7 @@
       {
         "name": "list_field_options",
         "title": "List allowed field values",
-        "description": "Read-only. Return the option list the app's dropdowns and filters use for a field, so writes use valid values. Supported table.column keys: master_lenders.lender_type, master_lenders.loan_types, master_lenders.industries, master_lenders.industries_to_avoid, master_lenders.geographies, master_lenders.geographies_excluded, master_lenders.cash_burn, master_lenders.sponsorship, master_lenders.refinancing, master_lenders.sub_debt, master_lenders.appetite_status, master_lenders.tier, contacts.contact_type, contacts.lifecycle_stage, contacts.status, lender_attachments.category, channel_partners.stage, deals.stage, deals.deal_type, deals.engagement_type, deals.sourced_via, deals.business_model, deals.exclusivity, deals.status, deals.deal_class, deals.client_type, deals.opportunity_type, deals.fee_type, deals.services_offered, deals.lead_source, deals.icp_category, deals.prospect_type, deals.owned_by, deals.dm_present, deals.outcome, deals.why_not_moving_forward. Pass one or more as fields, or table + column. create_lender/update_lender and create_deal reject values outside these lists unless allow_new_options: true. deals.* keys (deal_type, engagement_type, sourced_via, business_model, exclusivity, status, deal_class and pipeline-specific fields) are the lists create_deal validates against; coded lists return ids with labels.",
+        "description": "Read-only. Return the option list the app's dropdowns and filters use for a field, so writes use valid values. Supported table.column keys: master_lenders.lender_type, master_lenders.loan_types, master_lenders.industries, master_lenders.industries_to_avoid, master_lenders.geographies, master_lenders.geographies_excluded, master_lenders.cash_burn, master_lenders.sponsorship, master_lenders.refinancing, master_lenders.sub_debt, master_lenders.appetite_status, master_lenders.tier, contacts.contact_type, contacts.lifecycle_stage, contacts.status, lender_attachments.category, channel_partners.stage, deals.stage, deals.deal_type, deals.engagement_type, deals.sourced_via, deals.business_model, deals.exclusivity, deals.status, deals.deal_class, deals.client_type, deals.opportunity_type, deals.fee_type, deals.services_offered, deals.lead_source, deals.icp_category, deals.prospect_type, deals.owned_by, deals.dm_present, deals.outcome, deals.why_not_moving_forward, deal_lenders.pass_reason. Pass one or more as fields, or table + column. create_lender/update_lender and create_deal reject values outside these lists unless allow_new_options: true. deals.* keys (deal_type, engagement_type, sourced_via, business_model, exclusivity, status, deal_class and pipeline-specific fields) are the lists create_deal validates against; coded lists return ids with labels. deal_lenders.pass_reason returns the funding-source Pass Reason pick list (value/label pairs in dropdown order, multi-select stored comma-separated) that update_deal_lender validates against.",
         "annotations": {
           "readOnlyHint": true,
           "idempotentHint": true,
@@ -13444,11 +13450,12 @@
                   "deals.owned_by",
                   "deals.dm_present",
                   "deals.outcome",
-                  "deals.why_not_moving_forward"
+                  "deals.why_not_moving_forward",
+                  "deal_lenders.pass_reason"
                 ]
               },
               "minItems": 1,
-              "maxItems": 36
+              "maxItems": 37
             },
             "table": {
               "type": "string",

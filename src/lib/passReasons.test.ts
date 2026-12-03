@@ -99,3 +99,26 @@ describe('saving a pass', () => {
     expect(extractOtherPassNote('Lender passed due to Timing')).toBe('');
   });
 });
+
+import { checkPassReasonLabels, resolvePassReasonOptions } from './passReasons';
+
+describe('shared pass reason pick list', () => {
+  const METRIC = 'Metric Issues (Inefficient Customer Acquisition, poor LTV/CAC ratio, high S&M spend)';
+  it('uses the defaults when a workspace has saved nothing', () => {
+    expect(resolvePassReasonOptions(null).map((r) => r.label)).toEqual(STANDARD_PASS_REASONS.map((r) => r.label));
+  });
+  it('adds the six new categories to a saved list before Other', () => {
+    const labels = resolvePassReasonOptions([{ id: 'a', label: 'Custom' }, { id: 'other', label: 'Other' }]).map((r) => r.label);
+    expect(labels).toEqual(['Custom', 'Deal Size', 'Structure / Product Fit', 'Timing', 'Geography', 'Sponsorship / Equity Backing', 'Legal / Reputational', 'Other']);
+  });
+  it('treats the Metric Issues label as one value', () => {
+    const r = checkPassReasonLabels(`${METRIC}, Deal Size`, STANDARD_PASS_REASONS);
+    expect(r.labels).toEqual([METRIC, 'Deal Size']);
+    expect(r.unknown).toEqual([]);
+  });
+  it('fixes spelling case and reports labels that are not in the list', () => {
+    const r = checkPassReasonLabels('deal size, Too small', STANDARD_PASS_REASONS);
+    expect(r.value).toBe('Deal Size, Too small');
+    expect(r.unknown).toEqual(['Too small']);
+  });
+});

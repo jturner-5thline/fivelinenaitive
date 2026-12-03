@@ -3,7 +3,7 @@ import { supabase } from '@/integrations/supabase/client';
 import { useAuth } from '@/contexts/AuthContext';
 import { useCompany } from '@/hooks/useCompany';
 import { Json } from '@/integrations/supabase/types';
-import { STANDARD_PASS_REASONS, mergeStandardPassReasons } from '@/lib/passReasons';
+import { mergeStandardPassReasons, resolvePassReasonOptions } from '@/lib/passReasons';
 
 export type StageGroup = string;
 
@@ -91,7 +91,7 @@ const defaultSubstages: SubstageOption[] = [
   { id: 'scheduled', label: 'Scheduled' },
 ];
 
-const defaultPassReasons: PassReasonOption[] = STANDARD_PASS_REASONS.map(r => ({ ...r }));
+const defaultPassReasons: PassReasonOption[] = resolvePassReasonOptions<PassReasonOption>(null);
 
 const defaultTrackingStatuses: TrackingStatusOption[] = [
   { id: 'active', label: 'Active', color: 'bg-green-500' },
@@ -190,7 +190,7 @@ export function LenderStagesProvider({ children }: { children: ReactNode }) {
           }
           if (dbPassReasons && Array.isArray(dbPassReasons) && dbPassReasons.length > 0) {
             // Saved lists pick up the standard categories added later; nothing is written until the list is next edited.
-            setPassReasons(mergeStandardPassReasons(dbPassReasons));
+            setPassReasons(resolvePassReasonOptions(dbPassReasons));
           }
           const dbTrackingStatuses = (data as any).tracking_statuses as unknown as TrackingStatusOption[];
           if (dbTrackingStatuses && Array.isArray(dbTrackingStatuses) && dbTrackingStatuses.length > 0) {

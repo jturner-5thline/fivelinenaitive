@@ -2,6 +2,8 @@ import { defineTool } from "@lovable.dev/mcp-js";
 import { z } from "zod";
 import { supabaseForUser, requireAuth, textResult, errorResult } from "../supabase";
 import { NEW_TERM_COLUMNS, RATE_TYPES } from "@/lib/deals/termSheet";
+import { checkPassReasonWrite, loadPassReasonOptions } from "../passReasonOptions";
+import type { PassReasonOptionLike } from "@/lib/passReasons";
 
 /**
  * Edits one funding source's row on a deal (deal_lenders) — never the
@@ -18,7 +20,7 @@ const fieldSchema = {
   quote_amount: z.number().finite().nullable().optional(),
   quote_rate: z.number().finite().nullable().optional(),
   quote_term: z.string().max(200).nullable().optional(),
-  pass_reason: z.string().max(2000).nullable().optional(),
+  pass_reason: z.string().max(2000).nullable().optional().describe("Pass Reason label(s) from list_field_options deal_lenders.pass_reason, comma-separated for several (a label containing commas is one value); null clears."),
   // Term sheet (see src/lib/deals/termSheet.ts). Percent fields are percentage points (11 = 11%).
   facility_type: z.string().trim().min(1).max(100).nullable().optional().describe("Term loan, Delayed-draw term loan, Revolver, ABL, AR facility, Factoring, CAPEX/equipment, MRR line, Revenue-based, Other"),
   tranches: z.string().max(500).nullable().optional(),
@@ -82,20 +84,21 @@ export default defineTool({
   name: "update_deal_lender",
   title: "Update funding source on deal",
   description:
-    "Edit one funding source's deal-specific row (notes, stage, tracking_status, tags, quote fields (quote_amount = facility amount, quote_rate, quote_term = maturity), term-sheet fields (facility_type, tranches, rate_type fixed|floating, rate_index, rate_spread, interest_only_months, advance_rate, origination_fee, unused_line_fee, exit_fee, prepayment_terms, personal_guarantee, covenants, warrants, warrant_coverage; percents as numbers, null clears; terms_updated_at is set automatically), pass_reason, status timestamps submitted_at/approved_at/passed_at/declined_at/excluded_at/on_hold_at/on_deck_at/last_status_change_at as ISO or null to clear, selected_contact_id = a lender_contacts id of that lender or null) without touching the master lender directory. preserve_timestamps:true stops a stage change from stamping now(). Target by deal_id + lender_id (master lender id) or deal_lender_id; or pass `updates` (up to 100). response_mode compact returns only lender_id, deal_lender_id, outcome, stage. Never creates rows.",
+    "Edit one funding source's deal-specific row (notes, stage, tracking_status, tags, quote fields (quote_amount = facility amount, quote_rate, quote_term = maturity), term-sheet fields (facility_type, tranches, rate_type fixed|floating, rate_index, rate_spread, interest_only_months, advance_rate, origination_fee, unused_line_fee, exit_fee, prepayment_terms, personal_guarantee, covenants, warrants, warrant_coverage; percents as numbers, null clears; terms_updated_at is set automatically), pass_reason (label(s) from list_field_options deal_lenders.pass_reason, comma-separated; unknown labels are rejected with the valid list unless allow_new_options:true; null clears), status timestamps submitted_at/approved_at/passed_at/declined_at/excluded_at/on_hold_at/on_deck_at/last_status_change_at as ISO or null to clear, selected_contact_id = a lender_contacts id of that lender or null) without touching the master lender directory. preserve_timestamps:true stops a stage change from stamping now(). Target by deal_id + lender_id (master lender id) or deal_lender_id; or pass `updates` (up to 100). response_mode compact returns only lender_id, deal_lender_id, outcome, stage. Never creates rows.",
   inputSchema: {
     deal_id: z.string().uuid(),
     lender_id: z.string().uuid().optional(),
     deal_lender_id: z.string().uuid().optional(),
     ...fieldSchema,
     updates: z.array(itemSchema).min(1).max(100).optional(),
+    allow_new_options: z.boolean().default(false).describe("Save pass_reason labels that are not in the Pass Reason pick list (see list_field_options deal_lenders.pass_reason)."),
     response_mode: z.enum(["full", "compact"]).default("full"),
   },
   annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false },
   handler: async (args, ctx) => {
     const authErr = requireAuth(ctx);
     if (authErr) return authErr;
-    const { deal_id, updates: bulk, response_mode, ...single } = args;
+    const { deal_id, updates: bulk, response_mode, allow_new_options, ...single } = args;
     if (bulk && (single.lender_id || single.deal_lender_id)) {
       return errorResult("Provide either `updates` or a single lender_id/deal_lender_id, not both.");
     }
@@ -105,6 +108,17 @@ export default defineTool({
       .select("id, company_id").eq("id", deal_id).maybeSingle();
     if (dealError || !deal?.company_id) {
       return errorResult(dealError?.message ?? "Deal not found, inaccessible, or missing company scope.");
+    }
+
+    // Pass reasons are checked against the same pick list the Funding Sources dropdown shows.
+    let passReasonOptions: PassReasonOptionLike[] = [];
+    if (items.some((i) => typeof i.pass_reason === "string")) {
+      try {
+        const { data: member } = await sb.from("company_members").select("company_id").eq("user_id", ctx.getUserId() ?? "").limit(1).maybeSingle();
+        passReasonOptions = await loadPassReasonOptions(sb, ctx.getUserId(), (member?.company_id as string | undefined) ?? null);
+      } catch (e) {
+        return errorResult(`Could not read the Pass Reason pick list: ${e instanceof Error ? e.message : String(e)}`);
+      }
     }
 
     const results = [];
@@ -122,6 +136,11 @@ export default defineTool({
 
         const changes = buildUpdates(row, item);
         if (Object.keys(changes).length === 0) throw new Error("No editable fields were provided.");
+        if (typeof changes.pass_reason === "string") {
+          const checked = checkPassReasonWrite(changes.pass_reason, passReasonOptions, allow_new_options === true);
+          if (checked.error) throw new Error(checked.error);
+          changes.pass_reason = checked.value;
+        }
 
         // Preserve the prior note in history, matching the UI.
         const warnings: string[] = [];

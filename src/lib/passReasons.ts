@@ -69,13 +69,18 @@ export function mergeStandardPassReasons<T extends PassReasonOptionLike>(saved: 
 }
 
 /**
- * Splits a stored pass_reason into its labels. Commas inside parentheses never
- * split (e.g. "Metric Issues (Inefficient Customer Acquisition, poor LTV/CAC ratio, ...)"),
- * and the text of a legacy "Other: free text, with commas" entry stays in one piece.
+ * The pick list the pass-reason dropdown shows: the workspace's saved list (with
+ * the standard categories merged in) or, when nothing is saved, the defaults.
+ * The app and the MCP connector both resolve their options here.
  */
-export function splitPassReasons(raw: string | null | undefined, knownLabels?: string[]): string[] {
-  if (!raw) return [];
-  const known = new Set((knownLabels ?? STANDARD_PASS_REASONS.map((r) => r.label)).map(norm));
+export function resolvePassReasonOptions<T extends PassReasonOptionLike>(saved: T[] | null | undefined): T[] {
+  return Array.isArray(saved) && saved.length > 0
+    ? mergeStandardPassReasons(saved)
+    : (STANDARD_PASS_REASONS.map((r) => ({ ...r })) as unknown as T[]);
+}
+
+/** Splits on commas that are not inside parentheses. */
+function splitTopLevel(raw: string): string[] {
   const pieces: string[] = [];
   let depth = 0;
   let current = '';
@@ -91,9 +96,61 @@ export function splitPassReasons(raw: string | null | undefined, knownLabels?: s
     }
   }
   pieces.push(current);
+  return pieces.map((p) => p.trim()).filter(Boolean);
+}
 
+const labelKey = (s: string) => norm(s).replace(/\s*,\s*/g, ', ').replace(/\s+/g, ' ');
+
+/**
+ * Checks a comma-separated pass_reason against a pick list. Labels that contain
+ * commas (e.g. the Metric Issues label) count as one value. Known labels are
+ * returned in the list's exact spelling; `unknown` holds the rest.
+ */
+export function checkPassReasonLabels(
+  raw: string | null | undefined,
+  options: PassReasonOptionLike[],
+): { value: string | null; labels: string[]; unknown: string[] } {
+  const canon = new Map(options.map((o) => [labelKey(o.label), o.label]));
+  const pieces = splitTopLevel(raw ?? '');
+  const labels: string[] = [];
+  const unknown: string[] = [];
+  const seen = new Set<string>();
+  const add = (label: string) => {
+    if (seen.has(labelKey(label))) return;
+    seen.add(labelKey(label));
+    labels.push(label);
+  };
+  let i = 0;
+  while (i < pieces.length) {
+    let matched = false;
+    for (let j = pieces.length; j > i; j--) {
+      const hit = canon.get(labelKey(pieces.slice(i, j).join(', ')));
+      if (hit) {
+        add(hit);
+        i = j;
+        matched = true;
+        break;
+      }
+    }
+    if (!matched) {
+      if (!seen.has(labelKey(pieces[i]))) unknown.push(pieces[i]);
+      add(pieces[i]);
+      i++;
+    }
+  }
+  return { value: labels.length ? labels.join(', ') : null, labels, unknown };
+}
+
+/**
+ * Splits a stored pass_reason into its labels. Commas inside parentheses never
+ * split (e.g. "Metric Issues (Inefficient Customer Acquisition, poor LTV/CAC ratio, ...)"),
+ * and the text of a legacy "Other: free text, with commas" entry stays in one piece.
+ */
+export function splitPassReasons(raw: string | null | undefined, knownLabels?: string[]): string[] {
+  if (!raw) return [];
+  const known = new Set((knownLabels ?? STANDARD_PASS_REASONS.map((r) => r.label)).map(norm));
   const out: string[] = [];
-  for (const piece of pieces.map((p) => p.trim()).filter(Boolean)) {
+  for (const piece of splitTopLevel(raw)) {
     const prev = out[out.length - 1];
     if (prev && norm(prev).startsWith('other:') && !known.has(norm(piece)) && !isOtherPassReason(piece)) {
       out[out.length - 1] = `${prev}, ${piece}`;

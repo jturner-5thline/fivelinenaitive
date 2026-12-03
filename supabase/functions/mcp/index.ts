@@ -7180,6 +7180,165 @@ function decodeBase64(b64) {
   return out;
 }
 
+// src/lib/mcp/passReasonOptions.ts
+init_define_import_meta_env();
+
+// src/lib/passReasons.ts
+init_define_import_meta_env();
+var OTHER_PASS_REASON_LABEL = "Other";
+var NO_REASON_PASS_REASON_LABEL = "No Reason Given";
+var NEW_PASS_REASONS = [
+  { id: "deal-size", label: "Deal Size" },
+  { id: "structure-product-fit", label: "Structure / Product Fit" },
+  { id: "timing", label: "Timing" },
+  { id: "geography", label: "Geography" },
+  { id: "sponsorship-equity-backing", label: "Sponsorship / Equity Backing" },
+  { id: "legal-reputational", label: "Legal / Reputational" }
+];
+var STANDARD_PASS_REASONS = [
+  { id: "flat-declining-revenue", label: "Flat or Declining Revenue Growth" },
+  { id: "low-gross-margins", label: "Low Gross Margins" },
+  { id: "high-burn-rate", label: "High Burn Rate" },
+  { id: "runway-liquidity", label: "Runway / Liquidity Challenges" },
+  { id: "no-path-profitability", label: "No Clear Path to Profitability/Breakeven" },
+  { id: "customer-concentration", label: "Customer Concentration" },
+  { id: "metric-issues", label: "Metric Issues (Inefficient Customer Acquisition, poor LTV/CAC ratio, high S&M spend)" },
+  { id: "overleveraged", label: "Overleveraged Balance Sheet" },
+  { id: "business-revenue-model", label: "Business & Revenue Model" },
+  { id: "industry-sector", label: "Industry or Sector" },
+  { id: "operational-concerns", label: "Operational Concerns (Management, Key Man Risk, Unreliable Financials)" },
+  { id: "refinancing", label: "Refinancing Too Much" },
+  { id: "pipeline-challenges", label: "Pipeline Challenges (too busy, deal size, won't make it through committee)" },
+  ...NEW_PASS_REASONS,
+  { id: "other", label: OTHER_PASS_REASON_LABEL },
+  { id: "no-reason", label: NO_REASON_PASS_REASON_LABEL }
+];
+var norm2 = (s2) => s2.trim().toLowerCase();
+var isOtherPassReason = (label) => {
+  const n2 = norm2(label);
+  return n2 === "other" || n2.startsWith("other:");
+};
+function mergeStandardPassReasons(saved) {
+  const isTrailing = (r) => norm2(r.label) === norm2(OTHER_PASS_REASON_LABEL) || norm2(r.label) === norm2(NO_REASON_PASS_REASON_LABEL);
+  const have = new Set(saved.map((r) => norm2(r.label)));
+  const usedIds = new Set(saved.map((r) => r.id));
+  const missing = NEW_PASS_REASONS.filter((r) => !have.has(norm2(r.label))).map((r) => ({
+    ...r,
+    id: usedIds.has(r.id) ? `${r.id}-std` : r.id
+  }));
+  const body = saved.filter((r) => !isTrailing(r));
+  const other = saved.filter((r) => norm2(r.label) === norm2(OTHER_PASS_REASON_LABEL));
+  const noReason = saved.filter((r) => norm2(r.label) === norm2(NO_REASON_PASS_REASON_LABEL));
+  return [...body, ...missing, ...other, ...noReason];
+}
+function resolvePassReasonOptions(saved) {
+  return Array.isArray(saved) && saved.length > 0 ? mergeStandardPassReasons(saved) : STANDARD_PASS_REASONS.map((r) => ({ ...r }));
+}
+function splitTopLevel(raw) {
+  const pieces = [];
+  let depth = 0;
+  let current = "";
+  for (let i = 0; i < raw.length; i++) {
+    const ch = raw[i];
+    if (ch === "(") depth++;
+    else if (ch === ")") depth = Math.max(0, depth - 1);
+    if (ch === "," && depth === 0) {
+      pieces.push(current);
+      current = "";
+    } else {
+      current += ch;
+    }
+  }
+  pieces.push(current);
+  return pieces.map((p) => p.trim()).filter(Boolean);
+}
+var labelKey = (s2) => norm2(s2).replace(/\s*,\s*/g, ", ").replace(/\s+/g, " ");
+function checkPassReasonLabels(raw, options) {
+  const canon = new Map(options.map((o) => [labelKey(o.label), o.label]));
+  const pieces = splitTopLevel(raw ?? "");
+  const labels = [];
+  const unknown = [];
+  const seen = /* @__PURE__ */ new Set();
+  const add = (label) => {
+    if (seen.has(labelKey(label))) return;
+    seen.add(labelKey(label));
+    labels.push(label);
+  };
+  let i = 0;
+  while (i < pieces.length) {
+    let matched = false;
+    for (let j = pieces.length; j > i; j--) {
+      const hit = canon.get(labelKey(pieces.slice(i, j).join(", ")));
+      if (hit) {
+        add(hit);
+        i = j;
+        matched = true;
+        break;
+      }
+    }
+    if (!matched) {
+      if (!seen.has(labelKey(pieces[i]))) unknown.push(pieces[i]);
+      add(pieces[i]);
+      i++;
+    }
+  }
+  return { value: labels.length ? labels.join(", ") : null, labels, unknown };
+}
+function splitPassReasons(raw, knownLabels) {
+  if (!raw) return [];
+  const known = new Set((knownLabels ?? STANDARD_PASS_REASONS.map((r) => r.label)).map(norm2));
+  const out = [];
+  for (const piece of splitTopLevel(raw)) {
+    const prev = out[out.length - 1];
+    if (prev && norm2(prev).startsWith("other:") && !known.has(norm2(piece)) && !isOtherPassReason(piece)) {
+      out[out.length - 1] = `${prev}, ${piece}`;
+    } else {
+      out.push(piece);
+    }
+  }
+  return out;
+}
+var passReasonCategory = (label) => norm2(label).startsWith("other:") ? OTHER_PASS_REASON_LABEL : label.trim();
+function passReasonCategories(raw, knownLabels) {
+  const seen = /* @__PURE__ */ new Set();
+  const out = [];
+  for (const label of splitPassReasons(raw, knownLabels)) {
+    const category = passReasonCategory(label);
+    if (seen.has(norm2(category))) continue;
+    seen.add(norm2(category));
+    out.push(category);
+  }
+  return out;
+}
+
+// src/lib/mcp/passReasonOptions.ts
+var PASS_REASON_FIELD_KEY = "deal_lenders.pass_reason";
+async function loadPassReasonOptions(sb, userId, companyId) {
+  let saved = null;
+  if (companyId) {
+    const { data, error } = await sb.from("lender_stage_configs").select("pass_reasons").eq("company_id", companyId).order("updated_at", { ascending: false }).limit(1).maybeSingle();
+    if (error) throw new Error(error.message);
+    saved = data?.pass_reasons ?? null;
+  }
+  if (!Array.isArray(saved) && userId) {
+    const { data, error } = await sb.from("lender_stage_configs").select("pass_reasons").eq("user_id", userId).is("company_id", null).order("updated_at", { ascending: false }).limit(1).maybeSingle();
+    if (error) throw new Error(error.message);
+    saved = data?.pass_reasons ?? null;
+  }
+  const rows = Array.isArray(saved) ? saved.filter((r) => r && typeof r.label === "string" && r.label.trim()).map((r) => ({ id: String(r.id ?? r.label), label: String(r.label).trim() })) : null;
+  return resolvePassReasonOptions(rows);
+}
+function checkPassReasonWrite(raw, options, allowNewOptions) {
+  const { value, unknown } = checkPassReasonLabels(raw, options);
+  if (unknown.length && !allowNewOptions) {
+    return {
+      value,
+      error: `Unknown pass reason label(s): ${unknown.map((u) => `"${u}"`).join("; ")}. Nothing was saved. Valid options (separate several with ", "): ${options.map((o) => `"${o.label}"`).join("; ")}. Use list_field_options (${PASS_REASON_FIELD_KEY}) to read the list, or pass allow_new_options: true to save the label anyway.`
+    };
+  }
+  return { value };
+}
+
 // src/lib/mcp/dealFieldOptions.ts
 init_define_import_meta_env();
 
@@ -7458,7 +7617,7 @@ function validateDealOption(field, value, list, allowNew, closest) {
 }
 
 // src/lib/mcp/fieldOptions.ts
-var WORKSPACE_OPTION_KEYS = ["contacts.contact_type", "deals.deal_type", "deals.engagement_type", "deals.sourced_via", "deals.business_model"];
+var WORKSPACE_OPTION_KEYS = ["contacts.contact_type", "deals.deal_type", "deals.engagement_type", "deals.sourced_via", "deals.business_model", "deal_lenders.pass_reason"];
 var DEFAULT_LENDER_TYPES = ["Bank", "Family Office", "Private Credit", "Revenue-Based", "Asset-Based", "SBA", "Buyer"];
 var APPETITE_STATUSES = ["active", "paused", "unknown"];
 var LENDER_TIERS = ["T1", "T2", "T3"];
@@ -7501,7 +7660,8 @@ var FIELD_OPTION_KEYS = [
   "deals.owned_by",
   "deals.dm_present",
   "deals.outcome",
-  "deals.why_not_moving_forward"
+  "deals.why_not_moving_forward",
+  "deal_lenders.pass_reason"
 ];
 var VALIDATED_LENDER_FIELDS = {
   lender_type: { key: "master_lenders.lender_type", array: false, csv: true },
@@ -7548,7 +7708,25 @@ async function distinctLenderValues(sb, column, csv) {
   }
   return uniq(out).sort((a, b) => a.localeCompare(b));
 }
-async function loadFieldOptions(sb, key, companyId) {
+async function loadFieldOptions(sb, key, companyId, userId) {
+  if (key === "deal_lenders.pass_reason") {
+    const list = await loadPassReasonOptions(sb, userId, companyId);
+    const multiComma = list.filter((o) => o.label.includes(",")).map((o) => o.label);
+    return {
+      key,
+      values: list.map((o) => o.label),
+      options: list.map((o) => ({ value: o.label, label: o.label })),
+      multi_select: true,
+      separator: ", ",
+      source: "The Pass Reason pick list on a deal's Funding Sources tab, in dropdown order (the workspace's saved list plus the standard categories). The dropdown has no groups.",
+      notes: [
+        'deal_lenders.pass_reason stores the selected labels as one comma-separated string (multi-select, the app allows up to 3), e.g. "Deal Size, Timing".',
+        `A label that contains commas is ONE value, never split: ${multiComma.map((l) => `"${l}"`).join("; ") || "none in this list"}.`,
+        `Only labels are stored. For "Other", put the explanation in the funding source's notes as "Pass reason: ...".`,
+        "update_deal_lender rejects labels outside this list unless allow_new_options: true; null clears the field."
+      ]
+    };
+  }
   if (key.startsWith("deals.") && key.slice(6) in DEAL_OPTION_FIELDS) {
     const field = key.slice(6);
     const settings = WORKSPACE_OPTION_KEYS.includes(key) ? await loadDealSettings(sb, companyId) : null;
@@ -10347,7 +10525,7 @@ var fieldSchema = {
   quote_amount: z85.number().finite().nullable().optional(),
   quote_rate: z85.number().finite().nullable().optional(),
   quote_term: z85.string().max(200).nullable().optional(),
-  pass_reason: z85.string().max(2e3).nullable().optional(),
+  pass_reason: z85.string().max(2e3).nullable().optional().describe("Pass Reason label(s) from list_field_options deal_lenders.pass_reason, comma-separated for several (a label containing commas is one value); null clears."),
   // Term sheet (see src/lib/deals/termSheet.ts). Percent fields are percentage points (11 = 11%).
   facility_type: z85.string().trim().min(1).max(100).nullable().optional().describe("Term loan, Delayed-draw term loan, Revolver, ABL, AR facility, Factoring, CAPEX/equipment, MRR line, Revenue-based, Other"),
   tranches: z85.string().max(500).nullable().optional(),
@@ -10408,20 +10586,21 @@ function buildUpdates(row, item2) {
 var update_deal_lender_default = defineTool81({
   name: "update_deal_lender",
   title: "Update funding source on deal",
-  description: "Edit one funding source's deal-specific row (notes, stage, tracking_status, tags, quote fields (quote_amount = facility amount, quote_rate, quote_term = maturity), term-sheet fields (facility_type, tranches, rate_type fixed|floating, rate_index, rate_spread, interest_only_months, advance_rate, origination_fee, unused_line_fee, exit_fee, prepayment_terms, personal_guarantee, covenants, warrants, warrant_coverage; percents as numbers, null clears; terms_updated_at is set automatically), pass_reason, status timestamps submitted_at/approved_at/passed_at/declined_at/excluded_at/on_hold_at/on_deck_at/last_status_change_at as ISO or null to clear, selected_contact_id = a lender_contacts id of that lender or null) without touching the master lender directory. preserve_timestamps:true stops a stage change from stamping now(). Target by deal_id + lender_id (master lender id) or deal_lender_id; or pass `updates` (up to 100). response_mode compact returns only lender_id, deal_lender_id, outcome, stage. Never creates rows.",
+  description: "Edit one funding source's deal-specific row (notes, stage, tracking_status, tags, quote fields (quote_amount = facility amount, quote_rate, quote_term = maturity), term-sheet fields (facility_type, tranches, rate_type fixed|floating, rate_index, rate_spread, interest_only_months, advance_rate, origination_fee, unused_line_fee, exit_fee, prepayment_terms, personal_guarantee, covenants, warrants, warrant_coverage; percents as numbers, null clears; terms_updated_at is set automatically), pass_reason (label(s) from list_field_options deal_lenders.pass_reason, comma-separated; unknown labels are rejected with the valid list unless allow_new_options:true; null clears), status timestamps submitted_at/approved_at/passed_at/declined_at/excluded_at/on_hold_at/on_deck_at/last_status_change_at as ISO or null to clear, selected_contact_id = a lender_contacts id of that lender or null) without touching the master lender directory. preserve_timestamps:true stops a stage change from stamping now(). Target by deal_id + lender_id (master lender id) or deal_lender_id; or pass `updates` (up to 100). response_mode compact returns only lender_id, deal_lender_id, outcome, stage. Never creates rows.",
   inputSchema: {
     deal_id: z85.string().uuid(),
     lender_id: z85.string().uuid().optional(),
     deal_lender_id: z85.string().uuid().optional(),
     ...fieldSchema,
     updates: z85.array(itemSchema).min(1).max(100).optional(),
+    allow_new_options: z85.boolean().default(false).describe("Save pass_reason labels that are not in the Pass Reason pick list (see list_field_options deal_lenders.pass_reason)."),
     response_mode: z85.enum(["full", "compact"]).default("full")
   },
   annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false },
   handler: async (args, ctx) => {
     const authErr = requireAuth(ctx);
     if (authErr) return authErr;
-    const { deal_id, updates: bulk, response_mode, ...single } = args;
+    const { deal_id, updates: bulk, response_mode, allow_new_options, ...single } = args;
     if (bulk && (single.lender_id || single.deal_lender_id)) {
       return errorResult("Provide either `updates` or a single lender_id/deal_lender_id, not both.");
     }
@@ -10430,6 +10609,15 @@ var update_deal_lender_default = defineTool81({
     const { data: deal, error: dealError } = await sb.from("deals").select("id, company_id").eq("id", deal_id).maybeSingle();
     if (dealError || !deal?.company_id) {
       return errorResult(dealError?.message ?? "Deal not found, inaccessible, or missing company scope.");
+    }
+    let passReasonOptions = [];
+    if (items.some((i) => typeof i.pass_reason === "string")) {
+      try {
+        const { data: member } = await sb.from("company_members").select("company_id").eq("user_id", ctx.getUserId() ?? "").limit(1).maybeSingle();
+        passReasonOptions = await loadPassReasonOptions(sb, ctx.getUserId(), member?.company_id ?? null);
+      } catch (e) {
+        return errorResult(`Could not read the Pass Reason pick list: ${e instanceof Error ? e.message : String(e)}`);
+      }
     }
     const results = [];
     for (const item2 of items) {
@@ -10445,6 +10633,11 @@ var update_deal_lender_default = defineTool81({
         if (!row) throw new Error("This funding source is not on the deal (or is inaccessible). No row was created.");
         const changes = buildUpdates(row, item2);
         if (Object.keys(changes).length === 0) throw new Error("No editable fields were provided.");
+        if (typeof changes.pass_reason === "string") {
+          const checked = checkPassReasonWrite(changes.pass_reason, passReasonOptions, allow_new_options === true);
+          if (checked.error) throw new Error(checked.error);
+          changes.pass_reason = checked.value;
+        }
         const warnings = [];
         if ("notes" in changes && row.notes && String(row.notes).trim() && changes.notes !== row.notes) {
           const h = await sb.from("lender_notes_history").insert({ deal_lender_id: row.id, text: row.notes });
@@ -11521,85 +11714,6 @@ var get_revenue_metrics_default = defineTool99({
 init_define_import_meta_env();
 import { defineTool as defineTool100 } from "npm:@lovable.dev/mcp-js@3.0.0";
 import { z as z104 } from "npm:zod@^3.23.0";
-
-// src/lib/passReasons.ts
-init_define_import_meta_env();
-var OTHER_PASS_REASON_LABEL = "Other";
-var NO_REASON_PASS_REASON_LABEL = "No Reason Given";
-var NEW_PASS_REASONS = [
-  { id: "deal-size", label: "Deal Size" },
-  { id: "structure-product-fit", label: "Structure / Product Fit" },
-  { id: "timing", label: "Timing" },
-  { id: "geography", label: "Geography" },
-  { id: "sponsorship-equity-backing", label: "Sponsorship / Equity Backing" },
-  { id: "legal-reputational", label: "Legal / Reputational" }
-];
-var STANDARD_PASS_REASONS = [
-  { id: "flat-declining-revenue", label: "Flat or Declining Revenue Growth" },
-  { id: "low-gross-margins", label: "Low Gross Margins" },
-  { id: "high-burn-rate", label: "High Burn Rate" },
-  { id: "runway-liquidity", label: "Runway / Liquidity Challenges" },
-  { id: "no-path-profitability", label: "No Clear Path to Profitability/Breakeven" },
-  { id: "customer-concentration", label: "Customer Concentration" },
-  { id: "metric-issues", label: "Metric Issues (Inefficient Customer Acquisition, poor LTV/CAC ratio, high S&M spend)" },
-  { id: "overleveraged", label: "Overleveraged Balance Sheet" },
-  { id: "business-revenue-model", label: "Business & Revenue Model" },
-  { id: "industry-sector", label: "Industry or Sector" },
-  { id: "operational-concerns", label: "Operational Concerns (Management, Key Man Risk, Unreliable Financials)" },
-  { id: "refinancing", label: "Refinancing Too Much" },
-  { id: "pipeline-challenges", label: "Pipeline Challenges (too busy, deal size, won't make it through committee)" },
-  ...NEW_PASS_REASONS,
-  { id: "other", label: OTHER_PASS_REASON_LABEL },
-  { id: "no-reason", label: NO_REASON_PASS_REASON_LABEL }
-];
-var norm2 = (s2) => s2.trim().toLowerCase();
-var isOtherPassReason = (label) => {
-  const n2 = norm2(label);
-  return n2 === "other" || n2.startsWith("other:");
-};
-function splitPassReasons(raw, knownLabels) {
-  if (!raw) return [];
-  const known = new Set((knownLabels ?? STANDARD_PASS_REASONS.map((r) => r.label)).map(norm2));
-  const pieces = [];
-  let depth = 0;
-  let current = "";
-  for (let i = 0; i < raw.length; i++) {
-    const ch = raw[i];
-    if (ch === "(") depth++;
-    else if (ch === ")") depth = Math.max(0, depth - 1);
-    if (ch === "," && depth === 0) {
-      pieces.push(current);
-      current = "";
-    } else {
-      current += ch;
-    }
-  }
-  pieces.push(current);
-  const out = [];
-  for (const piece of pieces.map((p) => p.trim()).filter(Boolean)) {
-    const prev = out[out.length - 1];
-    if (prev && norm2(prev).startsWith("other:") && !known.has(norm2(piece)) && !isOtherPassReason(piece)) {
-      out[out.length - 1] = `${prev}, ${piece}`;
-    } else {
-      out.push(piece);
-    }
-  }
-  return out;
-}
-var passReasonCategory = (label) => norm2(label).startsWith("other:") ? OTHER_PASS_REASON_LABEL : label.trim();
-function passReasonCategories(raw, knownLabels) {
-  const seen = /* @__PURE__ */ new Set();
-  const out = [];
-  for (const label of splitPassReasons(raw, knownLabels)) {
-    const category = passReasonCategory(label);
-    if (seen.has(norm2(category))) continue;
-    seen.add(norm2(category));
-    out.push(category);
-  }
-  return out;
-}
-
-// src/lib/mcp/tools/get-lender-metrics.ts
 var get_lender_metrics_default = defineTool100({
   name: "get_lender_metrics",
   title: "Get lender / funding-source metrics (Lender Intelligence dashboard)",
@@ -17560,7 +17674,7 @@ import { z as z151 } from "npm:zod@^3.23.0";
 var list_field_options_default = defineTool143({
   name: "list_field_options",
   title: "List allowed field values",
-  description: `Read-only. Return the option list the app's dropdowns and filters use for a field, so writes use valid values. Supported table.column keys: ${FIELD_OPTION_KEYS.join(", ")}. Pass one or more as fields, or table + column. create_lender/update_lender and create_deal reject values outside these lists unless allow_new_options: true. deals.* keys (deal_type, engagement_type, sourced_via, business_model, exclusivity, status, deal_class and pipeline-specific fields) are the lists create_deal validates against; coded lists return ids with labels.`,
+  description: `Read-only. Return the option list the app's dropdowns and filters use for a field, so writes use valid values. Supported table.column keys: ${FIELD_OPTION_KEYS.join(", ")}. Pass one or more as fields, or table + column. create_lender/update_lender and create_deal reject values outside these lists unless allow_new_options: true. deals.* keys (deal_type, engagement_type, sourced_via, business_model, exclusivity, status, deal_class and pipeline-specific fields) are the lists create_deal validates against; coded lists return ids with labels. deal_lenders.pass_reason returns the funding-source Pass Reason pick list (value/label pairs in dropdown order, multi-select stored comma-separated) that update_deal_lender validates against.`,
   inputSchema: {
     fields: z151.array(z151.enum(FIELD_OPTION_KEYS)).min(1).max(FIELD_OPTION_KEYS.length).optional(),
     table: z151.string().trim().max(80).optional(),
@@ -17576,7 +17690,7 @@ var list_field_options_default = defineTool143({
     const sb = supabaseForUser(ctx);
     try {
       const companyId = keys.some((k) => WORKSPACE_OPTION_KEYS.includes(k)) ? await callerCompanyId(sb, ctx.getUserId()) : null;
-      const options = await Promise.all(keys.map((k) => loadFieldOptions(sb, k, companyId)));
+      const options = await Promise.all(keys.map((k) => loadFieldOptions(sb, k, companyId, ctx.getUserId())));
       return textResult({ options }, { count: options.length });
     } catch (e) {
       return errorResult(e instanceof Error ? e.message : String(e));
