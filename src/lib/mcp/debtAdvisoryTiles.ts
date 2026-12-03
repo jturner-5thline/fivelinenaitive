@@ -15,7 +15,7 @@ import {
   CONVERSION_STAGE_LABELS, OTHER_METRICS_CONVERSION_TITLES, PIPELINE_CONVERSION_DEFS, TTM_CONVERSION_SPECS,
   computeCohortConversion, computeTotalRevenueOpportunity, fetchLifetimeStageDealIds, fetchTotalRevenueOpportunityRows,
 } from "../dashboardTiles/debtConversion";
-import { loadTermsConversion, summarizeTermsConversion } from "../dashboardTiles/termsConversion";
+import { loadTermsConversion, summarizeTermsConversion, termsConversionTtmWindow } from "../dashboardTiles/termsConversion";
 import { zonedTime, type ResolvedPeriod } from "./dashboardPeriods";
 import { describeSourcedVia, fetchSourcedViaByDealId, filterRowsBySourcedVia, type SourcedViaFilter } from "./sourcedVia";
 
@@ -99,10 +99,12 @@ export async function debtAdvisoryTiles(sb: AnySb, periods: ResolvedPeriod[], in
     fetchTotalRevenueOpportunityRows(sb),
   ]);
   const tro = computeTotalRevenueOpportunity(troRows);
-  const termsByPeriod = await Promise.all(periods.map((p) => loadTermsConversion(
+  // Trailing 12 months ending at each period's end month, like the dashboard tiles.
+  const termsWindows = periods.map((p) => termsConversionTtmWindow(p.end, now));
+  const termsByPeriod = await Promise.all(termsWindows.map((w) => loadTermsConversion(
     sb,
-    zonedTime(p.start, "00:00:00", TERMS_CONVERSION_TZ).toISOString(),
-    zonedTime(p.end, "23:59:59", TERMS_CONVERSION_TZ).toISOString(),
+    zonedTime(w.startDate, "00:00:00", TERMS_CONVERSION_TZ).toISOString(),
+    zonedTime(w.endDate, "23:59:59", TERMS_CONVERSION_TZ).toISOString(),
     true,
   )));
 
@@ -213,22 +215,24 @@ export async function debtAdvisoryTiles(sb: AnySb, periods: ResolvedPeriod[], in
     });
     const terms = termsByPeriod[periodIndex];
     const ts = summarizeTermsConversion(terms);
-    const termsTz = `Cohort window ${p.start} 00:00:00 → ${p.end} 23:59:59 ${TERMS_CONVERSION_TZ} (the dashboard uses the viewer's browser time zone).`;
+    const tw = termsWindows[periodIndex];
+    const termsTz = `Trailing-12-month cohort window ${tw.startDate} 00:00:00 → ${tw.endDate} 23:59:59 ${TERMS_CONVERSION_TZ}, ending at the period's end month and capped at the current month (the dashboard uses the viewer's browser time zone).`;
+    const termsWindow = { window_start: tw.startDate, window_end: tw.endDate, window: "trailing_12_months" };
     tiles.push({
       section: "other-metrics", tile_key: "terms_conversion_rate", tile_label: "Terms Conversion Rate",
-      value: pct1(ts.rate), unit: "percent", subtitle: "equal-weight average of each deal’s terms conversion rate",
-      definition: `Unweighted average of each deal’s funding sources at Term Sheets / Terms Issued or a later active stage ÷ its in-scope funding sources (On Deck and Excluded left out), for Active Pipeline deals that entered Submitted to Lenders or Lenders in Review within the period. Deals with zero in-scope funding sources are excluded; deals with lenders but no terms count as 0%; test deals excluded. ${termsTz}`,
+      value: pct1(ts.rate), unit: "percent", subtitle: "TTM · equal-weight average of each deal’s terms conversion rate",
+      definition: `Unweighted average of each deal’s funding sources at Term Sheets / Terms Issued or a later active stage ÷ its in-scope funding sources (On Deck and Excluded left out), for Active Pipeline deals that entered Submitted to Lenders or Lenders in Review within the trailing 12 months ending at the period. Deals with zero in-scope funding sources are excluded; deals with lenders but no terms count as 0%; test deals excluded. ${termsTz}`,
       ...(ts.rate == null ? { no_data_reason: terms.dealCount === 0 ? "no_deals_entered_lender_review_in_period" : "no_funding_sources_on_cohort_deals" } : {}),
-      details: { aggregation: "unweighted_deal_average", numerator: ts.rateSum, denominator: ts.eligibleDealCount, total_terms_or_later: terms.numerator, total_in_scope_funding_sources: terms.denominator, cohort_deals: terms.dealCount, excluded_zero_lender_deals: ts.excludedDealCount, exact_value: ts.rate, display: ts.value },
+      details: { aggregation: "unweighted_deal_average", ...termsWindow, numerator: ts.rateSum, denominator: ts.eligibleDealCount, total_terms_or_later: terms.numerator, total_in_scope_funding_sources: terms.denominator, cohort_deals: terms.dealCount, excluded_zero_lender_deals: ts.excludedDealCount, exact_value: ts.rate, display: ts.value },
       ...(inc ? { rows: terms.dealRates.slice(off, off + lim).map((d) => ({ deal_id: d.deal_id, company: d.company, terms_or_later: d.numerator, in_scope_funding_sources: d.denominator, conversion_rate: d.rate == null ? null : d.rate * 100, included_in_average: d.denominator > 0 })), rows_total: terms.dealRates.length } : {}),
     });
     tiles.push({
       section: "other-metrics", tile_key: "avg_term_sheets_per_deal", tile_label: "Avg. Term Sheets / Deal",
       value: ts.avgTermSheetsPerDeal == null ? null : Math.round(ts.avgTermSheetsPerDeal * 10) / 10, unit: "term_sheets_per_deal",
-      subtitle: "equal-weight average of each eligible deal’s term-sheet count",
-      definition: `Unweighted average of per-deal funding-source counts at Term Sheets / Terms Issued or later, for Active Pipeline deals that entered Submitted to Lenders or Lenders in Review within the period. Uses the same eligible deals as Terms Conversion Rate: On Deck and Excluded lenders left out; zero-lender deals excluded; deals with lenders but no terms count as zero; test deals excluded. ${termsTz}`,
+      subtitle: "TTM · equal-weight average of each eligible deal’s term-sheet count",
+      definition: `Unweighted average of per-deal funding-source counts at Term Sheets / Terms Issued or later, for Active Pipeline deals that entered Submitted to Lenders or Lenders in Review within the trailing 12 months ending at the period. Uses the same eligible deals as Terms Conversion Rate: On Deck and Excluded lenders left out; zero-lender deals excluded; deals with lenders but no terms count as zero; test deals excluded. ${termsTz}`,
       ...(ts.avgTermSheetsPerDeal == null ? { no_data_reason: terms.dealCount === 0 ? "no_deals_entered_lender_review_in_period" : "no_funding_sources_on_cohort_deals" } : {}),
-      details: { aggregation: "unweighted_deal_average", numerator: ts.termSheetSum, denominator: ts.eligibleDealCount, cohort_deals: terms.dealCount, excluded_zero_lender_deals: ts.excludedDealCount, exact_value: ts.avgTermSheetsPerDeal, display: ts.avgValue },
+      details: { aggregation: "unweighted_deal_average", ...termsWindow, numerator: ts.termSheetSum, denominator: ts.eligibleDealCount, cohort_deals: terms.dealCount, excluded_zero_lender_deals: ts.excludedDealCount, exact_value: ts.avgTermSheetsPerDeal, display: ts.avgValue },
       ...(inc ? { rows: terms.dealRates.slice(off, off + lim).map(d => ({ deal_id: d.deal_id, company: d.company, terms_or_later: d.numerator, in_scope_funding_sources: d.denominator, included_in_average: d.denominator > 0 })), rows_total: terms.dealRates.length } : {}),
     });
     return { period: p.period, start: p.start, end: p.end, tiles };

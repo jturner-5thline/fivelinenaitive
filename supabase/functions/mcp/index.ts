@@ -5391,6 +5391,12 @@ function computeTotalRevenueOpportunity(rows) {
 // src/lib/dashboardTiles/termsConversion.ts
 init_define_import_meta_env();
 init_excludedDeals();
+var MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+var monthLabel = (ymd) => `${MONTHS[Number(ymd.slice(5, 7)) - 1]} ${ymd.slice(0, 4)}`;
+function termsConversionTtmWindow(periodEnd, now = /* @__PURE__ */ new Date()) {
+  const { startDate, endDate } = rollingMonthsWindow(rollingAnchor(periodEnd || "9999-12-31", now), 12);
+  return { startDate, endDate, label: `TTM ${monthLabel(startDate)} \u2013 ${monthLabel(endDate)}` };
+}
 var TERMS_QUALIFYING_STAGES = ["submitted-to-lenders", "lenders-in-review"];
 var norm = (s2) => (s2 || "").toLowerCase().replace(/[_-]+/g, " ").trim();
 var TERMS_OR_LATER_TOKENS = [
@@ -5651,10 +5657,11 @@ async function debtAdvisoryTiles(sb, periods, inc, off, lim, now = /* @__PURE__ 
     fetchTotalRevenueOpportunityRows(sb)
   ]);
   const tro = computeTotalRevenueOpportunity(troRows);
-  const termsByPeriod = await Promise.all(periods.map((p) => loadTermsConversion(
+  const termsWindows = periods.map((p) => termsConversionTtmWindow(p.end, now));
+  const termsByPeriod = await Promise.all(termsWindows.map((w) => loadTermsConversion(
     sb,
-    zonedTime(p.start, "00:00:00", TERMS_CONVERSION_TZ).toISOString(),
-    zonedTime(p.end, "23:59:59", TERMS_CONVERSION_TZ).toISOString(),
+    zonedTime(w.startDate, "00:00:00", TERMS_CONVERSION_TZ).toISOString(),
+    zonedTime(w.endDate, "23:59:59", TERMS_CONVERSION_TZ).toISOString(),
     true
   )));
   const metric = (k, startDate, endDate) => {
@@ -5862,17 +5869,19 @@ async function debtAdvisoryTiles(sb, periods, inc, off, lim, now = /* @__PURE__ 
     });
     const terms = termsByPeriod[periodIndex];
     const ts = summarizeTermsConversion(terms);
-    const termsTz = `Cohort window ${p.start} 00:00:00 \u2192 ${p.end} 23:59:59 ${TERMS_CONVERSION_TZ} (the dashboard uses the viewer's browser time zone).`;
+    const tw = termsWindows[periodIndex];
+    const termsTz = `Trailing-12-month cohort window ${tw.startDate} 00:00:00 \u2192 ${tw.endDate} 23:59:59 ${TERMS_CONVERSION_TZ}, ending at the period's end month and capped at the current month (the dashboard uses the viewer's browser time zone).`;
+    const termsWindow = { window_start: tw.startDate, window_end: tw.endDate, window: "trailing_12_months" };
     tiles.push({
       section: "other-metrics",
       tile_key: "terms_conversion_rate",
       tile_label: "Terms Conversion Rate",
       value: pct1(ts.rate),
       unit: "percent",
-      subtitle: "equal-weight average of each deal\u2019s terms conversion rate",
-      definition: `Unweighted average of each deal\u2019s funding sources at Term Sheets / Terms Issued or a later active stage \xF7 its in-scope funding sources (On Deck and Excluded left out), for Active Pipeline deals that entered Submitted to Lenders or Lenders in Review within the period. Deals with zero in-scope funding sources are excluded; deals with lenders but no terms count as 0%; test deals excluded. ${termsTz}`,
+      subtitle: "TTM \xB7 equal-weight average of each deal\u2019s terms conversion rate",
+      definition: `Unweighted average of each deal\u2019s funding sources at Term Sheets / Terms Issued or a later active stage \xF7 its in-scope funding sources (On Deck and Excluded left out), for Active Pipeline deals that entered Submitted to Lenders or Lenders in Review within the trailing 12 months ending at the period. Deals with zero in-scope funding sources are excluded; deals with lenders but no terms count as 0%; test deals excluded. ${termsTz}`,
       ...ts.rate == null ? { no_data_reason: terms.dealCount === 0 ? "no_deals_entered_lender_review_in_period" : "no_funding_sources_on_cohort_deals" } : {},
-      details: { aggregation: "unweighted_deal_average", numerator: ts.rateSum, denominator: ts.eligibleDealCount, total_terms_or_later: terms.numerator, total_in_scope_funding_sources: terms.denominator, cohort_deals: terms.dealCount, excluded_zero_lender_deals: ts.excludedDealCount, exact_value: ts.rate, display: ts.value },
+      details: { aggregation: "unweighted_deal_average", ...termsWindow, numerator: ts.rateSum, denominator: ts.eligibleDealCount, total_terms_or_later: terms.numerator, total_in_scope_funding_sources: terms.denominator, cohort_deals: terms.dealCount, excluded_zero_lender_deals: ts.excludedDealCount, exact_value: ts.rate, display: ts.value },
       ...inc ? { rows: terms.dealRates.slice(off, off + lim).map((d) => ({ deal_id: d.deal_id, company: d.company, terms_or_later: d.numerator, in_scope_funding_sources: d.denominator, conversion_rate: d.rate == null ? null : d.rate * 100, included_in_average: d.denominator > 0 })), rows_total: terms.dealRates.length } : {}
     });
     tiles.push({
@@ -5881,10 +5890,10 @@ async function debtAdvisoryTiles(sb, periods, inc, off, lim, now = /* @__PURE__ 
       tile_label: "Avg. Term Sheets / Deal",
       value: ts.avgTermSheetsPerDeal == null ? null : Math.round(ts.avgTermSheetsPerDeal * 10) / 10,
       unit: "term_sheets_per_deal",
-      subtitle: "equal-weight average of each eligible deal\u2019s term-sheet count",
-      definition: `Unweighted average of per-deal funding-source counts at Term Sheets / Terms Issued or later, for Active Pipeline deals that entered Submitted to Lenders or Lenders in Review within the period. Uses the same eligible deals as Terms Conversion Rate: On Deck and Excluded lenders left out; zero-lender deals excluded; deals with lenders but no terms count as zero; test deals excluded. ${termsTz}`,
+      subtitle: "TTM \xB7 equal-weight average of each eligible deal\u2019s term-sheet count",
+      definition: `Unweighted average of per-deal funding-source counts at Term Sheets / Terms Issued or later, for Active Pipeline deals that entered Submitted to Lenders or Lenders in Review within the trailing 12 months ending at the period. Uses the same eligible deals as Terms Conversion Rate: On Deck and Excluded lenders left out; zero-lender deals excluded; deals with lenders but no terms count as zero; test deals excluded. ${termsTz}`,
       ...ts.avgTermSheetsPerDeal == null ? { no_data_reason: terms.dealCount === 0 ? "no_deals_entered_lender_review_in_period" : "no_funding_sources_on_cohort_deals" } : {},
-      details: { aggregation: "unweighted_deal_average", numerator: ts.termSheetSum, denominator: ts.eligibleDealCount, cohort_deals: terms.dealCount, excluded_zero_lender_deals: ts.excludedDealCount, exact_value: ts.avgTermSheetsPerDeal, display: ts.avgValue },
+      details: { aggregation: "unweighted_deal_average", ...termsWindow, numerator: ts.termSheetSum, denominator: ts.eligibleDealCount, cohort_deals: terms.dealCount, excluded_zero_lender_deals: ts.excludedDealCount, exact_value: ts.avgTermSheetsPerDeal, display: ts.avgValue },
       ...inc ? { rows: terms.dealRates.slice(off, off + lim).map((d) => ({ deal_id: d.deal_id, company: d.company, terms_or_later: d.numerator, in_scope_funding_sources: d.denominator, included_in_average: d.denominator > 0 })), rows_total: terms.dealRates.length } : {}
     });
     return { period: p.period, start: p.start, end: p.end, tiles };
@@ -6442,7 +6451,7 @@ async function finservMetrics(sb, companyId, p, inc, off, lim) {
 var get_dashboard_tile_values_default = defineTool50({
   name: "get_dashboard_tile_values",
   title: "Get Insights dashboard tile values",
-  description: `Read-only. management-review returns JT/JM/SW report KPI values, targets, definitions and sources (tab defaults all); unsupported live resolvers explicitly return null. Returns the values shown on Insights dashboard tiles for one or more periods, using the same shared queries the dashboards use: sales-bd-page (Meetings w/ Existing Referral Sources, New Referral Sources Added, Deals & Dollars on the Board, Conversion Rate), sales-dashboard-v2 (Sales Calls, Deals on Board, Proposals Issued, Avg. New Deal on Board, FinServ KPI tiles, and every Sales Model row with forecast/actual/variance; untracked actuals return null with no_data_reason), finserv-financial-metrics (Total Clients, Total MRR, Avg. Revenue / Client, Clients Signed, MRR Signed, Net Revenue Retention, Total Revenue), consolidated-debt-pipeline = Debt Advisory Metrics SALES section (Deals on the Board, Proposals Issued, Debt Deals Signed / Dollars Signed, Terms Issued, Terms Signed, Deals Closed, Average Deal on the Board, Average Deal Signed, Average Revenue per Deal Signed, Average Deal Closed, Average Revenue per Deal Closed, Revenue per Deal Hour; Owner = All / Manager = All) plus the OTHER METRICS section (Signed to Submission, Signed to Terms Issued, Signed to Terms Signed, Submission to Terms Signed, Submission to Closed, Total Revenue Opportunity, Terms Conversion Rate, Avg. Term Sheets / Deal), lender-intelligence (Active Lenders = distinct funding sources for the whole requested period, so a custom range returns one de-duplicated count, never a sum of months; New Qualified Lenders = the dashboard's server-side calculation, which ignores bulk-import batches). Every tile carries a section field (e.g. sales, other-metrics, kpis, sales-model); ratio tiles return numerator and denominator in details; null values carry no_data_reason. Each tile includes a one-sentence definition and time-zone basis. Stage spellings are matched at read time; stored data is never changed. Optional tiles = list of tile_key values to return only those tiles (sales-bd-page skips computing the rest; e.g. [meetings_with_referral_sources, new_referral_sources_added]). sales-bd-page shares its lookups across all requested periods (12+ months per call); if a period cannot finish within the request time budget, the call still succeeds with complete=false and incomplete_periods listing the period, tiles and reason, and those tiles return value null with no_data_reason starting not_computed:. Optional sourced_via (consolidated-debt-pipeline only), e.g. "Inbound": returns Deals on the Board / Dollars on the Board and the other deal-count tiles (Proposals Issued, Debt Deals Signed, Terms Issued, Terms Signed, Deals Closed, Average Deal on the Board / Signed / Closed) using the same calculation restricted to deals with that Sourced Via tag; firm-level tiles (QuickBooks revenue, deal hours, conversion cohorts, Total Revenue Opportunity, Terms Conversion) are omitted and listed in sourced_via_unsupported_tiles. Set include_rows for paginated drill rows.`,
+  description: `Read-only. management-review returns JT/JM/SW report KPI values, targets, definitions and sources (tab defaults all); unsupported live resolvers explicitly return null. Returns the values shown on Insights dashboard tiles for one or more periods, using the same shared queries the dashboards use: sales-bd-page (Meetings w/ Existing Referral Sources, New Referral Sources Added, Deals & Dollars on the Board, Conversion Rate), sales-dashboard-v2 (Sales Calls, Deals on Board, Proposals Issued, Avg. New Deal on Board, FinServ KPI tiles, and every Sales Model row with forecast/actual/variance; untracked actuals return null with no_data_reason), finserv-financial-metrics (Total Clients, Total MRR, Avg. Revenue / Client, Clients Signed, MRR Signed, Net Revenue Retention, Total Revenue), consolidated-debt-pipeline = Debt Advisory Metrics SALES section (Deals on the Board, Proposals Issued, Debt Deals Signed / Dollars Signed, Terms Issued, Terms Signed, Deals Closed, Average Deal on the Board, Average Deal Signed, Average Revenue per Deal Signed, Average Deal Closed, Average Revenue per Deal Closed, Revenue per Deal Hour; Owner = All / Manager = All) plus the OTHER METRICS section (Signed to Submission, Signed to Terms Issued, Signed to Terms Signed, Submission to Terms Signed, Submission to Closed, Total Revenue Opportunity, Terms Conversion Rate, Avg. Term Sheets / Deal \u2014 the last two are trailing 12 months ending at the period, window in details), lender-intelligence (Active Lenders = distinct funding sources for the whole requested period, so a custom range returns one de-duplicated count, never a sum of months; New Qualified Lenders = the dashboard's server-side calculation, which ignores bulk-import batches). Every tile carries a section field (e.g. sales, other-metrics, kpis, sales-model); ratio tiles return numerator and denominator in details; null values carry no_data_reason. Each tile includes a one-sentence definition and time-zone basis. Stage spellings are matched at read time; stored data is never changed. Optional tiles = list of tile_key values to return only those tiles (sales-bd-page skips computing the rest; e.g. [meetings_with_referral_sources, new_referral_sources_added]). sales-bd-page shares its lookups across all requested periods (12+ months per call); if a period cannot finish within the request time budget, the call still succeeds with complete=false and incomplete_periods listing the period, tiles and reason, and those tiles return value null with no_data_reason starting not_computed:. Optional sourced_via (consolidated-debt-pipeline only), e.g. "Inbound": returns Deals on the Board / Dollars on the Board and the other deal-count tiles (Proposals Issued, Debt Deals Signed, Terms Issued, Terms Signed, Deals Closed, Average Deal on the Board / Signed / Closed) using the same calculation restricted to deals with that Sourced Via tag; firm-level tiles (QuickBooks revenue, deal hours, conversion cohorts, Total Revenue Opportunity, Terms Conversion) are omitted and listed in sourced_via_unsupported_tiles. Set include_rows for paginated drill rows.`,
   inputSchema: {
     tab: z54.enum(["jt", "jm", "sw", "all"]).default("all").describe("Report tab for management-review."),
     dashboard_id: z54.enum(["management-review", "sales-bd-page", "sales-dashboard-v2", "finserv-financial-metrics", "consolidated-debt-pipeline", "lender-intelligence"]),

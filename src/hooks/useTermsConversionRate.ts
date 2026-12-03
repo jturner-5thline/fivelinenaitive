@@ -6,6 +6,7 @@ import {
   isLenderTermsOrLater,
   loadTermsConversion,
   summarizeTermsConversion,
+  termsConversionTtmWindow,
   type TermsConversionDealRow,
   type TermsConversionPerDeal,
 } from '@/lib/dashboardTiles/termsConversion';
@@ -35,7 +36,7 @@ export interface TermsConversionRateResult {
   avgValue: string;
   numeratorDeals: TermsConversionDealRow[];
   denominatorDeals: TermsConversionDealRow[];
-  /** Human-readable label of the period the cohort was built from. */
+  /** Human-readable label of the trailing-12-month window the cohort was built from. */
   periodLabel: string;
   isLoading: boolean;
 }
@@ -52,24 +53,21 @@ export interface TermsConversionPeriod {
  * Terms Conversion Rate.
  *
  * Cohort = every Active Pipeline deal that entered "Submitted to Lenders" or
- * "Lenders in Review" within the selected period (defaults to the trailing 12
- * months). Rate = the equal-weight mean of per-deal terms-or-later ratios,
+ * "Lenders in Review" in the trailing 12 months ending at the selected
+ * period's end month (capped at the current month). Rate = the equal-weight mean of per-deal terms-or-later ratios,
  * excluding deals with no in-scope funding sources.
  */
 export function useTermsConversionRate(period?: TermsConversionPeriod | null): TermsConversionRateResult {
   const { user } = useAuth();
 
-  const startIso = useMemo(() => {
-    if (period?.startDate) return new Date(period.startDate + 'T00:00:00').toISOString();
-    const d = new Date();
-    d.setMonth(d.getMonth() - 12);
-    return d.toISOString();
-  }, [period?.startDate]);
-  const endIso = useMemo(
-    () => (period?.endDate ? new Date(period.endDate + 'T23:59:59').toISOString() : null),
-    [period?.endDate],
-  );
-  const periodLabel = period?.label ?? (period?.startDate ? `${period.startDate} – ${period.endDate}` : 'last 12 months');
+  // Only the period's end matters: it anchors the trailing-12-month window.
+  const ttm = useMemo(() => {
+    const n = new Date();
+    return termsConversionTtmWindow(period?.endDate, new Date(Date.UTC(n.getFullYear(), n.getMonth(), n.getDate())));
+  }, [period?.endDate]);
+  const startIso = useMemo(() => new Date(ttm.startDate + 'T00:00:00').toISOString(), [ttm.startDate]);
+  const endIso = useMemo(() => new Date(ttm.endDate + 'T23:59:59').toISOString(), [ttm.endDate]);
+  const periodLabel = ttm.label;
 
   const { data, isLoading, isFetching } = useQuery({
     queryKey: ['terms-conversion-rate-by-deal', ACTIVE_PIPELINE_ID, startIso, endIso],

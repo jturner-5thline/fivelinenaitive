@@ -5,7 +5,20 @@
  * browser globals, relative imports only. Never writes.
  */
 import { isExcludedDealName } from "../../utils/excludedDeals";
-import { DEBT_ACTIVE_PIPELINE_ID, expandStageLabels, type AnySb } from "./debtStageEntry";
+import { DEBT_ACTIVE_PIPELINE_ID, expandStageLabels, rollingAnchor, rollingMonthsWindow, type AnySb } from "./debtStageEntry";
+
+const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+const monthLabel = (ymd: string) => `${MONTHS[Number(ymd.slice(5, 7)) - 1]} ${ymd.slice(0, 4)}`;
+
+/**
+ * Both tiles are trailing-12-month: the twelve calendar months ending at the
+ * selected period's end month, capped at the current month — the same rolling
+ * window as the other Debt Advisory TTM tiles. No period = as of today.
+ */
+export function termsConversionTtmWindow(periodEnd?: string | null, now = new Date()) {
+  const { startDate, endDate } = rollingMonthsWindow(rollingAnchor(periodEnd || "9999-12-31", now), 12);
+  return { startDate, endDate, label: `TTM ${monthLabel(startDate)} – ${monthLabel(endDate)}` };
+}
 
 /** Deal stages whose entry (in the selected period) qualifies a deal. */
 export const TERMS_QUALIFYING_STAGES = ["submitted-to-lenders", "lenders-in-review"];
@@ -123,7 +136,8 @@ const chunk = <T,>(xs: T[], n: number) => { const out: T[][] = []; for (let i = 
 
 /**
  * Cohort = every Active Pipeline deal that entered "Submitted to Lenders" or
- * "Lenders in Review" between startIso and endIso. Rate = the unweighted mean
+ * "Lenders in Review" between startIso and endIso (callers pass the
+ * termsConversionTtmWindow bounds). Rate = the unweighted mean
  * of each deal's terms-or-later funding sources ÷ in-scope funding sources.
  * Zero-denominator deals are excluded; zero-term-sheet deals count as 0%. `paginate` reads past the
  * 1,000-row page limit (MCP long ranges); with fewer rows results are identical.

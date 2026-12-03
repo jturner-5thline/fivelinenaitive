@@ -3,7 +3,7 @@ import {
   buildStageLabelMaps, computeDealSentAt, countActiveLenders, fetchLenderIntelligenceData, selectLenderIntelligenceRows,
 } from "../../dashboardTiles/lenderIntelligence";
 import { computeCohortConversion, OTHER_METRICS_CONVERSION_TITLES, PIPELINE_CONVERSION_DEFS } from "../../dashboardTiles/debtConversion";
-import { loadTermsConversion, summarizeTermsConversion } from "../../dashboardTiles/termsConversion";
+import { loadTermsConversion, summarizeTermsConversion, termsConversionTtmWindow } from "../../dashboardTiles/termsConversion";
 import { lenderIntelligenceTiles } from "../lenderIntelligenceTiles";
 import { debtAdvisoryTiles } from "../debtAdvisoryTiles";
 import { resolveCustom, resolvePeriod } from "../dashboardPeriods";
@@ -185,6 +185,35 @@ describe("Debt Advisory → Other Metrics", () => {
     expect(tile?.details).toMatchObject({ aggregation: "unweighted_deal_average", denominator: 2, total_terms_or_later: 2, total_in_scope_funding_sources: 18 });
     expect(tile?.rows).toHaveLength(2);
     expect(writes).toEqual([]);
+  });
+
+  it("uses the trailing 12 months ending at the selected period, capped at the current month", async () => {
+    const now = new Date("2026-12-03T00:00:00Z");
+    expect(termsConversionTtmWindow("2026-11-30", now)).toEqual({ startDate: "2025-12-01", endDate: "2026-11-30", label: "TTM Dec 2025 – Nov 2026" });
+    // A quarter anchors on its last month; a month and the quarter ending in it share one window.
+    expect(termsConversionTtmWindow("2026-09-30", now)).toMatchObject({ startDate: "2025-10-01", endDate: "2026-09-30" });
+    // Future or missing period ends never project past the current month.
+    expect(termsConversionTtmWindow("2027-03-31", now)).toMatchObject({ startDate: "2026-01-01", endDate: "2026-12-31" });
+    expect(termsConversionTtmWindow(null, now)).toMatchObject({ startDate: "2026-01-01", endDate: "2026-12-31" });
+    expect(termsConversionTtmWindow("2024-02-29", now)).toMatchObject({ startDate: "2023-03-01", endDate: "2024-02-29" });
+
+    const bounds: Array<[string, string]> = [];
+    const { sb } = fakeSb({});
+    const from = sb.from;
+    sb.from = (t: string) => {
+      const b = from(t);
+      if (t === "deal_stage_history") for (const m of ["gte", "lte"]) b[m] = (col: string, v: string) => { if (col === "changed_at") bounds.push([m, v]); return b; };
+      return b;
+    };
+    const [out] = await debtAdvisoryTiles(sb, [resolvePeriod("2026-11")], false, 0, 100, now);
+    // Chicago day boundaries: Dec 1 2025 00:00 CST → Nov 30 2026 23:59:59 CST.
+    expect(bounds).toContainEqual(["gte", "2025-12-01T06:00:00.000Z"]);
+    expect(bounds).toContainEqual(["lte", "2026-12-01T05:59:59.000Z"]);
+    for (const key of ["terms_conversion_rate", "avg_term_sheets_per_deal"]) {
+      const tile = out.tiles.find((t) => t.tile_key === key)!;
+      expect(tile.details).toMatchObject({ window: "trailing_12_months", window_start: "2025-12-01", window_end: "2026-11-30" });
+      expect(tile.definition).toContain("trailing 12 months");
+    }
   });
 
   it("excludes zero-lender deals and retains zero-term-sheet deals at 0%", () => {

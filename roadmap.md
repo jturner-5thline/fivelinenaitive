@@ -191,3 +191,7 @@
 - [x] Average per-deal term-sheet counts over the same eligible deals as Terms Conversion Rate; update drilldown and MCP without data writes.
 - [x] 314 MCP tests passed, including eligible denominator/count/pagination regressions; changed-code lint passed with two existing dashboard warnings, automatic build passed. Signed-in 1198×726 and 390×844 preview reconciled 12 term-sheet lenders / 19 eligible deals = 0.6, with identical conversion cohort; open/close/reopen and mobile scrolling passed without relevant runtime/request failures. No records changed or dependencies removed.
 - [ ] Publish and refresh Claude connector for hosted parity — requires user publication; published app/hosted MCP not verified.
+
+## Trailing-12-month terms metrics
+- [x] Terms Conversion Rate and Avg. Term Sheets / Deal use the trailing 12 calendar months ending at the selected period's end month (capped at the current month) on Insights and MCP; drilldown header shows the window.
+- [ ] Publish the app and refresh the Claude connector for hosted parity — requires user publication.

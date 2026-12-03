@@ -224,6 +224,8 @@ interface MetricCardConfig {
 
 interface ConversionBreakdown {
   dealRates?: TermsConversionPerDeal[];
+  /** Trailing-12-month window the cohort was built from; replaces the selected period in the header. */
+  windowLabel?: string;
   termSheetAverage?: boolean;
   formula: string;
   numeratorLabel: string;
@@ -1261,7 +1263,7 @@ function DrilldownModalInner({
     sourceId: `debt-advisory:${title}`,
     sourceLabel: title,
     selection: periodNote,
-    periodLabel: selectedQuarter?.label,
+    periodLabel: conversionBreakdown?.windowLabel ?? selectedQuarter?.label,
   };
 
   const body = (
@@ -2761,6 +2763,7 @@ export function ConsolidatedDebtPipelineDashboard({
           `Submitted to Lenders / Lenders in Review in ${termsConversionRate.periodLabel}. ` +
           'Deals with no eligible lenders are excluded; deals with lenders but no terms count as 0%.',
         dealRates: termsConversionRate.dealRates,
+        windowLabel: termsConversionRate.periodLabel,
         numeratorLabel: 'Funding sources that reached Terms Issued or later',
         denominatorLabel: `Total funding sources added (${termsConversionRate.periodLabel} qualifying deals)`,
 
@@ -2788,6 +2791,7 @@ export function ConsolidatedDebtPipelineDashboard({
           `Lenders in Review in ${termsConversionRate.periodLabel}. Deals with no eligible lenders are excluded; ` +
           `deals with lenders but no terms count as zero. ${termsConversionRate.numerator} ÷ ${termsConversionRate.eligibleDealCount} = ${termsConversionRate.avgValue}`,
         dealRates: termsConversionRate.dealRates,
+        windowLabel: termsConversionRate.periodLabel,
         termSheetAverage: true,
         numeratorLabel: 'Funding sources that reached Terms Issued or later',
         denominatorLabel: `Eligible deals (${termsConversionRate.periodLabel})`,
