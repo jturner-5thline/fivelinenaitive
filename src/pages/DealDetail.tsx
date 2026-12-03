@@ -1,3 +1,4 @@
+import { passReasonCategories, legacyOtherPassText, extractOtherPassNote, buildPassReasonValue, composePassNote, isOtherPassReason } from '@/lib/passReasons';
 import { Fragment, type ReactNode } from "react";
 import { openItemCompletionUpdates, moveOpenItem } from '@/lib/openItemActions';
 import { EngagementSelect } from '@/components/deal/EngagementSelect';
@@ -1792,23 +1793,16 @@ export default function DealDetail() {
   const [passReasonSearch, setPassReasonSearch] = useState('');
   const [otherPassReasonText, setOtherPassReasonText] = useState('');
   const [passReasonNote, setPassReasonNote] = useState('');
-  const hydratePassReasonSelection = useCallback((passReason: string) => {
-    const otherReason = passReasons.find(r => r.label.toLowerCase() === 'other');
-    const labels = passReason.split(', ').map(r => r.trim()).filter(Boolean);
+  const hydratePassReasonSelection = useCallback((passReason: string, notes?: string) => {
+    const knownLabels = passReasons.map(r => r.label);
     const ids: string[] = [];
-    let otherText = '';
-    labels.forEach(label => {
-      const lower = label.toLowerCase();
-      if (lower.startsWith('other:') && otherReason) {
-        if (!ids.includes(otherReason.id)) ids.push(otherReason.id);
-        otherText = label.slice(label.indexOf(':') + 1).trim();
-      } else {
-        const match = passReasons.find(pr => pr.label === label)?.id;
-        if (match) ids.push(match);
-      }
+    passReasonCategories(passReason, knownLabels).forEach(category => {
+      const match = passReasons.find(pr => pr.label.toLowerCase() === category.toLowerCase())?.id;
+      if (match && !ids.includes(match)) ids.push(match);
     });
     setSelectedPassReasons(ids);
-    setOtherPassReasonText(otherText);
+    // The "Other" note lives in the funding source notes; older records kept it inline as "Other: text".
+    setOtherPassReasonText(extractOtherPassNote(notes) || legacyOtherPassText(passReason, knownLabels));
   }, [passReasons]);
 
   // Required status note dialog on stage changes (non-passed)
@@ -2558,7 +2552,7 @@ export default function DealDetail() {
     });
   }, [deal?.lenders, configuredStages, updateLenderInDb, logActivity]);
 
-  const updateLenderGroup = useCallback((lenderId: string, newGroup: StageGroup, passReason?: string) => {
+  const updateLenderGroup = useCallback((lenderId: string, newGroup: StageGroup, passReason?: string, passNote?: string) => {
     // Find the first stage in the target group (may not exist for groups like 'excluded')
     const targetStage = configuredStages.find(s => s.group === newGroup);
     
@@ -2586,7 +2580,7 @@ export default function DealDetail() {
     
     // Build auto-note for passed/not-a-fit lenders
     const autoNote = newGroup === 'passed' && passReason
-      ? `Lender passed due to ${passReason}`
+      ? composePassNote({ labels: [passReason], otherNote: passNote })
       : undefined;
 
     // Require a status note on all non-passed stage changes.
@@ -2707,7 +2701,7 @@ export default function DealDetail() {
    * tracking-status group from the target stage so the existing group-based
    * UI and filters stay in sync.
    */
-  const updateLenderStageDirect = useCallback((lenderId: string, newStageId: string, passReason?: string) => {
+  const updateLenderStageDirect = useCallback((lenderId: string, newStageId: string, passReason?: string, passNote?: string) => {
     const targetStage = configuredStages.find(s => s.id === newStageId);
     if (!targetStage) return;
     const lender = deal?.lenders?.find(l => l.id === lenderId);
@@ -2731,7 +2725,7 @@ export default function DealDetail() {
     });
 
     const autoNote = newGroup === 'passed' && passReason
-      ? `Lender passed due to ${passReason}`
+      ? composePassNote({ labels: [passReason], otherNote: passNote })
       : undefined;
 
     // No-op if stage hasn't actually changed
@@ -5418,9 +5412,8 @@ export default function DealDetail() {
                 const reasonCounts = new Map<string, number>();
                 (deal.lenders || []).filter(isPassed).forEach((l: any) => {
                   const raw: string = l.passReason || '';
-                  raw.split(', ').map(s => s.trim()).filter(Boolean).forEach(label => {
-                    const clean = label.toLowerCase().startsWith('other:') ? 'Other' : label;
-                    reasonCounts.set(clean, (reasonCounts.get(clean) || 0) + 1);
+                  passReasonCategories(raw, passReasons.map(r => r.label)).forEach(category => {
+                    reasonCounts.set(category, (reasonCounts.get(category) || 0) + 1);
                   });
                 });
                 const topReasons = Array.from(reasonCounts.entries()).sort((a, b) => b[1] - a[1]).slice(0, 3);
@@ -5837,7 +5830,7 @@ export default function DealDetail() {
                                         setPendingPassStageChange({ lenderId: lender.id, newStageId: value, isEditing: isAlreadyPassed });
                                         // Pre-populate existing reasons when editing
                                         if (isAlreadyPassed && lender.passReason) {
-                                          hydratePassReasonSelection(lender.passReason || '');
+                                          hydratePassReasonSelection(lender.passReason || '', lender.notes);
                                         } else {
                                           setSelectedPassReasons([]); setOtherPassReasonText("");
                                         }
@@ -5904,7 +5897,7 @@ export default function DealDetail() {
                                                       (document.activeElement as HTMLElement)?.blur();
                                                     }
                                                     setPendingPassStageChange({ lenderId: lender.id, newStageId: lender.stage, isEditing: true });
-                                                    hydratePassReasonSelection(lender.passReason! || '');
+                                                    hydratePassReasonSelection(lender.passReason! || '', lender.notes);
                                                     setTimeout(() => setPassReasonDialogOpen(true), 100);
                                                   }}
                                                 >
@@ -6257,7 +6250,7 @@ export default function DealDetail() {
                                                 const isAlreadyPassed = currentStageConfig?.group === 'passed' && value === lender.stage;
                                                 setPendingPassStageChange({ lenderId: lender.id, newStageId: value, isEditing: isAlreadyPassed });
                                                 if (isAlreadyPassed && lender.passReason) {
-                                                  hydratePassReasonSelection(lender.passReason || '');
+                                                  hydratePassReasonSelection(lender.passReason || '', lender.notes);
                                                 } else {
                                                   setSelectedPassReasons([]); setOtherPassReasonText("");
                                                 }
@@ -6321,7 +6314,7 @@ export default function DealDetail() {
                                                             e.preventDefault();
                                                             (document.activeElement as HTMLElement)?.blur();
                                                             setPendingPassStageChange({ lenderId: lender.id, newStageId: lender.stage, isEditing: true });
-                                                            hydratePassReasonSelection(lender.passReason! || '');
+                                                            hydratePassReasonSelection(lender.passReason! || '', lender.notes);
                                                             setTimeout(() => setPassReasonDialogOpen(true), 100);
                                                           }}
                                                         >
@@ -7280,6 +7273,7 @@ export default function DealDetail() {
                       key={reason.id}
                       type="button"
                       variant={isSelected ? "default" : "outline"}
+                      aria-pressed={isSelected}
                       className="h-auto min-h-[2.5rem] py-2 px-3 text-xs leading-tight whitespace-normal text-left justify-start break-words"
                       disabled={isDisabled}
                       onClick={() => {
@@ -7314,15 +7308,20 @@ export default function DealDetail() {
               if (!otherSelected) return null;
               return (
                 <div className="space-y-1.5 pt-1">
-                  <label className="text-xs font-medium text-muted-foreground">
-                    Please specify (required)
+                  <label htmlFor="other-pass-reason-note" className="text-xs font-medium text-muted-foreground">
+                    Note for "Other" (required)
                   </label>
                   <Input
+                    id="other-pass-reason-note"
                     autoFocus
-                    placeholder="Enter custom reason..."
+                    maxLength={500}
+                    placeholder="Briefly, why did they pass?"
                     value={otherPassReasonText}
                     onChange={(e) => setOtherPassReasonText(e.target.value)}
                   />
+                  <p className="text-[11px] text-muted-foreground">
+                    Saved to this funding source's notes as "Pass reason: …".
+                  </p>
                 </div>
               );
             })()}
@@ -7355,24 +7354,19 @@ export default function DealDetail() {
                 const lenderId = pendingPassStageChange.lenderId;
                 const stageId = pendingPassStageChange.newStageId as LenderStage;
 
-                const reasonLabels = selectedPassReasons.length > 0
-                  ? selectedPassReasons.map(id => {
-                      const label = passReasons.find(r => r.id === id)?.label || id;
-                      if (label.toLowerCase() === 'other' && otherPassReasonText.trim()) {
-                        return `Other: ${otherPassReasonText.trim()}`;
-                      }
-                      return label;
-                    })
-                  : [];
-                const passReasonStr = reasonLabels.join(', ');
+                const reasonLabels = selectedPassReasons.map(id => passReasons.find(r => r.id === id)?.label || id);
+                // pass_reason holds category labels only; the "Other" note goes to the notes.
+                const passReasonStr = buildPassReasonValue(reasonLabels);
+                const otherSelected = reasonLabels.some(isOtherPassReason);
 
                 // Build auto-note based on stage label
                 const stageName = configuredStages.find(s => s.id === stageId)?.label || 'Passed';
                 const freeText = passReasonNote.trim();
-                const reasonNote = reasonLabels.length > 0
-                  ? `Lender passed due to ${reasonLabels.join(', ')}`
-                  : '';
-                const autoNote = [reasonNote, freeText].filter(Boolean).join(' — ');
+                const autoNote = composePassNote({
+                  labels: reasonLabels,
+                  otherNote: otherSelected ? otherPassReasonText : '',
+                  extraNote: freeText,
+                });
 
                 // Optimistically update local state
                 setDeal((prev) => {
@@ -7542,7 +7536,7 @@ export default function DealDetail() {
                 if (lender) {
                   setPendingPassStageChange({ lenderId, newStageId: lender.stage, isEditing: true });
                   if (lender.passReason) {
-                    hydratePassReasonSelection(lender.passReason || '');
+                    hydratePassReasonSelection(lender.passReason || '', lender.notes);
                   } else {
                     setSelectedPassReasons([]); setOtherPassReasonText("");
                   }

@@ -1891,17 +1891,17 @@ function resolveSystemStageType(stage) {
   }
   const candidates = [stage.id, stage.label].filter(Boolean);
   for (const raw of candidates) {
-    const norm2 = normalizeStageLabel(raw);
-    if (!norm2) continue;
-    if (STAGE_ALIASES[norm2]) return STAGE_ALIASES[norm2];
-    const dashed = norm2.replace(/\s+/g, "-");
+    const norm3 = normalizeStageLabel(raw);
+    if (!norm3) continue;
+    if (STAGE_ALIASES[norm3]) return STAGE_ALIASES[norm3];
+    const dashed = norm3.replace(/\s+/g, "-");
     if (SYSTEM_STAGE_TYPES.includes(dashed)) return dashed;
   }
   for (const raw of candidates) {
-    const norm2 = normalizeStageLabel(raw);
-    if (!norm2) continue;
+    const norm3 = normalizeStageLabel(raw);
+    if (!norm3) continue;
     for (const [alias, type] of Object.entries(STAGE_ALIASES)) {
-      if (norm2.includes(alias) || alias.includes(norm2)) return type;
+      if (norm3.includes(alias) || alias.includes(norm3)) return type;
     }
   }
   return null;
@@ -11521,6 +11521,85 @@ var get_revenue_metrics_default = defineTool99({
 init_define_import_meta_env();
 import { defineTool as defineTool100 } from "npm:@lovable.dev/mcp-js@3.0.0";
 import { z as z104 } from "npm:zod@^3.23.0";
+
+// src/lib/passReasons.ts
+init_define_import_meta_env();
+var OTHER_PASS_REASON_LABEL = "Other";
+var NO_REASON_PASS_REASON_LABEL = "No Reason Given";
+var NEW_PASS_REASONS = [
+  { id: "deal-size", label: "Deal Size" },
+  { id: "structure-product-fit", label: "Structure / Product Fit" },
+  { id: "timing", label: "Timing" },
+  { id: "geography", label: "Geography" },
+  { id: "sponsorship-equity-backing", label: "Sponsorship / Equity Backing" },
+  { id: "legal-reputational", label: "Legal / Reputational" }
+];
+var STANDARD_PASS_REASONS = [
+  { id: "flat-declining-revenue", label: "Flat or Declining Revenue Growth" },
+  { id: "low-gross-margins", label: "Low Gross Margins" },
+  { id: "high-burn-rate", label: "High Burn Rate" },
+  { id: "runway-liquidity", label: "Runway / Liquidity Challenges" },
+  { id: "no-path-profitability", label: "No Clear Path to Profitability/Breakeven" },
+  { id: "customer-concentration", label: "Customer Concentration" },
+  { id: "metric-issues", label: "Metric Issues (Inefficient Customer Acquisition, poor LTV/CAC ratio, high S&M spend)" },
+  { id: "overleveraged", label: "Overleveraged Balance Sheet" },
+  { id: "business-revenue-model", label: "Business & Revenue Model" },
+  { id: "industry-sector", label: "Industry or Sector" },
+  { id: "operational-concerns", label: "Operational Concerns (Management, Key Man Risk, Unreliable Financials)" },
+  { id: "refinancing", label: "Refinancing Too Much" },
+  { id: "pipeline-challenges", label: "Pipeline Challenges (too busy, deal size, won't make it through committee)" },
+  ...NEW_PASS_REASONS,
+  { id: "other", label: OTHER_PASS_REASON_LABEL },
+  { id: "no-reason", label: NO_REASON_PASS_REASON_LABEL }
+];
+var norm2 = (s2) => s2.trim().toLowerCase();
+var isOtherPassReason = (label) => {
+  const n2 = norm2(label);
+  return n2 === "other" || n2.startsWith("other:");
+};
+function splitPassReasons(raw, knownLabels) {
+  if (!raw) return [];
+  const known = new Set((knownLabels ?? STANDARD_PASS_REASONS.map((r) => r.label)).map(norm2));
+  const pieces = [];
+  let depth = 0;
+  let current = "";
+  for (let i = 0; i < raw.length; i++) {
+    const ch = raw[i];
+    if (ch === "(") depth++;
+    else if (ch === ")") depth = Math.max(0, depth - 1);
+    if (ch === "," && depth === 0) {
+      pieces.push(current);
+      current = "";
+    } else {
+      current += ch;
+    }
+  }
+  pieces.push(current);
+  const out = [];
+  for (const piece of pieces.map((p) => p.trim()).filter(Boolean)) {
+    const prev = out[out.length - 1];
+    if (prev && norm2(prev).startsWith("other:") && !known.has(norm2(piece)) && !isOtherPassReason(piece)) {
+      out[out.length - 1] = `${prev}, ${piece}`;
+    } else {
+      out.push(piece);
+    }
+  }
+  return out;
+}
+var passReasonCategory = (label) => norm2(label).startsWith("other:") ? OTHER_PASS_REASON_LABEL : label.trim();
+function passReasonCategories(raw, knownLabels) {
+  const seen = /* @__PURE__ */ new Set();
+  const out = [];
+  for (const label of splitPassReasons(raw, knownLabels)) {
+    const category = passReasonCategory(label);
+    if (seen.has(norm2(category))) continue;
+    seen.add(norm2(category));
+    out.push(category);
+  }
+  return out;
+}
+
+// src/lib/mcp/tools/get-lender-metrics.ts
 var get_lender_metrics_default = defineTool100({
   name: "get_lender_metrics",
   title: "Get lender / funding-source metrics (Lender Intelligence dashboard)",
@@ -11583,9 +11662,10 @@ var get_lender_metrics_default = defineTool100({
       by_stage: groupAggregate(lenders, (l) => l.stage ?? "unknown", quote2),
       by_tracking_status: groupAggregate(lenders, (l) => l.tracking_status ?? "unknown", quote2),
       by_lender: groupAggregate(lenders, (l) => l.name ?? "unknown", quote2).slice(0, 100),
+      // One count per category label, so "Deal Size, Timing" counts under both.
       top_pass_reasons: groupAggregate(
-        lenders.filter((l) => l.pass_reason),
-        (l) => (l.pass_reason ?? "").slice(0, 120),
+        lenders.flatMap((l) => passReasonCategories(l.pass_reason)),
+        (category) => category.slice(0, 120),
         () => 0
       ).sort((a, b) => b.count - a.count).slice(0, 25)
     };
@@ -14425,13 +14505,13 @@ var NORMALIZED_ALIAS_MAP = (() => {
 })();
 function resolveCategoryAlias(category) {
   if (CATEGORY_ALIASES[category]) return CATEGORY_ALIASES[category];
-  const norm2 = normalizeCategoryKey(category);
-  if (NORMALIZED_ALIAS_MAP[norm2]) return NORMALIZED_ALIAS_MAP[norm2];
+  const norm3 = normalizeCategoryKey(category);
+  if (NORMALIZED_ALIAS_MAP[norm3]) return NORMALIZED_ALIAS_MAP[norm3];
   for (const c of CASH_OUT_CATEGORIES) {
-    if (normalizeCategoryKey(c) === norm2) return c;
+    if (normalizeCategoryKey(c) === norm3) return c;
   }
   for (const c of CASH_IN_CATEGORIES) {
-    if (normalizeCategoryKey(c) === norm2) return c;
+    if (normalizeCategoryKey(c) === norm3) return c;
   }
   return category;
 }

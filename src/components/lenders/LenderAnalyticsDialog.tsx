@@ -1,3 +1,4 @@
+import { passReasonCategories } from '@/lib/passReasons';
 import { useState, useMemo, useEffect } from 'react';
 import {
   Dialog,
@@ -654,12 +655,14 @@ export function LenderAnalyticsDialog({
     const withReason = passed.filter(r => (r.pass_reason || '').trim().length > 0);
     const m = new Map<string, { reason: string; key: string; count: number; rows: Enriched[] }>();
     for (const r of withReason) {
-      const raw = (r.pass_reason || '').trim();
-      const key = raw.toLowerCase();
-      let agg = m.get(key);
-      if (!agg) { agg = { reason: raw, key, count: 0, rows: [] }; m.set(key, agg); }
-      agg.count++;
-      agg.rows.push(r);
+      // One count per category, so "Deal Size, Timing" counts under both.
+      for (const category of passReasonCategories(r.pass_reason)) {
+        const key = category.toLowerCase();
+        let agg = m.get(key);
+        if (!agg) { agg = { reason: category, key, count: 0, rows: [] }; m.set(key, agg); }
+        agg.count++;
+        agg.rows.push(r);
+      }
     }
     const list = Array.from(m.values()).sort((a, b) => b.count - a.count);
     const coverage = passed.length > 0 ? withReason.length / passed.length : 0;

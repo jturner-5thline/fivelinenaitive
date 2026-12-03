@@ -3,6 +3,7 @@ import { supabase } from '@/integrations/supabase/client';
 import { useAuth } from '@/contexts/AuthContext';
 import { useCompany } from '@/hooks/useCompany';
 import { Json } from '@/integrations/supabase/types';
+import { STANDARD_PASS_REASONS, mergeStandardPassReasons } from '@/lib/passReasons';
 
 export type StageGroup = string;
 
@@ -90,23 +91,7 @@ const defaultSubstages: SubstageOption[] = [
   { id: 'scheduled', label: 'Scheduled' },
 ];
 
-const defaultPassReasons: PassReasonOption[] = [
-  { id: 'flat-declining-revenue', label: 'Flat or Declining Revenue Growth' },
-  { id: 'low-gross-margins', label: 'Low Gross Margins' },
-  { id: 'high-burn-rate', label: 'High Burn Rate' },
-  { id: 'runway-liquidity', label: 'Runway / Liquidity Challenges' },
-  { id: 'no-path-profitability', label: 'No Clear Path to Profitability/Breakeven' },
-  { id: 'customer-concentration', label: 'Customer Concentration' },
-  { id: 'metric-issues', label: 'Metric Issues (Inefficient Customer Acquisition, poor LTV/CAC ratio, high S&M spend)' },
-  { id: 'overleveraged', label: 'Overleveraged Balance Sheet' },
-  { id: 'business-revenue-model', label: 'Business & Revenue Model' },
-  { id: 'industry-sector', label: 'Industry or Sector' },
-  { id: 'operational-concerns', label: 'Operational Concerns (Management, Key Man Risk, Unreliable Financials)' },
-  { id: 'refinancing', label: 'Refinancing Too Much' },
-  { id: 'pipeline-challenges', label: 'Pipeline Challenges (too busy, deal size, won\'t make it through committee)' },
-  { id: 'no-reason', label: 'No Reason Given' },
-  { id: 'other', label: 'Other' },
-];
+const defaultPassReasons: PassReasonOption[] = STANDARD_PASS_REASONS.map(r => ({ ...r }));
 
 const defaultTrackingStatuses: TrackingStatusOption[] = [
   { id: 'active', label: 'Active', color: 'bg-green-500' },
@@ -204,7 +189,8 @@ export function LenderStagesProvider({ children }: { children: ReactNode }) {
             setSubstages(dbSubstages);
           }
           if (dbPassReasons && Array.isArray(dbPassReasons) && dbPassReasons.length > 0) {
-            setPassReasons(dbPassReasons);
+            // Saved lists pick up the standard categories added later; nothing is written until the list is next edited.
+            setPassReasons(mergeStandardPassReasons(dbPassReasons));
           }
           const dbTrackingStatuses = (data as any).tracking_statuses as unknown as TrackingStatusOption[];
           if (dbTrackingStatuses && Array.isArray(dbTrackingStatuses) && dbTrackingStatuses.length > 0) {
@@ -264,7 +250,7 @@ export function LenderStagesProvider({ children }: { children: ReactNode }) {
     const savedPassReasons = localStorage.getItem('lenderPassReasons');
     if (savedPassReasons) {
       try {
-        setPassReasons(JSON.parse(savedPassReasons));
+        setPassReasons(mergeStandardPassReasons(JSON.parse(savedPassReasons)));
         loaded = true;
       } catch (e) {
         console.error('Error parsing localStorage passReasons:', e);

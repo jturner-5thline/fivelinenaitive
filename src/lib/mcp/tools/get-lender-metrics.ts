@@ -2,6 +2,7 @@ import { defineTool } from "@lovable.dev/mcp-js";
 import { z } from "zod";
 import { supabaseForUser, requireAuth, textResult, errorResult } from "../supabase";
 import { groupAggregate, isExcludedDealName, sum } from "../insights";
+import { passReasonCategories } from "../../passReasons";
 
 type LenderRow = {
   id: string;
@@ -91,9 +92,10 @@ export default defineTool({
       by_stage: groupAggregate(lenders, (l) => l.stage ?? "unknown", quote),
       by_tracking_status: groupAggregate(lenders, (l) => l.tracking_status ?? "unknown", quote),
       by_lender: groupAggregate(lenders, (l) => l.name ?? "unknown", quote).slice(0, 100),
+      // One count per category label, so "Deal Size, Timing" counts under both.
       top_pass_reasons: groupAggregate(
-        lenders.filter((l) => l.pass_reason),
-        (l) => (l.pass_reason ?? "").slice(0, 120),
+        lenders.flatMap((l) => passReasonCategories(l.pass_reason)),
+        (category) => category.slice(0, 120),
         () => 0,
       )
         .sort((a, b) => b.count - a.count)

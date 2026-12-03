@@ -1,3 +1,4 @@
+import { passReasonCategories } from '@/lib/passReasons';
 import jsPDF from 'jspdf';
 import autoTable from 'jspdf-autotable';
 import { Deal, DealStatus, STAGE_CONFIG, STATUS_CONFIG, ENGAGEMENT_TYPE_CONFIG } from '@/types/deal';
@@ -533,7 +534,9 @@ export const generatePassAnalysisReport = (
   deals.forEach(deal => {
     deal.lenders?.forEach(lender => {
       if (lender.trackingStatus === 'passed' && lender.passReason) {
-        passReasons[lender.passReason] = (passReasons[lender.passReason] || 0) + 1;
+        passReasonCategories(lender.passReason).forEach((category) => {
+          passReasons[category] = (passReasons[category] || 0) + 1;
+        });
         passedLenders.push({
           lender: lender.name,
           deal: deal.company,

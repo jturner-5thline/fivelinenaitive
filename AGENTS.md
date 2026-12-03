@@ -49,3 +49,5 @@
 - `lender_deal_history` self-fills workspace, dedupe_key and confirm stamps via own trigger; any member may confirm/reject — why: additive-only.
 - `lender_intro_paths` self-fills workspace/dedupe_key via its own trigger; Relationships UI never parses/syncs relationship_owners — why: additive-only.
 - Lender pass detection gates senders in `_shared/lenderPassSender.ts` before any AI call, resolves lender/deal server-side and only inserts (skips known gmail_message_id); pass queue page is read-only — why: additive-only, legacy duplicate rows stay.
+
+- Pass reasons live in `src/lib/passReasons.ts` (list, paren-aware split, categories); `pass_reason` holds category labels only, the "Other" note goes to notes as "Pass reason: …" — why: chips, charts and MCP must agree without rewriting rows.

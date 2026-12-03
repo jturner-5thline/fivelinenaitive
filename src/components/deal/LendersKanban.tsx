@@ -1,3 +1,4 @@
+import { splitPassReasons, passReasonCategory, buildPassReasonValue, isOtherPassReason } from '@/lib/passReasons';
 import { useState, useMemo, useCallback } from 'react';
 import { Clock, MessageSquare, Search, RefreshCw, Settings2, ListChecks, CheckSquare, Briefcase, User, AlertTriangle } from 'lucide-react';
 import { LenderFlagIndicator } from '@/components/lenders/LenderNotesPopover';
@@ -62,9 +63,9 @@ interface LendersKanbanProps {
   configuredStages: { id: string; label: string; group: StageGroup; description?: string }[];
   stageGroups: { id: StageGroup; label: string; color: string }[];
   passReasons: PassReasonOption[];
-  onUpdateLenderGroup: (lenderId: string, newGroup: StageGroup, passReason?: string) => void;
+  onUpdateLenderGroup: (lenderId: string, newGroup: StageGroup, passReason?: string, passNote?: string) => void;
   /** Move a lender to a specific stage (preferred by the kanban). */
-  onUpdateLenderStage?: (lenderId: string, newStageId: string, passReason?: string) => void;
+  onUpdateLenderStage?: (lenderId: string, newStageId: string, passReason?: string, passNote?: string) => void;
   onEditPassReasons?: (lenderId: string) => void;
   isSaving?: (id: string) => boolean;
   failedSaves?: Set<string>;
@@ -297,9 +298,9 @@ function DraggableLenderTile({
       {/* Pass reasons */}
       {typeof lender?.passReason === 'string' && lender.passReason && (
         <div className="mt-2 flex flex-wrap gap-1 items-center overflow-hidden">
-          {lender.passReason.split(', ').map((reason, idx) => (
-            <span key={idx} className="text-[10px] text-destructive bg-destructive/10 px-1.5 py-0.5 rounded truncate max-w-full">
-              {reason}
+          {splitPassReasons(lender.passReason).map((reason, idx) => (
+            <span key={idx} title={reason} className="text-[10px] text-destructive bg-destructive/10 px-1.5 py-0.5 rounded truncate max-w-full">
+              {passReasonCategory(reason)}
             </span>
           ))}
           {onEditPassReasons && (
@@ -454,6 +455,9 @@ export function LendersKanban({
   const [pendingPassChange, setPendingPassChange] = useState<{ lenderId: string; stageId: string } | null>(null);
   const [selectedPassReasons, setSelectedPassReasons] = useState<string[]>([]);
   const [passReasonSearch, setPassReasonSearch] = useState('');
+  const [otherPassNote, setOtherPassNote] = useState('');
+  const otherSelected = selectedPassReasons.some(isOtherPassReason);
+  const otherNoteMissing = otherSelected && !otherPassNote.trim();
 
   const filteredPassReasons = useMemo(() => {
     if (!passReasonSearch.trim()) return passReasons;
@@ -498,6 +502,7 @@ export function LendersKanban({
     if (targetStage.group === 'passed') {
       setPendingPassChange({ lenderId, stageId: targetStage.id });
       setSelectedPassReasons([]);
+      setOtherPassNote('');
       setPassReasonDialogOpen(true);
       return;
     }
@@ -510,16 +515,19 @@ export function LendersKanban({
   };
 
   const handleConfirmPass = () => {
-    if (pendingPassChange && selectedPassReasons.length > 0) {
-      const reason = selectedPassReasons.join(', ');
+    if (pendingPassChange && selectedPassReasons.length > 0 && !otherNoteMissing) {
+      // pass_reason holds category labels only; the "Other" note is saved to the notes.
+      const reason = buildPassReasonValue(selectedPassReasons);
+      const note = otherSelected ? otherPassNote.trim() : undefined;
       if (onUpdateLenderStage) {
-        onUpdateLenderStage(pendingPassChange.lenderId, pendingPassChange.stageId, reason);
+        onUpdateLenderStage(pendingPassChange.lenderId, pendingPassChange.stageId, reason, note);
       } else {
-        onUpdateLenderGroup(pendingPassChange.lenderId, 'passed', reason);
+        onUpdateLenderGroup(pendingPassChange.lenderId, 'passed', reason, note);
       }
       setPassReasonDialogOpen(false);
       setPendingPassChange(null);
       setSelectedPassReasons([]);
+      setOtherPassNote('');
     }
   };
 
@@ -528,6 +536,7 @@ export function LendersKanban({
     setPendingPassChange(null);
     setSelectedPassReasons([]);
     setPassReasonSearch('');
+    setOtherPassNote('');
   };
 
   const togglePassReason = (reasonLabel: string) => {
@@ -657,6 +666,7 @@ export function LendersKanban({
                   <Button
                     key={reason.id}
                     variant={isSelected ? "default" : "outline"}
+                    aria-pressed={isSelected}
                     className="h-auto py-2 px-3 text-sm justify-start"
                     disabled={isDisabled}
                     onClick={() => togglePassReason(reason.label)}
@@ -671,10 +681,28 @@ export function LendersKanban({
                 </p>
               )}
             </div>
+            {otherSelected && (
+              <div className="space-y-1.5 pt-1">
+                <label htmlFor="kanban-other-pass-note" className="text-xs font-medium text-muted-foreground">
+                  Note for "Other" (required)
+                </label>
+                <Input
+                  id="kanban-other-pass-note"
+                  autoFocus
+                  maxLength={500}
+                  placeholder="Briefly, why did they pass?"
+                  value={otherPassNote}
+                  onChange={(e) => setOtherPassNote(e.target.value)}
+                />
+                <p className="text-[11px] text-muted-foreground">
+                  Saved to this funding source's notes as "Pass reason: …".
+                </p>
+              </div>
+            )}
           </div>
           <DialogFooter>
             <Button variant="outline" onClick={handleCancelPass}>Cancel</Button>
-            <Button onClick={handleConfirmPass} disabled={selectedPassReasons.length === 0}>
+            <Button onClick={handleConfirmPass} disabled={selectedPassReasons.length === 0 || otherNoteMissing}>
               Confirm ({selectedPassReasons.length} selected)
             </Button>
           </DialogFooter>

@@ -1,3 +1,4 @@
+import { passReasonCategories } from '@/lib/passReasons';
 import { useState, useMemo, useEffect, useCallback, lazy, Suspense } from 'react';
 import { Helmet } from 'react-helmet-async';
 import { Plus, Pencil, Trash2, BarChart3, LineChart, PieChart, AreaChart, GripVertical, CalendarIcon, RotateCcw, LayoutGrid, Grid2X2, Grid3X3, Save, FolderOpen, TrendingUp, TrendingDown, ArrowUpDown, AlertTriangle, Clock, Download, FileText, Filter, X } from 'lucide-react';
@@ -261,9 +262,8 @@ const getChartData = (dataSource: string, allDeals: Deal[], dateRange?: DateRang
       filteredDeals.forEach(deal => {
         deal.lenders?.forEach(lender => {
           if (lender.trackingStatus === 'passed' && lender.passReason) {
-            lender.passReason.split(', ').forEach(reason => {
-              const trimmed = reason.trim();
-              if (trimmed) passReasonCounts[trimmed] = (passReasonCounts[trimmed] || 0) + 1;
+            passReasonCategories(lender.passReason).forEach(category => {
+              passReasonCounts[category] = (passReasonCounts[category] || 0) + 1;
             });
           }
         });

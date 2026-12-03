@@ -9,6 +9,19 @@ import type { DealLender } from '@/types/deal';
 import type { LenderStageConfig } from '@/utils/dealExport';
 import { buildStatusTimeline, formatShortDate, formatFullTimestamp } from '@/utils/lenderStatusDate';
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@/components/ui/tooltip';
+import { Input } from '@/components/ui/input';
+import { useLenderStages } from '@/contexts/LenderStagesContext';
+import {
+  OTHER_PASS_NOTE_PREFIX,
+  buildPassReasonValue,
+  extractOtherPassNote,
+  isOtherPassReason,
+  legacyOtherPassText,
+  passReasonCategories,
+} from '@/lib/passReasons';
+
+const MAX_PASS_REASONS = 3;
+const initialOtherNote = (l: DealLender) => extractOtherPassNote(l.notes) || legacyOtherPassText(l.passReason);
 
 /**
  * In-place lender management surface launched from the Status Report's
@@ -43,6 +56,8 @@ interface RowState {
   trackingStatus: string;
   notes: string;
   passReason: string;
+  /** Required note when "Other" is one of the pass reasons; saved to the notes, never to pass_reason. */
+  otherNote: string;
   saving: boolean;
   savedAt: number | null;
 }
@@ -53,6 +68,7 @@ function buildRowState(l: DealLender): RowState {
     trackingStatus: (l.trackingStatus as string) || 'active',
     notes: l.notes || '',
     passReason: l.passReason || '',
+    otherNote: initialOtherNote(l),
     saving: false,
     savedAt: null,
   };
@@ -63,7 +79,8 @@ function isRowDirty(row: RowState, l: DealLender): boolean {
     row.stage !== (l.stage || '') ||
     row.trackingStatus !== ((l.trackingStatus as string) || 'active') ||
     row.notes !== (l.notes || '') ||
-    row.passReason !== (l.passReason || '')
+    row.passReason !== (l.passReason || '') ||
+    row.otherNote.trim() !== initialOtherNote(l)
   );
 }
 
@@ -91,6 +108,8 @@ export function LenderStageManageDialog({
   onUpdateLender,
 }: Props) {
   const [rows, setRows] = useState<Record<string, RowState>>({});
+  const { passReasons } = useLenderStages();
+  const passReasonLabels = useMemo(() => passReasons.map((r) => r.label), [passReasons]);
 
   // Re-seed local row state whenever the modal opens or lender list changes.
   useEffect(() => {
@@ -118,10 +137,17 @@ export function LenderStageManageDialog({
       if (row.trackingStatus !== ((lender.trackingStatus as string) || 'active')) {
         updates.trackingStatus = row.trackingStatus as any;
       }
-      if (row.notes !== (lender.notes || '')) updates.notes = row.notes;
+      const otherNote = row.otherNote.trim();
+      const otherSelected = passReasonCategories(row.passReason, passReasonLabels).some(isOtherPassReason);
+      const otherLine = `${OTHER_PASS_NOTE_PREFIX}${otherNote}`;
+      // The "Other" note belongs in the notes, prefixed "Pass reason: ".
+      const notes = otherSelected && otherNote && !row.notes.includes(otherLine)
+        ? [row.notes.trim(), otherLine].filter(Boolean).join('\n')
+        : row.notes;
+      if (notes !== (lender.notes || '')) updates.notes = notes;
       if (row.passReason !== (lender.passReason || '')) updates.passReason = row.passReason;
       await onUpdateLender(lender.id, updates);
-      updateRow(lender.id, { saving: false, savedAt: Date.now() });
+      updateRow(lender.id, { saving: false, savedAt: Date.now(), notes });
       toast({ title: 'Lender updated', description: `${lender.name} saved to deal.` });
     } catch (e: any) {
       updateRow(lender.id, { saving: false });
@@ -173,6 +199,17 @@ export function LenderStageManageDialog({
           {lenders.map((l) => {
             const row = rows[l.id] || buildRowState(l);
             const dirty = isRowDirty(row, l);
+            const selectedCategories = passReasonCategories(row.passReason, passReasonLabels);
+            const otherSelected = selectedCategories.some(isOtherPassReason);
+            const otherNoteMissing = bucketKey === 'passed' && otherSelected && !row.otherNote.trim();
+            const toggleCategory = (label: string) => {
+              const has = selectedCategories.some((c) => c.toLowerCase() === label.toLowerCase());
+              if (!has && selectedCategories.length >= MAX_PASS_REASONS) return;
+              const next = has
+                ? selectedCategories.filter((c) => c.toLowerCase() !== label.toLowerCase())
+                : [...selectedCategories, label];
+              updateRow(l.id, { passReason: buildPassReasonValue(next) });
+            };
             const recentlySaved = row.savedAt && Date.now() - row.savedAt < 2500;
             return (
               <div
@@ -191,7 +228,7 @@ export function LenderStageManageDialog({
                     size="sm"
                     variant={dirty ? 'default' : 'ghost'}
                     className="h-7 gap-1.5 text-xs"
-                    disabled={!dirty || row.saving}
+                    disabled={!dirty || row.saving || otherNoteMissing}
                     onClick={() => handleSaveRow(l)}
                   >
                     {row.saving ? (
@@ -263,12 +300,46 @@ export function LenderStageManageDialog({
                     <label className="text-[10px] uppercase tracking-wider text-slate-400 mb-1 block">
                       Pass Reason
                     </label>
-                    <Textarea
-                      value={row.passReason}
-                      onChange={(e) => updateRow(l.id, { passReason: e.target.value })}
-                      className="text-xs min-h-[48px] bg-slate-900/60 border-slate-700 text-slate-100 placeholder:text-slate-500"
-                      placeholder="Why did this funding source pass?"
-                    />
+                    <div className="flex flex-wrap gap-1.5" role="group" aria-label={`Pass reasons for ${l.name}`}>
+                      {passReasons.map((reason) => {
+                        const isSelected = selectedCategories.some((c) => c.toLowerCase() === reason.label.toLowerCase());
+                        return (
+                          <button
+                            key={reason.id}
+                            type="button"
+                            aria-pressed={isSelected}
+                            disabled={!isSelected && selectedCategories.length >= MAX_PASS_REASONS}
+                            onClick={() => toggleCategory(reason.label)}
+                            className={`rounded-md border px-2 py-1 text-left text-[11px] leading-tight transition-colors disabled:opacity-40 ${
+                              isSelected
+                                ? 'border-primary bg-primary text-primary-foreground'
+                                : 'border-slate-700 bg-slate-900/60 text-slate-200 hover:border-slate-500'
+                            }`}
+                          >
+                            {reason.label}
+                          </button>
+                        );
+                      })}
+                    </div>
+                    <p className="mt-1 text-[10px] text-slate-500">
+                      Select up to {MAX_PASS_REASONS} ({selectedCategories.length}/{MAX_PASS_REASONS})
+                    </p>
+                    {otherSelected && (
+                      <div className="mt-2 space-y-1">
+                        <label htmlFor={`other-pass-note-${l.id}`} className="text-[10px] uppercase tracking-wider text-slate-400 block">
+                          Note for "Other" (required)
+                        </label>
+                        <Input
+                          id={`other-pass-note-${l.id}`}
+                          maxLength={500}
+                          value={row.otherNote}
+                          onChange={(e) => updateRow(l.id, { otherNote: e.target.value })}
+                          className="h-8 text-xs bg-slate-900/60 border-slate-700 text-slate-100 placeholder:text-slate-500"
+                          placeholder="Briefly, why did they pass?"
+                        />
+                        <p className="text-[10px] text-slate-500">Saved to the notes below as "Pass reason: …".</p>
+                      </div>
+                    )}
                   </div>
                 )}
 

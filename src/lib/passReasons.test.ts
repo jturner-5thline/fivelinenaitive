@@ -1,0 +1,101 @@
+import { describe, it, expect } from 'vitest';
+import {
+  STANDARD_PASS_REASONS,
+  NEW_PASS_REASONS,
+  mergeStandardPassReasons,
+  splitPassReasons,
+  passReasonCategories,
+  legacyOtherPassText,
+  buildPassReasonValue,
+  composePassNote,
+  extractOtherPassNote,
+} from './passReasons';
+
+const METRIC = 'Metric Issues (Inefficient Customer Acquisition, poor LTV/CAC ratio, high S&M spend)';
+
+describe('pass reason pick list', () => {
+  it('has the six new labels spelled exactly, after the existing ones and before Other / No Reason Given', () => {
+    const labels = STANDARD_PASS_REASONS.map((r) => r.label);
+    expect(labels.slice(13)).toEqual([
+      'Deal Size',
+      'Structure / Product Fit',
+      'Timing',
+      'Geography',
+      'Sponsorship / Equity Backing',
+      'Legal / Reputational',
+      'Other',
+      'No Reason Given',
+    ]);
+    expect(labels[0]).toBe('Flat or Declining Revenue Growth');
+    expect(labels[12]).toBe("Pipeline Challenges (too busy, deal size, won't make it through committee)");
+  });
+
+  it('adds the new labels to a saved list without changing existing options', () => {
+    const saved = [
+      { id: 'a', label: 'Low Gross Margins' },
+      { id: 'custom', label: 'My Custom Reason' },
+      { id: 'no-reason', label: 'No Reason Given' },
+      { id: 'other', label: 'Other' },
+    ];
+    const merged = mergeStandardPassReasons(saved);
+    expect(merged.map((r) => r.label)).toEqual([
+      'Low Gross Margins',
+      'My Custom Reason',
+      ...NEW_PASS_REASONS.map((r) => r.label),
+      'Other',
+      'No Reason Given',
+    ]);
+    expect(merged[0]).toEqual(saved[0]);
+  });
+
+  it('does not duplicate a new label that is already saved', () => {
+    const merged = mergeStandardPassReasons([{ id: 'x', label: 'deal size' }, { id: 'other', label: 'Other' }]);
+    expect(merged.filter((r) => r.label.toLowerCase() === 'deal size')).toHaveLength(1);
+    expect(mergeStandardPassReasons(merged)).toEqual(merged);
+  });
+});
+
+describe('reading stored pass reasons', () => {
+  it('keeps a label with commas inside parentheses as one value', () => {
+    expect(splitPassReasons(`${METRIC}, Deal Size`)).toEqual([METRIC, 'Deal Size']);
+    expect(splitPassReasons(`Timing, ${METRIC}`)).toEqual(['Timing', METRIC]);
+  });
+
+  it('recognises each new label as its own category', () => {
+    expect(passReasonCategories('Deal Size')).toEqual(['Deal Size']);
+    expect(passReasonCategories('Structure / Product Fit, Sponsorship / Equity Backing, Legal / Reputational')).toEqual([
+      'Structure / Product Fit',
+      'Sponsorship / Equity Backing',
+      'Legal / Reputational',
+    ]);
+  });
+
+  it('reads legacy "Other: text" as Other and keeps its text together', () => {
+    const raw = 'Other: too early, wants two more quarters, Geography';
+    expect(passReasonCategories(raw)).toEqual(['Other', 'Geography']);
+    expect(legacyOtherPassText(raw)).toBe('too early, wants two more quarters');
+  });
+
+  it('returns nothing for empty values', () => {
+    expect(splitPassReasons(null)).toEqual([]);
+    expect(splitPassReasons('')).toEqual([]);
+  });
+});
+
+describe('saving a pass', () => {
+  it('never stores free text in pass_reason', () => {
+    expect(buildPassReasonValue(['Deal Size', 'Other: something custom'])).toBe('Deal Size, Other');
+    expect(buildPassReasonValue(['Other', 'Other: again'])).toBe('Other');
+  });
+
+  it('writes the Other note to the notes with the "Pass reason: " prefix', () => {
+    const note = composePassNote({ labels: ['Deal Size', 'Other'], otherNote: ' only lends to hospitals ', extraNote: 'Revisit in Q1' });
+    expect(note).toBe('Lender passed due to Deal Size, Other — Pass reason: only lends to hospitals — Revisit in Q1');
+    expect(extractOtherPassNote(note)).toBe('only lends to hospitals');
+  });
+
+  it('adds no Pass reason note when there is no Other note', () => {
+    expect(composePassNote({ labels: ['Timing'] })).toBe('Lender passed due to Timing');
+    expect(extractOtherPassNote('Lender passed due to Timing')).toBe('');
+  });
+});
