@@ -156,6 +156,8 @@ interface MetricCardConfig {
   color: string;
   drilldownTitle: string;
   drilldownPeriodNote?: string;
+  /** Small label pinned to the card's lower right corner (e.g. "TTM"). */
+  cornerTag?: { label: string; hint?: string };
   /** How the drilldown bar chart should aggregate `deals`. */
   drilldownMetricType?: 'count' | 'dollars' | 'average' | 'none';
   /** Formatter applied to each bar value (and chart total). Defaults inferred from metric type. */
@@ -449,6 +451,15 @@ function MetricKPICard({
           )}
         </div>
       </CardContent>
+      {config.cornerTag && (
+        <span
+          data-testid={`metric-corner-tag-${config.id}`}
+          title={config.cornerTag.hint}
+          className="pointer-events-none absolute bottom-1 right-1.5 rounded-sm border border-primary/40 bg-primary/10 px-1 font-mono text-[9px] font-semibold uppercase leading-[14px] tracking-wider text-primary"
+        >
+          {config.cornerTag.label}
+        </span>
+      )}
     </Card>
   );
 }
@@ -2756,6 +2767,7 @@ export function ConsolidatedDebtPipelineDashboard({
       deals: [],
       color: 'hsl(var(--chart-3))',
       drilldownTitle: 'Terms Conversion Rate',
+      cornerTag: { label: 'TTM', hint: `Trailing 12 months · ${termsConversionRate.periodLabel}` },
       drilldownMetricType: 'none' as const,
       conversionBreakdown: {
         formula:
@@ -2784,6 +2796,7 @@ export function ConsolidatedDebtPipelineDashboard({
       deals: [],
       color: 'hsl(var(--chart-4))',
       drilldownTitle: 'Avg. Term Sheets / Deal',
+      cornerTag: { label: 'TTM', hint: `Trailing 12 months · ${termsConversionRate.periodLabel}` },
       drilldownMetricType: 'none' as const,
       conversionBreakdown: {
         formula:
