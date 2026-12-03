@@ -7,6 +7,7 @@ import {
   loadTermsConversion,
   summarizeTermsConversion,
   type TermsConversionDealRow,
+  type TermsConversionPerDeal,
 } from '@/lib/dashboardTiles/termsConversion';
 
 // Calculation lives in src/lib/dashboardTiles/termsConversion.ts, shared with
@@ -25,6 +26,9 @@ export interface TermsConversionRateResult {
   /** Formatted percentage, or '—'. */
   value: string;
   dealCount: number;
+  dealRates: TermsConversionPerDeal[];
+  eligibleDealCount: number;
+  excludedDealCount: number;
   /** Average funding sources at Term Sheets or later per cohort deal. */
   avgTermSheetsPerDeal: number | null;
   /** Formatted average, or '—'. */
@@ -49,8 +53,8 @@ export interface TermsConversionPeriod {
  *
  * Cohort = every Active Pipeline deal that entered "Submitted to Lenders" or
  * "Lenders in Review" within the selected period (defaults to the trailing 12
- * months). Rate = funding sources on those deals whose stage is "Term Sheets"
- * or later ÷ ALL funding sources on those deals.
+ * months). Rate = the equal-weight mean of per-deal terms-or-later ratios,
+ * excluding deals with no in-scope funding sources.
  */
 export function useTermsConversionRate(period?: TermsConversionPeriod | null): TermsConversionRateResult {
   const { user } = useAuth();
@@ -68,8 +72,8 @@ export function useTermsConversionRate(period?: TermsConversionPeriod | null): T
   const periodLabel = period?.label ?? (period?.startDate ? `${period.startDate} – ${period.endDate}` : 'last 12 months');
 
   const { data, isLoading, isFetching } = useQuery({
-    queryKey: ['terms-conversion-rate', ACTIVE_PIPELINE_ID, startIso, endIso],
-    queryFn: () => loadTermsConversion(supabase, startIso, endIso),
+    queryKey: ['terms-conversion-rate-by-deal', ACTIVE_PIPELINE_ID, startIso, endIso],
+    queryFn: () => loadTermsConversion(supabase, startIso, endIso, true),
     enabled: !!user,
     staleTime: 60_000,
   });
@@ -79,13 +83,17 @@ export function useTermsConversionRate(period?: TermsConversionPeriod | null): T
     const numerator = data?.numerator ?? 0;
     const denominator = data?.denominator ?? 0;
     const dealCount = data?.dealCount ?? 0;
-    const { rate, value, avgTermSheetsPerDeal: avg, avgValue } = summarizeTermsConversion({ numerator, denominator, dealCount });
+    const dealRates = data?.dealRates ?? [];
+    const { rate, value, eligibleDealCount, excludedDealCount, avgTermSheetsPerDeal: avg, avgValue } = summarizeTermsConversion({ numerator, denominator, dealCount, dealRates });
     return {
       numerator,
       denominator,
       rate,
       value,
       dealCount,
+      dealRates,
+      eligibleDealCount,
+      excludedDealCount,
       avgTermSheetsPerDeal: avg,
       avgValue,
       numeratorDeals: data?.numeratorDeals ?? [],

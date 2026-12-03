@@ -81,7 +81,17 @@ export interface TermsConversionDealRow {
   pipeline_id: string;
 }
 
+export interface TermsConversionPerDeal {
+  deal_id: string;
+  company: string;
+  numerator: number;
+  denominator: number;
+  /** Null means the deal has no in-scope funding sources. */
+  rate: number | null;
+}
+
 export interface TermsConversionData {
+  dealRates: TermsConversionPerDeal[];
   numerator: number;
   denominator: number;
   dealCount: number;
@@ -113,13 +123,13 @@ const chunk = <T,>(xs: T[], n: number) => { const out: T[][] = []; for (let i = 
 
 /**
  * Cohort = every Active Pipeline deal that entered "Submitted to Lenders" or
- * "Lenders in Review" between startIso and endIso. Rate = funding sources on
- * those deals at "Term Sheets" or later ÷ ALL in-scope funding sources on those
- * deals (On Deck / Excluded are out of scope). `paginate` reads past the
+ * "Lenders in Review" between startIso and endIso. Rate = the unweighted mean
+ * of each deal's terms-or-later funding sources ÷ in-scope funding sources.
+ * Zero-denominator deals are excluded; zero-term-sheet deals count as 0%. `paginate` reads past the
  * 1,000-row page limit (MCP long ranges); with fewer rows results are identical.
  */
 export async function loadTermsConversion(sb: AnySb, startIso: string, endIso: string | null, paginate = false): Promise<TermsConversionData> {
-  const empty: TermsConversionData = { numerator: 0, denominator: 0, dealCount: 0, numeratorDeals: [], denominatorDeals: [] };
+  const empty: TermsConversionData = { numerator: 0, denominator: 0, dealCount: 0, dealRates: [], numeratorDeals: [], denominatorDeals: [] };
 
   const histRows = await selectAll((from, to) => {
     let q = sb.from("deal_stage_history").select("deal_id, changed_at")
@@ -198,22 +208,39 @@ export async function loadTermsConversion(sb: AnySb, startIso: string, endIso: s
 
   const denominatorDeals: TermsConversionDealRow[] = [];
   const numeratorDeals: TermsConversionDealRow[] = [];
+  const perDeal = new Map<string, TermsConversionPerDeal>(kept.map((d) => [d.id, {
+    deal_id: d.id, company: d.company ?? "Unknown deal", numerator: 0, denominator: 0, rate: null,
+  }]));
   for (const r of rows) {
+    const counts = perDeal.get(r.deal_id);
+    if (!counts) continue;
     const { label, qualifies, deal } = classify(r);
     if (isOutOfScope(label, r)) continue;
     const row = toRow(r, label, deal);
     denominatorDeals.push(row);
-    if (qualifies) numeratorDeals.push(row);
+    counts.denominator += 1;
+    if (qualifies) {
+      numeratorDeals.push(row);
+      counts.numerator += 1;
+    }
   }
-  return { numerator: numeratorDeals.length, denominator: denominatorDeals.length, dealCount: keptIds.length, numeratorDeals, denominatorDeals };
+  const dealRates = Array.from(perDeal.values()).map((d) => ({
+    ...d, rate: d.denominator > 0 ? d.numerator / d.denominator : null,
+  }));
+  return { numerator: numeratorDeals.length, denominator: denominatorDeals.length, dealCount: keptIds.length, dealRates, numeratorDeals, denominatorDeals };
 }
 
-/** Tile values exactly as displayed: rate = numerator ÷ denominator; avg = numerator ÷ cohort deals. */
-export function summarizeTermsConversion(d: Pick<TermsConversionData, "numerator" | "denominator" | "dealCount">) {
-  const rate = d.denominator > 0 ? d.numerator / d.denominator : null;
+/** Rate gives each eligible deal equal weight; average term sheets per deal is unchanged. */
+export function summarizeTermsConversion(d: Pick<TermsConversionData, "numerator" | "denominator" | "dealCount" | "dealRates">) {
+  const eligible = d.dealRates.filter((deal) => deal.denominator > 0);
+  const rateSum = eligible.reduce((sum, deal) => sum + deal.numerator / deal.denominator, 0);
+  const rate = eligible.length > 0 ? rateSum / eligible.length : null;
   const avg = d.dealCount > 0 ? d.numerator / d.dealCount : null;
   return {
     rate,
+    rateSum,
+    eligibleDealCount: eligible.length,
+    excludedDealCount: d.dealRates.length - eligible.length,
     value: rate === null ? "—" : `${(rate * 100).toFixed(1)}%`,
     avgTermSheetsPerDeal: avg,
     avgValue: avg === null ? "—" : avg.toFixed(1),

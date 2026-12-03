@@ -214,24 +214,19 @@ export async function debtAdvisoryTiles(sb: AnySb, periods: ResolvedPeriod[], in
     const terms = termsByPeriod[periodIndex];
     const ts = summarizeTermsConversion(terms);
     const termsTz = `Cohort window ${p.start} 00:00:00 → ${p.end} 23:59:59 ${TERMS_CONVERSION_TZ} (the dashboard uses the viewer's browser time zone).`;
-    const termsRows = inc ? (() => {
-      const num = new Set(terms.numeratorDeals);
-      const rows = terms.denominatorDeals.map((r) => ({ deal_id: r.deal_id, deal_and_funding_source: r.company, funding_source_stage: r.current_stage, deal_entered_lender_review_at: r.entered_at, terms_or_later: num.has(r) }));
-      return { rows: rows.slice(off, off + lim), rows_total: rows.length };
-    })() : {};
     tiles.push({
       section: "other-metrics", tile_key: "terms_conversion_rate", tile_label: "Terms Conversion Rate",
-      value: pct1(ts.rate), unit: "percent", subtitle: "funding sources at Terms Issued or later ÷ funding sources added",
-      definition: `Funding sources at Term Sheets / Terms Issued or a later active stage ÷ all funding sources (On Deck and Excluded left out) on Active Pipeline deals that entered Submitted to Lenders or Lenders in Review within the period; test deals excluded. ${termsTz}`,
+      value: pct1(ts.rate), unit: "percent", subtitle: "equal-weight average of each deal’s terms conversion rate",
+      definition: `Unweighted average of each deal’s funding sources at Term Sheets / Terms Issued or a later active stage ÷ its in-scope funding sources (On Deck and Excluded left out), for Active Pipeline deals that entered Submitted to Lenders or Lenders in Review within the period. Deals with zero in-scope funding sources are excluded; deals with lenders but no terms count as 0%; test deals excluded. ${termsTz}`,
       ...(ts.rate == null ? { no_data_reason: terms.dealCount === 0 ? "no_deals_entered_lender_review_in_period" : "no_funding_sources_on_cohort_deals" } : {}),
-      details: { numerator: terms.numerator, denominator: terms.denominator, cohort_deals: terms.dealCount, display: ts.value },
-      ...termsRows,
+      details: { aggregation: "unweighted_deal_average", numerator: ts.rateSum, denominator: ts.eligibleDealCount, total_terms_or_later: terms.numerator, total_in_scope_funding_sources: terms.denominator, cohort_deals: terms.dealCount, excluded_zero_lender_deals: ts.excludedDealCount, exact_value: ts.rate, display: ts.value },
+      ...(inc ? { rows: terms.dealRates.slice(off, off + lim).map((d) => ({ deal_id: d.deal_id, company: d.company, terms_or_later: d.numerator, in_scope_funding_sources: d.denominator, conversion_rate: d.rate == null ? null : d.rate * 100, included_in_average: d.denominator > 0 })), rows_total: terms.dealRates.length } : {}),
     });
     tiles.push({
       section: "other-metrics", tile_key: "avg_term_sheets_per_deal", tile_label: "Avg. Term Sheets / Deal",
       value: ts.avgTermSheetsPerDeal == null ? null : Math.round(ts.avgTermSheetsPerDeal * 10) / 10, unit: "term_sheets_per_deal",
       subtitle: "funding sources at Terms Issued or later ÷ cohort deals",
-      definition: `Funding sources at Term Sheets / Terms Issued or later (the Terms Conversion Rate numerator) ÷ the number of Active Pipeline deals that entered Submitted to Lenders or Lenders in Review within the period; test deals excluded. ${termsTz}`,
+      definition: `Funding sources at Term Sheets / Terms Issued or later (total term-sheet funding sources) ÷ the number of Active Pipeline deals that entered Submitted to Lenders or Lenders in Review within the period; test deals excluded. ${termsTz}`,
       ...(ts.avgTermSheetsPerDeal == null ? { no_data_reason: "no_deals_entered_lender_review_in_period" } : {}),
       details: { numerator: terms.numerator, denominator: terms.dealCount, exact_value: ts.avgTermSheetsPerDeal, display: ts.avgValue },
     });

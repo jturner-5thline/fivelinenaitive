@@ -5461,7 +5461,7 @@ var chunk = (xs, n2) => {
   return out;
 };
 async function loadTermsConversion(sb, startIso, endIso, paginate = false) {
-  const empty = { numerator: 0, denominator: 0, dealCount: 0, numeratorDeals: [], denominatorDeals: [] };
+  const empty = { numerator: 0, denominator: 0, dealCount: 0, dealRates: [], numeratorDeals: [], denominatorDeals: [] };
   const histRows = await selectAll((from, to) => {
     let q = sb.from("deal_stage_history").select("deal_id, changed_at").eq("event_type", "stage_enter").eq("pipeline_id", DEBT_ACTIVE_PIPELINE_ID).in("to_stage", expandStageLabels(TERMS_QUALIFYING_STAGES)).gte("changed_at", startIso);
     if (endIso) q = q.lte("changed_at", endIso);
@@ -5525,20 +5525,42 @@ async function loadTermsConversion(sb, startIso, endIso, paginate = false) {
   };
   const denominatorDeals = [];
   const numeratorDeals = [];
+  const perDeal = new Map(kept.map((d) => [d.id, {
+    deal_id: d.id,
+    company: d.company ?? "Unknown deal",
+    numerator: 0,
+    denominator: 0,
+    rate: null
+  }]));
   for (const r of rows) {
+    const counts = perDeal.get(r.deal_id);
+    if (!counts) continue;
     const { label, qualifies, deal } = classify(r);
     if (isOutOfScope(label, r)) continue;
     const row = toRow(r, label, deal);
     denominatorDeals.push(row);
-    if (qualifies) numeratorDeals.push(row);
+    counts.denominator += 1;
+    if (qualifies) {
+      numeratorDeals.push(row);
+      counts.numerator += 1;
+    }
   }
-  return { numerator: numeratorDeals.length, denominator: denominatorDeals.length, dealCount: keptIds.length, numeratorDeals, denominatorDeals };
+  const dealRates = Array.from(perDeal.values()).map((d) => ({
+    ...d,
+    rate: d.denominator > 0 ? d.numerator / d.denominator : null
+  }));
+  return { numerator: numeratorDeals.length, denominator: denominatorDeals.length, dealCount: keptIds.length, dealRates, numeratorDeals, denominatorDeals };
 }
 function summarizeTermsConversion(d) {
-  const rate = d.denominator > 0 ? d.numerator / d.denominator : null;
+  const eligible = d.dealRates.filter((deal) => deal.denominator > 0);
+  const rateSum = eligible.reduce((sum2, deal) => sum2 + deal.numerator / deal.denominator, 0);
+  const rate = eligible.length > 0 ? rateSum / eligible.length : null;
   const avg = d.dealCount > 0 ? d.numerator / d.dealCount : null;
   return {
     rate,
+    rateSum,
+    eligibleDealCount: eligible.length,
+    excludedDealCount: d.dealRates.length - eligible.length,
     value: rate === null ? "\u2014" : `${(rate * 100).toFixed(1)}%`,
     avgTermSheetsPerDeal: avg,
     avgValue: avg === null ? "\u2014" : avg.toFixed(1)
@@ -5839,22 +5861,17 @@ async function debtAdvisoryTiles(sb, periods, inc, off, lim, now = /* @__PURE__ 
     const terms = termsByPeriod[periodIndex];
     const ts = summarizeTermsConversion(terms);
     const termsTz = `Cohort window ${p.start} 00:00:00 \u2192 ${p.end} 23:59:59 ${TERMS_CONVERSION_TZ} (the dashboard uses the viewer's browser time zone).`;
-    const termsRows = inc ? (() => {
-      const num3 = new Set(terms.numeratorDeals);
-      const rows = terms.denominatorDeals.map((r) => ({ deal_id: r.deal_id, deal_and_funding_source: r.company, funding_source_stage: r.current_stage, deal_entered_lender_review_at: r.entered_at, terms_or_later: num3.has(r) }));
-      return { rows: rows.slice(off, off + lim), rows_total: rows.length };
-    })() : {};
     tiles.push({
       section: "other-metrics",
       tile_key: "terms_conversion_rate",
       tile_label: "Terms Conversion Rate",
       value: pct1(ts.rate),
       unit: "percent",
-      subtitle: "funding sources at Terms Issued or later \xF7 funding sources added",
-      definition: `Funding sources at Term Sheets / Terms Issued or a later active stage \xF7 all funding sources (On Deck and Excluded left out) on Active Pipeline deals that entered Submitted to Lenders or Lenders in Review within the period; test deals excluded. ${termsTz}`,
+      subtitle: "equal-weight average of each deal\u2019s terms conversion rate",
+      definition: `Unweighted average of each deal\u2019s funding sources at Term Sheets / Terms Issued or a later active stage \xF7 its in-scope funding sources (On Deck and Excluded left out), for Active Pipeline deals that entered Submitted to Lenders or Lenders in Review within the period. Deals with zero in-scope funding sources are excluded; deals with lenders but no terms count as 0%; test deals excluded. ${termsTz}`,
       ...ts.rate == null ? { no_data_reason: terms.dealCount === 0 ? "no_deals_entered_lender_review_in_period" : "no_funding_sources_on_cohort_deals" } : {},
-      details: { numerator: terms.numerator, denominator: terms.denominator, cohort_deals: terms.dealCount, display: ts.value },
-      ...termsRows
+      details: { aggregation: "unweighted_deal_average", numerator: ts.rateSum, denominator: ts.eligibleDealCount, total_terms_or_later: terms.numerator, total_in_scope_funding_sources: terms.denominator, cohort_deals: terms.dealCount, excluded_zero_lender_deals: ts.excludedDealCount, exact_value: ts.rate, display: ts.value },
+      ...inc ? { rows: terms.dealRates.slice(off, off + lim).map((d) => ({ deal_id: d.deal_id, company: d.company, terms_or_later: d.numerator, in_scope_funding_sources: d.denominator, conversion_rate: d.rate == null ? null : d.rate * 100, included_in_average: d.denominator > 0 })), rows_total: terms.dealRates.length } : {}
     });
     tiles.push({
       section: "other-metrics",
@@ -5863,7 +5880,7 @@ async function debtAdvisoryTiles(sb, periods, inc, off, lim, now = /* @__PURE__ 
       value: ts.avgTermSheetsPerDeal == null ? null : Math.round(ts.avgTermSheetsPerDeal * 10) / 10,
       unit: "term_sheets_per_deal",
       subtitle: "funding sources at Terms Issued or later \xF7 cohort deals",
-      definition: `Funding sources at Term Sheets / Terms Issued or later (the Terms Conversion Rate numerator) \xF7 the number of Active Pipeline deals that entered Submitted to Lenders or Lenders in Review within the period; test deals excluded. ${termsTz}`,
+      definition: `Funding sources at Term Sheets / Terms Issued or later (total term-sheet funding sources) \xF7 the number of Active Pipeline deals that entered Submitted to Lenders or Lenders in Review within the period; test deals excluded. ${termsTz}`,
       ...ts.avgTermSheetsPerDeal == null ? { no_data_reason: "no_deals_entered_lender_review_in_period" } : {},
       details: { numerator: terms.numerator, denominator: terms.dealCount, exact_value: ts.avgTermSheetsPerDeal, display: ts.avgValue }
     });

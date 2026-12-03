@@ -181,3 +181,8 @@
 - [x] Add validated counts/groups, preserve atomic saves and fix empty-before audit.
 - [x] Extend widget/MCP; 206 tests, isolated PostgreSQL rollback checks, focused lint and automatic build passed; signed-in desktop/mobile saves intercepted.
 - [ ] Republish, then set Lango count to 3; Censys/iunu unchanged.
+
+## Deal-by-deal Terms Conversion Rate
+- [x] Switch shared Insights/MCP calculation to equal-weight deal averages; preserve cohort, exclusions, and Avg. Term Sheets / Deal.
+- [x] Updated per-deal drilldown; 313 MCP tests passed (three added regressions), automatic build/typecheck passed, changed-file lint had no errors and two existing dashboard warnings. Signed-in 1198×726 and 390×844 preview math/open/close/reopen and mobile horizontal scroll verified: 6.1% across 19 deals, no relevant request/runtime errors; no data writes, sync or communications.
+- [ ] Publish the app and refresh Claude connector for hosted parity — requires user publication; published application and hosted MCP are not verified.

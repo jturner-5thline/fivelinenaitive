@@ -28,6 +28,7 @@ import {
 } from '@/hooks/usePipelineStageMetrics';
 import { useTotalRevenueOpportunity } from '@/hooks/usePipelineStageMetrics';
 import { useTermsConversionRate } from '@/hooks/useTermsConversionRate';
+import type { TermsConversionPerDeal } from '@/lib/dashboardTiles/termsConversion';
 import { cn } from '@/lib/utils';
 import { usePipelineStageConfig } from '@/hooks/usePipelineStageConfig';
 import { consumePendingReopen } from '@/lib/dealOriginContext';
@@ -222,6 +223,7 @@ interface MetricCardConfig {
 }
 
 interface ConversionBreakdown {
+  dealRates?: TermsConversionPerDeal[];
   formula: string;
   numeratorLabel: string;
   denominatorLabel: string;
@@ -1216,7 +1218,7 @@ function DrilldownModalInner({
   // process" deals from the denominator so genuinely in-flight deals aren't
   // treated as drop-offs.
   const dropoutIds = useMemo(() => {
-    if (!conversionBreakdown) return [] as string[];
+    if (!conversionBreakdown || conversionBreakdown.dealRates) return [] as string[];
     const numSet = new Set(conversionBreakdown.numeratorDeals.map(n => n.deal_id));
     return conversionBreakdown.denominatorDeals
       .filter(d => !numSet.has(d.deal_id))
@@ -1241,7 +1243,7 @@ function DrilldownModalInner({
   });
 
   const adjustedConversion = useMemo(() => {
-    if (!conversionBreakdown) return null;
+    if (!conversionBreakdown || conversionBreakdown.dealRates) return null;
     const stillActive = stillActiveDropoutIds?.length ?? 0;
     if (stillActive <= 0) return null;
     const denomAdj = conversionBreakdown.denominatorCount - stillActive;
@@ -1275,9 +1277,11 @@ function DrilldownModalInner({
                       </div>
                     </TooltipTrigger>
                     <TooltipContent side="bottom" className="max-w-xs text-[11px] leading-relaxed">
-                      Source: deal_stage_history · stage_enter events on the Active Pipeline,
-                      deduplicated to the first entry per deal per stage over the trailing 12 months.
-                      Numerator = {conversionBreakdown.numeratorLabel}. Denominator = {conversionBreakdown.denominatorLabel}.
+                      {conversionBreakdown.dealRates ? conversionBreakdown.formula : (
+                        <>Source: deal_stage_history · stage_enter events on the Active Pipeline,
+                        deduplicated to the first entry per deal per stage over the trailing 12 months.
+                        Numerator = {conversionBreakdown.numeratorLabel}. Denominator = {conversionBreakdown.denominatorLabel}.</>
+                      )}
                     </TooltipContent>
                   </UITooltip>
                 </TooltipProvider>
@@ -1307,11 +1311,15 @@ function DrilldownModalInner({
             </div>
             <div className="flex items-center gap-3 flex-wrap">
               <Badge variant="outline" className="text-xs">
-                {deals.length} deal{deals.length !== 1 ? 's' : ''}
+                {conversionBreakdown.dealRates
+                  ? `${conversionBreakdown.dealRates.filter(d => d.denominator > 0).length} deals averaged · ${conversionBreakdown.dealRates.filter(d => d.denominator === 0).length} excluded (no eligible lenders)`
+                  : `${deals.length} deal${deals.length !== 1 ? 's' : ''}`}
               </Badge>
-              <Badge variant="secondary" className="text-xs font-mono">
-                {formatCurrencyFull(total)}
-              </Badge>
+              {!conversionBreakdown.dealRates && (
+                <Badge variant="secondary" className="text-xs font-mono">
+                  {formatCurrencyFull(total)}
+                </Badge>
+              )}
             </div>
             {onSignedModeChange && (
               <div className="rounded-md border border-border/40 bg-background/60 p-3 space-y-2">
@@ -1388,7 +1396,30 @@ function DrilldownModalInner({
           </div>
         )}
 
-        {conversionBreakdown ? (
+        {conversionBreakdown?.dealRates ? (
+          <div className="border border-border rounded-lg overflow-x-auto">
+            <table className="w-full min-w-[600px] text-sm">
+              <thead className="bg-muted/30">
+                <tr className="border-b border-border">
+                  <th className="text-left px-3 py-2 text-xs text-muted-foreground">Deal</th>
+                  <th className="text-right px-3 py-2 text-xs text-muted-foreground">Terms Issued or Later</th>
+                  <th className="text-right px-3 py-2 text-xs text-muted-foreground">Eligible Lenders</th>
+                  <th className="text-right px-3 py-2 text-xs text-muted-foreground">Conversion Rate</th>
+                </tr>
+              </thead>
+              <tbody>
+                {conversionBreakdown.dealRates.map(d => (
+                  <tr key={d.deal_id} className="border-b border-border/40">
+                    <td className="px-3 py-2"><DealLink dealId={d.deal_id}>{d.company}</DealLink></td>
+                    <td className="px-3 py-2 text-right tabular-nums">{d.numerator}</td>
+                    <td className="px-3 py-2 text-right tabular-nums">{d.denominator}</td>
+                    <td className="px-3 py-2 text-right tabular-nums">{d.rate == null ? 'Excluded' : `${(d.rate * 100).toFixed(1)}%`}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        ) : conversionBreakdown ? (
           <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
             <ConversionDealsTable
               heading={conversionBreakdown.denominatorLabel}
@@ -2725,9 +2756,10 @@ export function ConsolidatedDebtPipelineDashboard({
       drilldownMetricType: 'none' as const,
       conversionBreakdown: {
         formula:
-          '(Funding sources at Terms Issued or later) ÷ (Total funding sources added) on deals that entered ' +
-          `Submitted to Lenders / Lenders in Review in ${termsConversionRate.periodLabel} = ${termsConversionRate.numerator} ÷ ` +
-          `${termsConversionRate.denominator} = ${termsConversionRate.value}`,
+          'Equal-weight average of each deal’s (Terms Issued or later ÷ eligible lenders), for deals entering ' +
+          `Submitted to Lenders / Lenders in Review in ${termsConversionRate.periodLabel}. ` +
+          'Deals with no eligible lenders are excluded; deals with lenders but no terms count as 0%.',
+        dealRates: termsConversionRate.dealRates,
         numeratorLabel: 'Funding sources that reached Terms Issued or later',
         denominatorLabel: `Total funding sources added (${termsConversionRate.periodLabel} qualifying deals)`,
 

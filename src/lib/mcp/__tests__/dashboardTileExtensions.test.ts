@@ -143,7 +143,7 @@ describe("Debt Advisory → Other Metrics", () => {
     expect(c.dollarRate).toBeCloseTo(0.75);
   });
 
-  it("Terms Conversion Rate = terms-or-later funding sources ÷ in-scope funding sources; Avg. Term Sheets / Deal ÷ cohort deals", async () => {
+  it("Terms Conversion Rate averages per-deal ratios while Avg. Term Sheets / Deal stays unchanged", async () => {
     const { sb } = fakeSb({
       deal_stage_history: [{ deal_id: "d1", changed_at: "2026-08-01T00:00:00Z" }, { deal_id: "d2", changed_at: "2026-08-03T00:00:00Z" }, { deal_id: "t", changed_at: "2026-08-03T00:00:00Z" }],
       deals: [{ id: "d1", company: "Alpha", company_id: null, value: 1, manager: null, pipeline_id: "p" }, { id: "d2", company: "Beta", company_id: null, value: 1, manager: null, pipeline_id: "p" }, { id: "t", company: "Test Co", company_id: null, value: 1, manager: null, pipeline_id: "p" }],
@@ -160,9 +160,49 @@ describe("Debt Advisory → Other Metrics", () => {
     const d = await loadTermsConversion(sb, "2026-07-01T05:00:00.000Z", "2026-12-31T23:59:59.000Z", true);
     expect(d).toMatchObject({ numerator: 2, denominator: 4, dealCount: 2 });
     const s = summarizeTermsConversion(d);
-    expect(s.value).toBe("50.0%");
+    expect(s.value).toBe("33.3%");
     expect(s.avgValue).toBe("1.0");
-    expect(summarizeTermsConversion({ numerator: 0, denominator: 0, dealCount: 0 })).toMatchObject({ rate: null, avgTermSheetsPerDeal: null });
+    expect(summarizeTermsConversion({ numerator: 0, denominator: 0, dealCount: 0, dealRates: [] })).toMatchObject({ rate: null, avgTermSheetsPerDeal: null });
+  });
+
+
+  it("averages 1/15 and 1/3 as 20%, not the pooled 11.1%, in both shared calculation and MCP", async () => {
+    const tables = {
+      deal_stage_history: ["a", "b"].map(deal_id => ({ deal_id, changed_at: "2026-08-01T00:00:00Z" })),
+      deals: ["a", "b"].map(id => ({ id, company: `Deal ${id}`, company_id: null })),
+      lender_stage_configs: [],
+      deal_lenders: [15, 3].flatMap((count, i) => Array.from({ length: count }, (_, j) => ({
+        id: `${i}-${j}`, deal_id: i === 0 ? "a" : "b", name: `Lender ${j}`, stage: j === 0 ? "Terms Issued" : "Submitted",
+      }))),
+    };
+    const { sb, writes } = fakeSb(tables);
+    const data = await loadTermsConversion(sb, "2026-08-01", "2026-08-31", true);
+    expect(data).toMatchObject({ numerator: 2, denominator: 18 });
+    expect(summarizeTermsConversion(data)).toMatchObject({ value: "20.0%", eligibleDealCount: 2 });
+    const [out] = await debtAdvisoryTiles(sb, [resolvePeriod("2026-08")], true, 0, 100, new Date("2026-12-03"));
+    const tile = out.tiles.find(t => t.tile_key === "terms_conversion_rate");
+    expect(tile?.value).toBe(20);
+    expect(tile?.details).toMatchObject({ aggregation: "unweighted_deal_average", denominator: 2, total_terms_or_later: 2, total_in_scope_funding_sources: 18 });
+    expect(tile?.rows).toHaveLength(2);
+    expect(writes).toEqual([]);
+  });
+
+  it("excludes zero-lender deals and retains zero-term-sheet deals at 0%", () => {
+    const s = summarizeTermsConversion({ numerator: 1, denominator: 4, dealCount: 3, dealRates: [
+      { deal_id: "a", company: "A", numerator: 1, denominator: 3, rate: 1 / 3 },
+      { deal_id: "b", company: "B", numerator: 0, denominator: 1, rate: 0 },
+      { deal_id: "c", company: "C", numerator: 0, denominator: 0, rate: null },
+    ] });
+    expect(s.rate).toBeCloseTo(1 / 6);
+    expect(s.eligibleDealCount).toBe(2);
+    expect(s.excludedDealCount).toBe(1);
+    expect(s.avgTermSheetsPerDeal).toBeCloseTo(1 / 3);
+  });
+
+  it("returns no rate when all cohort deals have zero eligible lenders", () => {
+    expect(summarizeTermsConversion({ numerator: 0, denominator: 0, dealCount: 1, dealRates: [
+      { deal_id: "a", company: "A", numerator: 0, denominator: 0, rate: null },
+    ] })).toMatchObject({ rate: null, eligibleDealCount: 0, excludedDealCount: 1, avgTermSheetsPerDeal: 0 });
   });
 
   it("returns every Other Metrics tile with its section, label, unit and an empty-data reason", async () => {
