@@ -834,6 +834,13 @@
       "when": 1796309486455,
       "tag": "0118_deal_lender_term_sheet_fields",
       "breakpoints": true
+    },
+    {
+      "idx": 119,
+      "version": "7",
+      "when": 1796316386785,
+      "tag": "0119_lender_outcome_stats_count_funded_stage",
+      "breakpoints": true
     }
   ]
 }

@@ -51,3 +51,4 @@
 - Lender pass detection gates senders in `_shared/lenderPassSender.ts` before any AI call, resolves lender/deal server-side and only inserts (skips known gmail_message_id); pass queue page is read-only — why: additive-only, legacy duplicate rows stay.
 
 - Pass reasons live in `src/lib/passReasons.ts` (list, paren-aware split, categories); `pass_reason` holds category labels only, the "Other" note goes to notes as "Pass reason: …" — why: chips, charts and MCP must agree without rewriting rows. Pass Reason charts count via `countPassReasonCategories`, no sample data or "Other" roll-up.
+- `lender_outcome_stats` (security-invoker view) matches the 5th Line Closed & Funded / In Diligence stage ids in addition to the legacy text labels, counting distinct deals; funded rows also count as terms — why: custom stages store ids, and other workspaces still use labels.
