@@ -20739,6 +20739,37 @@ export type Database = {
           },
         ]
       }
+      mcp_hours_write_log: {
+        Row: {
+          created_at: string
+          id: string
+          idempotency_key: string | null
+          request: NonNullable<Json>
+          result: NonNullable<Json>
+          tool: string
+          user_id: string
+        }
+        ComputedFields: never
+        Insert: {
+          created_at?: string
+          id?: string
+          idempotency_key?: string | null
+          request?: NonNullable<Json>
+          result?: NonNullable<Json>
+          tool: string
+          user_id?: string
+        }
+        Update: {
+          created_at?: string
+          id?: string
+          idempotency_key?: string | null
+          request?: NonNullable<Json>
+          result?: NonNullable<Json>
+          tool?: string
+          user_id?: string
+        }
+        Relationships: []
+      }
       mcp_lender_write_log: {
         Row: {
           action: string
@@ -32882,6 +32913,10 @@ export type Database = {
         Returns: Json
       }
       mcp_outstanding_state: { Args: { p_status: string }; Returns: Json }
+      mcp_recalculate_deal_hours: {
+        Args: { p_deal_id: string; p_dry_run?: boolean }
+        Returns: Json
+      }
       mcp_reorder_deal_milestones: {
         Args: { p_deal_id: string; p_index: number; p_target: string }
         Returns: undefined
@@ -33012,12 +33047,25 @@ export type Database = {
         }
         Returns: Json
       }
+      mcp_update_weekly_hours_submission: {
+        Args: { p_action: string; p_dry_run?: boolean; p_week: string }
+        Returns: Json
+      }
       mcp_write_deal_calendar_item: {
         Args: {
           p_action: string
           p_deal_id: string
           p_id: string
           p_payload: Json
+        }
+        Returns: Json
+      }
+      mcp_write_deal_hours: {
+        Args: {
+          p_allow_total_mismatch?: boolean
+          p_dry_run?: boolean
+          p_entries: Json
+          p_idempotency_key?: string
         }
         Returns: Json
       }
@@ -33089,6 +33137,17 @@ export type Database = {
           p_deal_id: string
           p_id: string
           p_payload: Json
+        }
+        Returns: Json
+      }
+      mcp_write_task_time: {
+        Args: {
+          p_action: string
+          p_dry_run?: boolean
+          p_entry_id?: string
+          p_idempotency_key?: string
+          p_payload?: Json
+          p_task_id?: string
         }
         Returns: Json
       }

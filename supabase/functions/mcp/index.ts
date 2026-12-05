@@ -12016,7 +12016,9 @@ var EXTRA_TABLES = [
   "contact_deals",
   "deal_pipeline_configs",
   "funding_source_acquisition_plans",
-  "lender_master_note_history"
+  "lender_master_note_history",
+  "weekly_time_entries",
+  "mcp_hours_write_log"
 ];
 var DESCRIBABLE = Array.from(/* @__PURE__ */ new Set([...INSIGHTS_DATASETS, ...EXTRA_TABLES])).sort();
 var describe_schema_default = defineTool104({
@@ -12427,10 +12429,589 @@ var get_deal_hours_fees_default = defineTool107({
   }
 });
 
-// src/lib/mcp/tools/get-cashflow-metrics.ts
+// src/lib/mcp/tools/get-deal-hours.ts
 init_define_import_meta_env();
 import { defineTool as defineTool108 } from "npm:@lovable.dev/mcp-js@3.0.0";
 import { z as z112 } from "npm:zod@^3.23.0";
+
+// src/lib/mcp/dealHours.ts
+init_define_import_meta_env();
+var HOURS_PHASES = ["pre_signing", "post_signing"];
+var ISO_DATE = /^\d{4}-\d{2}-\d{2}$/;
+function mondayOf(date2) {
+  if (!ISO_DATE.test(date2)) throw new Error(`Invalid date "${date2}" (use YYYY-MM-DD).`);
+  const [y, m, d] = date2.split("-").map(Number);
+  const utc = new Date(Date.UTC(y, m - 1, d));
+  if (utc.getUTCMonth() !== m - 1 || utc.getUTCDate() !== d) throw new Error(`Invalid date "${date2}".`);
+  const day = utc.getUTCDay();
+  utc.setUTCDate(utc.getUTCDate() + (day === 0 ? -6 : 1 - day));
+  return utc.toISOString().slice(0, 10);
+}
+function currentWeekMonday(now = /* @__PURE__ */ new Date()) {
+  return mondayOf(now.toISOString().slice(0, 10));
+}
+function toHoursRpcEntries(items) {
+  const seen = /* @__PURE__ */ new Set();
+  return items.map((item2, i) => {
+    const at = `entries[${i}]`;
+    if (item2.hours !== void 0 && !(item2.hours >= 0 && item2.hours <= 168)) {
+      throw new Error(`${at}: hours must be between 0 and 168.`);
+    }
+    if (item2.entry_id) {
+      if (item2.deal_id || item2.phase || item2.mode) {
+        throw new Error(`${at}: with entry_id only hours and date can change; phase and deal cannot be changed on an existing entry.`);
+      }
+      if (item2.hours === void 0 && !item2.date) throw new Error(`${at}: give hours and/or date to change.`);
+      if (seen.has(item2.entry_id)) throw new Error(`${at}: entry ${item2.entry_id} appears more than once.`);
+      seen.add(item2.entry_id);
+      return {
+        op: "update",
+        entry_id: item2.entry_id,
+        ...item2.date ? { week_start_date: mondayOf(item2.date) } : {},
+        ...item2.hours !== void 0 ? { hours: item2.hours } : {}
+      };
+    }
+    if (!item2.deal_id || !item2.date || !item2.phase || item2.hours === void 0) {
+      throw new Error(`${at}: deal_id, date, phase and hours are required (or entry_id to edit an existing entry).`);
+    }
+    const week = mondayOf(item2.date);
+    const mode = item2.mode ?? "set";
+    const key = `${item2.deal_id}:${week}:${item2.phase}`;
+    if (mode === "set" && seen.has(key)) throw new Error(`${at}: duplicate deal, week and phase in this batch.`);
+    seen.add(key);
+    return { op: mode, deal_id: item2.deal_id, week_start_date: week, phase: item2.phase, hours: item2.hours };
+  });
+}
+function rowOrNull(row) {
+  if (!row || typeof row !== "object") return null;
+  return row.id == null ? null : row;
+}
+function splitMissingHours(deals, entries) {
+  const byDeal = /* @__PURE__ */ new Map();
+  for (const e of entries) {
+    const row = byDeal.get(e.deal_id) ?? { pre_signing: 0, post_signing: 0 };
+    if (e.phase === "post_signing") row.post_signing += Number(e.hours) || 0;
+    else row.pre_signing += Number(e.hours) || 0;
+    byDeal.set(e.deal_id, row);
+  }
+  const eligible = deals.filter((d) => !isExcludedDealName2(d.company));
+  return {
+    missing: eligible.filter((d) => !byDeal.has(d.id)),
+    logged: eligible.filter((d) => byDeal.has(d.id)).map((d) => ({ ...d, hours: byDeal.get(d.id) }))
+  };
+}
+var normName = (s2) => (s2 ?? "").toLowerCase().replace(/[^a-z0-9]+/g, " ").replace(/\b(inc|llc|ltd|corp|co|company|the)\b/g, " ").replace(/\s+/g, " ").trim();
+function harvestNameMatches(dealName, clientName, projectName) {
+  const deal = normName(dealName);
+  if (deal.length < 3) return false;
+  return [clientName, projectName].some((raw) => {
+    const name = normName(raw);
+    return name === deal || ` ${name} `.includes(` ${deal} `);
+  });
+}
+
+// src/lib/mcp/workforceMetrics.ts
+init_define_import_meta_env();
+var WORKSPACE_ID = "44556c46-9127-4b12-b14e-d6fee784afcf";
+var HARVEST_START = "2024-01-01";
+var UNITS = [
+  { realm_id: "193514877331929", label: "Debt", name: "5th Line Capital Advisors LLC" },
+  { realm_id: "9341451968897660", label: "FinServ", name: "5th Line Financial Services, LLC" },
+  { realm_id: "9130350272677286", label: "Tech", name: "5th Line Technologies LLC" },
+  { realm_id: "123146077561874", label: "Parent", name: "5th Line Capital, LLC" }
+];
+var FINSERV_REALM = UNITS[1].realm_id;
+var DEBT_REALM = UNITS[0].realm_id;
+var DUPLICATE_NOTE = "James is counted in both Debt & Parent, so firm-wide totals subtract 1.";
+function firmTotal(values) {
+  const entered = values.filter((v) => v != null && Number.isFinite(v));
+  if (!entered.length) return null;
+  return Math.max(0, entered.reduce((s2, v) => s2 + v, 0) - 1);
+}
+function headcountMatrix(rows) {
+  const byMonth = /* @__PURE__ */ new Map();
+  for (const r of rows) {
+    const k = r.month.slice(0, 7);
+    const unit = UNITS.find((u) => u.realm_id === r.realm_id)?.label ?? r.realm_id;
+    const rec = byMonth.get(k) ?? {};
+    const v = r.headcount == null ? null : Number(r.headcount);
+    rec[unit] = v != null && Number.isFinite(v) ? v : null;
+    byMonth.set(k, rec);
+  }
+  return [...byMonth.keys()].sort().map((month) => {
+    const rec = byMonth.get(month);
+    const units = Object.fromEntries(UNITS.map((u) => [u.label, rec[u.label] ?? null]));
+    return { month, ...units, firm_total: firmTotal(UNITS.map((u) => rec[u.label] ?? null)) };
+  });
+}
+function aggregateHarvestMonths(entries) {
+  const months = {};
+  for (const e of entries) {
+    if (e.spent_date < HARVEST_START) continue;
+    const h = Number(e.hours) || 0;
+    const m = months[e.spent_date.slice(0, 7)] ||= { hours: 0, billable_hours: 0, billable_amount: 0, missing_rates: 0, people: {} };
+    const p = m.people[e.user_name ?? "Unknown"] ||= { hours: 0, billable_hours: 0 };
+    m.hours += h;
+    p.hours += h;
+    if (e.billable) {
+      m.billable_hours += h;
+      p.billable_hours += h;
+      if (e.billable_rate == null || e.currency !== "USD") m.missing_rates++;
+      else m.billable_amount += h * Number(e.billable_rate);
+    }
+  }
+  return months;
+}
+function perHour(numerator, billableHours) {
+  return billableHours > 0 ? numerator / billableHours : null;
+}
+function addMonthsKey(key, n2) {
+  const [y, m] = key.split("-").map(Number);
+  const d = new Date(Date.UTC(y, m - 1 + n2, 1));
+  return `${d.getUTCFullYear()}-${String(d.getUTCMonth() + 1).padStart(2, "0")}`;
+}
+function ttmPerHead(endMonth, amountByMonth, hcByMonth) {
+  const months = Array.from({ length: 12 }, (_, i) => addMonthsKey(endMonth, i - 11));
+  const amount = months.reduce((s2, k) => s2 + (amountByMonth[k] ?? 0), 0);
+  const complete = months.every((k) => hcByMonth[k] != null);
+  const avg = complete ? months.reduce((s2, k) => s2 + (hcByMonth[k] ?? 0), 0) / 12 : null;
+  return { period_end_month: endMonth, ttm_start_month: months[0], ttm_amount: amount, avg_headcount: avg, per_head: avg && avg > 0 ? amount / avg : null };
+}
+
+// src/lib/mcp/tools/get-deal-hours.ts
+var get_deal_hours_default = defineTool108({
+  name: "get_deal_hours",
+  title: "Get all hours for a deal",
+  description: "Everything about hours on one deal: every weekly entry (id, week_start_date = Monday of the week, phase pre_signing/post_signing, user, hours, source, updated_at), the deal's stored pre-signing, post-signing and total hours, whether those stored totals match the logged entries, revenue per hour (agreement total fee \xF7 total hours, as in the Hours & Fees widget), time logged on the deal's tasks, and Harvest entries whose client or project name matches the deal name. Weekly entries have no notes field. Harvest is read-only and has no deal link, so its matches are by name only and are never part of the deal's totals.",
+  inputSchema: {
+    deal_id: z112.string().uuid(),
+    include_harvest: z112.boolean().default(true).describe("Include name-matched Harvest entries (5th Line workspace only)."),
+    harvest_limit: z112.number().int().min(1).max(2e3).default(500)
+  },
+  annotations: { readOnlyHint: true, idempotentHint: true, openWorldHint: false },
+  handler: async ({ deal_id, include_harvest, harvest_limit }, ctx) => {
+    const authErr = requireAuth(ctx);
+    if (authErr) return authErr;
+    const sb = supabaseForUser(ctx);
+    const denied = await assertDealAccess(sb, ctx, deal_id, "get_deal_hours");
+    if (denied) return denied;
+    const { data: deal, error: dealErr } = await sb.from("deals").select("id, company, company_id, stage, status, value, total_fee, retainer_fee, milestone_fee, success_fee_percent, success_fee_minimum, pre_signing_hours, post_signing_hours").eq("id", deal_id).maybeSingle();
+    if (dealErr || !deal) return errorResult(dealErr?.message ?? "Deal not found or access denied");
+    const entries = [];
+    for (let offset = 0; ; offset += 1e3) {
+      const { data, error } = await sb.from("weekly_time_entries").select("id, user_id, week_start_date, phase, hours, source, created_at, updated_at").eq("deal_id", deal_id).order("week_start_date", { ascending: true }).order("id", { ascending: true }).range(offset, offset + 999);
+      if (error) return errorResult(error.message);
+      entries.push(...data ?? []);
+      if ((data ?? []).length < 1e3) break;
+    }
+    const { data: tasks, error: taskErr } = await sb.from("tasks").select("id, title, status").eq("deal_id", deal_id).limit(1e3);
+    if (taskErr) return errorResult(taskErr.message);
+    const taskRows = tasks ?? [];
+    const taskTime = [];
+    for (let i = 0; i < taskRows.length; i += 200) {
+      const { data, error } = await sb.from("task_time_entries").select("id, task_id, user_id, duration_minutes, description, logged_date, created_at").in("task_id", taskRows.slice(i, i + 200).map((t) => t.id)).order("logged_date", { ascending: true });
+      if (error) return errorResult(error.message);
+      taskTime.push(...data ?? []);
+    }
+    const userIds = Array.from(/* @__PURE__ */ new Set([...entries.map((e) => e.user_id), ...taskTime.map((t) => t.user_id)]));
+    const names2 = /* @__PURE__ */ new Map();
+    if (userIds.length) {
+      const { data } = await sb.from("profiles").select("user_id, display_name, first_name, last_name").in("user_id", userIds);
+      for (const p of data ?? []) {
+        names2.set(p.user_id, p.display_name || `${p.first_name ?? ""} ${p.last_name ?? ""}`.trim());
+      }
+    }
+    const caller = ctx.getUserId?.() ?? null;
+    const sum2 = (phase) => entries.filter((e) => e.phase === phase).reduce((s2, e) => s2 + (Number(e.hours) || 0), 0);
+    const logged = { pre_signing_hours: sum2("pre_signing"), post_signing_hours: sum2("post_signing") };
+    const fees = computeDealHoursFees(deal);
+    const totalsMatch = fees.pre_signing_hours === logged.pre_signing_hours && fees.post_signing_hours === logged.post_signing_hours;
+    let harvest = { included: false };
+    if (include_harvest && deal.company_id === WORKSPACE_ID && deal.company) {
+      const { data: state } = await sb.from("harvest_sync_state").select("active_run, last_synced_at, sync_through").eq("company_id", WORKSPACE_ID).maybeSingle();
+      if (!state?.active_run) {
+        harvest = { included: true, entries: [], note: "No completed Harvest sync is available." };
+      } else {
+        const found = /* @__PURE__ */ new Map();
+        const word = deal.company.trim().split(/\s+/)[0].replace(/[%_,()]/g, "");
+        if (word.length >= 3) {
+          for (const column of ["client_name", "project_name"]) {
+            for (let offset = 0; offset < 5e3; offset += 1e3) {
+              const { data, error } = await sb.from("harvest_time_entries").select("harvest_id, spent_date, hours, billable, client_name, project_name, task_name, user_name, notes").eq("company_id", WORKSPACE_ID).eq("sync_run", state.active_run).ilike(column, `%${word}%`).order("harvest_id").range(offset, offset + 999);
+              if (error) return errorResult(error.message);
+              for (const row of data ?? []) {
+                if (harvestNameMatches(deal.company, row.client_name, row.project_name)) found.set(row.harvest_id, row);
+              }
+              if ((data ?? []).length < 1e3) break;
+            }
+          }
+        }
+        const rows = Array.from(found.values()).sort((a, b) => a.spent_date.localeCompare(b.spent_date));
+        harvest = {
+          included: true,
+          match_basis: "Harvest client or project name equals or contains the deal name; Harvest has no deal link, so treat these as likely matches.",
+          last_synced_at: state.last_synced_at,
+          sync_through: state.sync_through,
+          matched_entries: rows.length,
+          total_hours: rows.reduce((s2, r) => s2 + (Number(r.hours) || 0), 0),
+          billable_hours: rows.filter((r) => r.billable).reduce((s2, r) => s2 + (Number(r.hours) || 0), 0),
+          entries: rows.slice(0, harvest_limit),
+          truncated: rows.length > harvest_limit
+        };
+      }
+    } else if (include_harvest) {
+      harvest = { included: false, note: "Harvest data exists only for the 5th Line workspace." };
+    }
+    const titles = new Map(taskRows.map((t) => [t.id, t.title]));
+    const payload = {
+      deal: { deal_id: deal.id, company: deal.company, stage: deal.stage, status: deal.status },
+      totals: {
+        stored: { pre_signing_hours: fees.pre_signing_hours, post_signing_hours: fees.post_signing_hours, total_hours: fees.total_hours },
+        logged_entries: { ...logged, total_hours: logged.pre_signing_hours + logged.post_signing_hours },
+        stored_matches_logged: totalsMatch,
+        ...totalsMatch ? {} : { note: "Stored totals differ from the sum of logged weekly entries (older totals were entered before weekly logging). Saving any weekly entry on this deal replaces the stored totals with the sum of entries." }
+      },
+      fees: { total_fee: fees.total_fee, retainer_fee: fees.retainer_fee, milestone_fee: fees.milestone_fee, closing_fee: fees.closing_fee, revenue_per_hour: fees.revenue_per_hour, missing_fee_information: fees.missing_fee_information },
+      weekly_entries: entries.map((e) => ({ ...e, hours: Number(e.hours), user_name: names2.get(e.user_id) ?? null, editable_by_you: caller === e.user_id })),
+      task_time: {
+        total_minutes: taskTime.reduce((s2, t) => s2 + t.duration_minutes, 0),
+        note: "Task time is tracked separately and is not part of the deal's hour totals.",
+        entries: taskTime.map((t) => ({ ...t, task_title: titles.get(t.task_id) ?? null, user_name: names2.get(t.user_id) ?? null, deletable_by_you: caller === t.user_id }))
+      },
+      harvest
+    };
+    return textResult(payload, { deal_id, weekly_entries: entries.length, task_time_entries: taskTime.length });
+  }
+});
+
+// src/lib/mcp/tools/write-deal-hours.ts
+init_define_import_meta_env();
+import { defineTool as defineTool109 } from "npm:@lovable.dev/mcp-js@3.0.0";
+import { z as z113 } from "npm:zod@^3.23.0";
+function presentHoursResult(result) {
+  return {
+    ...result,
+    entries: (result.entries ?? []).map((e) => ({ ...e, before: rowOrNull(e.before), after: rowOrNull(e.after) }))
+  };
+}
+var write_deal_hours_default = defineTool109({
+  name: "write_deal_hours",
+  title: "Add or edit weekly deal hours",
+  description: `Create or edit the signed-in user's own weekly hours entries, across several deals and weeks in one all-or-nothing batch (max 100). There is one entry per deal, week, phase and user. For each item give deal_id, date (any day in the week; stored as that week's Monday), phase and hours with mode "set" (default: the week's hours become this value, like Hours per Deal; 0 removes the entry) or "add" (adds to what is already logged, like Log Hours); or give entry_id with new hours and/or date to edit an existing entry. You cannot change another person's hours. Defaults to dry_run=true, which returns the exact preview and saves nothing; pass dry_run=false to save. Saving updates the deal's pre/post-signing totals and your weekly submission progress, and records old and new values in the deal's activity and audit history. If a deal's stored totals differ from its logged entries the save is refused until acknowledge_total_mismatch=true, because saving replaces those stored totals. Pass idempotency_key so a retry is not applied twice.`,
+  inputSchema: {
+    entries: z113.array(
+      z113.object({
+        entry_id: z113.string().uuid().optional().describe("Existing entry to edit (from get_deal_hours)."),
+        deal_id: z113.string().uuid().optional(),
+        date: z113.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional().describe("Any date in the week; saved as that week's Monday."),
+        phase: z113.enum(HOURS_PHASES).optional(),
+        hours: z113.number().min(0).max(168).optional(),
+        mode: z113.enum(["set", "add"]).optional().describe("set (default) replaces the week's hours; add increases them.")
+      }).strict()
+    ).min(1).max(100),
+    dry_run: z113.boolean().default(true),
+    acknowledge_total_mismatch: z113.boolean().default(false),
+    idempotency_key: z113.string().trim().min(8).max(200).optional()
+  },
+  annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false },
+  handler: async ({ entries, dry_run, acknowledge_total_mismatch, idempotency_key }, ctx) => {
+    const authErr = requireAuth(ctx);
+    if (authErr) return authErr;
+    let rpcEntries;
+    try {
+      rpcEntries = toHoursRpcEntries(entries);
+    } catch (e) {
+      return errorResult(e instanceof Error ? e.message : "Invalid entries");
+    }
+    const sb = supabaseForUser(ctx);
+    const { data, error } = await sb.rpc("mcp_write_deal_hours", {
+      p_entries: rpcEntries,
+      p_dry_run: dry_run,
+      p_idempotency_key: idempotency_key ?? null,
+      p_allow_total_mismatch: acknowledge_total_mismatch
+    });
+    if (error) {
+      console.error("[write_deal_hours] error", { user_id: ctx.getUserId?.(), message: error.message });
+      return errorResult(error.message);
+    }
+    const result = presentHoursResult(data ?? {});
+    return textResult(result, { dry_run: Boolean(result.dry_run) });
+  }
+});
+
+// src/lib/mcp/tools/delete-deal-hours.ts
+init_define_import_meta_env();
+import { defineTool as defineTool110 } from "npm:@lovable.dev/mcp-js@3.0.0";
+import { z as z114 } from "npm:zod@^3.23.0";
+var delete_deal_hours_default = defineTool110({
+  name: "delete_deal_hours",
+  title: "Delete weekly deal hours entries",
+  description: "Delete the signed-in user's own weekly hours entries by id (from get_deal_hours), up to 100 in one all-or-nothing call. Other people's entries cannot be deleted. Defaults to dry_run=true (preview only); to delete, pass dry_run=false AND confirm=true. The deal's totals are recalculated and each removed entry is kept in the deal's activity and audit history. Refused until acknowledge_total_mismatch=true when a deal's stored totals differ from its logged entries.",
+  inputSchema: {
+    entry_ids: z114.array(z114.string().uuid()).min(1).max(100),
+    dry_run: z114.boolean().default(true),
+    confirm: z114.boolean().optional().describe("Must be true to delete (with dry_run=false)."),
+    acknowledge_total_mismatch: z114.boolean().default(false),
+    idempotency_key: z114.string().trim().min(8).max(200).optional()
+  },
+  annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: false, openWorldHint: false },
+  handler: async ({ entry_ids, dry_run, confirm, acknowledge_total_mismatch, idempotency_key }, ctx) => {
+    const authErr = requireAuth(ctx);
+    if (authErr) return authErr;
+    if (!dry_run && confirm !== true) return errorResult("Deleting hours requires confirm=true. Nothing was deleted.");
+    const ids = Array.from(new Set(entry_ids));
+    const sb = supabaseForUser(ctx);
+    const { data, error } = await sb.rpc("mcp_write_deal_hours", {
+      p_entries: ids.map((entry_id) => ({ op: "delete", entry_id })),
+      p_dry_run: dry_run,
+      p_idempotency_key: idempotency_key ?? null,
+      p_allow_total_mismatch: acknowledge_total_mismatch
+    });
+    if (error) {
+      console.error("[delete_deal_hours] error", { user_id: ctx.getUserId?.(), message: error.message });
+      return errorResult(error.message);
+    }
+    const result = presentHoursResult(data ?? {});
+    return textResult(result, { dry_run: Boolean(result.dry_run) });
+  }
+});
+
+// src/lib/mcp/tools/log-task-time.ts
+init_define_import_meta_env();
+import { defineTool as defineTool111 } from "npm:@lovable.dev/mcp-js@3.0.0";
+import { z as z115 } from "npm:zod@^3.23.0";
+var log_task_time_default = defineTool111({
+  name: "log_task_time",
+  title: "Log time on a task",
+  description: "Log time against a task for the signed-in user (same as the task's Log time action): duration_minutes, optional description and logged_date (default today). Defaults to dry_run=true (preview only); pass dry_run=false to save. Task time entries cannot be edited in the app, so to correct one, delete it with delete_task_time and log it again. Task time is separate from weekly deal hours and does not change a deal's hour totals. When the task belongs to a deal the change is recorded in that deal's activity and audit history. Pass idempotency_key so a retry does not log the time twice.",
+  inputSchema: {
+    task_id: z115.string().uuid(),
+    duration_minutes: z115.number().int().min(1).max(1440),
+    description: z115.string().trim().max(2e3).optional(),
+    logged_date: z115.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
+    dry_run: z115.boolean().default(true),
+    idempotency_key: z115.string().trim().min(8).max(200).optional()
+  },
+  annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false },
+  handler: async ({ task_id, duration_minutes, description, logged_date, dry_run, idempotency_key }, ctx) => {
+    const authErr = requireAuth(ctx);
+    if (authErr) return authErr;
+    const sb = supabaseForUser(ctx);
+    const { data, error } = await sb.rpc("mcp_write_task_time", {
+      p_action: "log",
+      p_task_id: task_id,
+      p_entry_id: null,
+      p_payload: { duration_minutes, description: description ?? null, logged_date: logged_date ?? null },
+      p_dry_run: dry_run,
+      p_idempotency_key: idempotency_key ?? null
+    });
+    if (error) return errorResult(error.message);
+    const r = data ?? {};
+    return textResult({ ...r, before: rowOrNull(r.before), after: rowOrNull(r.after) }, { dry_run: Boolean(r.dry_run) });
+  }
+});
+
+// src/lib/mcp/tools/delete-task-time.ts
+init_define_import_meta_env();
+import { defineTool as defineTool112 } from "npm:@lovable.dev/mcp-js@3.0.0";
+import { z as z116 } from "npm:zod@^3.23.0";
+var delete_task_time_default = defineTool112({
+  name: "delete_task_time",
+  title: "Delete a task time entry",
+  description: "Delete one of the signed-in user's own task time entries by id (from get_deal_hours or get_task). Other people's entries cannot be deleted. Defaults to dry_run=true (preview only); to delete, pass dry_run=false AND confirm=true. The removed entry is kept in the deal's activity and audit history when the task belongs to a deal.",
+  inputSchema: {
+    entry_id: z116.string().uuid(),
+    dry_run: z116.boolean().default(true),
+    confirm: z116.boolean().optional().describe("Must be true to delete (with dry_run=false)."),
+    idempotency_key: z116.string().trim().min(8).max(200).optional()
+  },
+  annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: false, openWorldHint: false },
+  handler: async ({ entry_id, dry_run, confirm, idempotency_key }, ctx) => {
+    const authErr = requireAuth(ctx);
+    if (authErr) return authErr;
+    if (!dry_run && confirm !== true) return errorResult("Deleting task time requires confirm=true. Nothing was deleted.");
+    const sb = supabaseForUser(ctx);
+    const { data, error } = await sb.rpc("mcp_write_task_time", {
+      p_action: "delete",
+      p_task_id: null,
+      p_entry_id: entry_id,
+      p_payload: {},
+      p_dry_run: dry_run,
+      p_idempotency_key: idempotency_key ?? null
+    });
+    if (error) return errorResult(error.message);
+    const r = data ?? {};
+    return textResult({ ...r, before: rowOrNull(r.before), after: rowOrNull(r.after) }, { dry_run: Boolean(r.dry_run) });
+  }
+});
+
+// src/lib/mcp/tools/get-weekly-hours-submission.ts
+init_define_import_meta_env();
+import { defineTool as defineTool113 } from "npm:@lovable.dev/mcp-js@3.0.0";
+import { z as z117 } from "npm:zod@^3.23.0";
+var get_weekly_hours_submission_default = defineTool113({
+  name: "get_weekly_hours_submission",
+  title: "Get weekly hours submissions",
+  description: "The signed-in user's weekly hours submissions: status (open, in_progress, completed), deals_submitted, total_deals and completed_at per week. Pass week (any date in the week) for one week, which also returns how many distinct deals you actually have hours on that week; omit it for your most recent weeks. Submissions are created by the weekly reminder, so a week without one returns none. Only your own submissions are visible.",
+  inputSchema: {
+    week: z117.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional().describe("Any date in the week."),
+    limit: z117.number().int().min(1).max(104).default(12)
+  },
+  annotations: { readOnlyHint: true, idempotentHint: true, openWorldHint: false },
+  handler: async ({ week, limit }, ctx) => {
+    const authErr = requireAuth(ctx);
+    if (authErr) return authErr;
+    const uid = ctx.getUserId?.();
+    if (!uid) return errorResult("Not authenticated");
+    const sb = supabaseForUser(ctx);
+    let monday;
+    try {
+      monday = week ? mondayOf(week) : void 0;
+    } catch (e) {
+      return errorResult(e instanceof Error ? e.message : "Invalid week");
+    }
+    let q = sb.from("weekly_hours_tasks").select("id, week_start_date, status, deals_submitted, total_deals, completed_at, created_at, updated_at").eq("user_id", uid).order("week_start_date", { ascending: false }).limit(limit);
+    if (monday) q = q.eq("week_start_date", monday);
+    const { data, error } = await q;
+    if (error) return errorResult(error.message);
+    let dealsWithHours;
+    if (monday) {
+      const { data: entries, error: eErr } = await sb.from("weekly_time_entries").select("deal_id").eq("user_id", uid).eq("week_start_date", monday);
+      if (eErr) return errorResult(eErr.message);
+      dealsWithHours = new Set((entries ?? []).map((e) => e.deal_id)).size;
+    }
+    return textResult(
+      { ...monday ? { week_start_date: monday, deals_with_hours_this_week: dealsWithHours } : {}, submissions: data ?? [] },
+      { count: (data ?? []).length }
+    );
+  }
+});
+
+// src/lib/mcp/tools/update-weekly-hours-submission.ts
+init_define_import_meta_env();
+import { defineTool as defineTool114 } from "npm:@lovable.dev/mcp-js@3.0.0";
+import { z as z118 } from "npm:zod@^3.23.0";
+var update_weekly_hours_submission_default = defineTool114({
+  name: "update_weekly_hours_submission",
+  title: "Update a weekly hours submission",
+  description: `Update the signed-in user's own weekly hours submission for a week. action "complete" marks the week complete exactly as the app's Mark Week Complete does: status completed, completed_at now, and all of your unread weekly-hours reminders marked read (including other weeks'). "refresh_progress" recounts deals_submitted as the number of distinct deals you have hours on that week. "reopen" clears the completed date (the app has no reopen button; this exists to undo a mistaken completion). Defaults to dry_run=true (preview only); pass dry_run=false to save. Fails if no submission exists for that week.`,
+  inputSchema: {
+    week: z118.string().regex(/^\d{4}-\d{2}-\d{2}$/).describe("Any date in the week."),
+    action: z118.enum(["complete", "refresh_progress", "reopen"]),
+    dry_run: z118.boolean().default(true)
+  },
+  annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false },
+  handler: async ({ week, action, dry_run }, ctx) => {
+    const authErr = requireAuth(ctx);
+    if (authErr) return authErr;
+    let monday;
+    try {
+      monday = mondayOf(week);
+    } catch (e) {
+      return errorResult(e instanceof Error ? e.message : "Invalid week");
+    }
+    const sb = supabaseForUser(ctx);
+    const { data, error } = await sb.rpc("mcp_update_weekly_hours_submission", { p_week: monday, p_action: action, p_dry_run: dry_run });
+    if (error) return errorResult(error.message);
+    return textResult(data ?? {}, { dry_run });
+  }
+});
+
+// src/lib/mcp/tools/recalculate-deal-hours.ts
+init_define_import_meta_env();
+import { defineTool as defineTool115 } from "npm:@lovable.dev/mcp-js@3.0.0";
+import { z as z119 } from "npm:zod@^3.23.0";
+var recalculate_deal_hours_default = defineTool115({
+  name: "recalculate_deal_hours",
+  title: "Recalculate a deal's hour totals",
+  description: "A deal's pre-signing and post-signing hours cannot be typed in directly: the app calculates them as the sum of the deal's weekly entries. This tool brings the stored totals back in line with the logged entries when they have drifted. It refuses (and changes nothing) when the deal has no logged weekly entries, so older totals entered before weekly logging are never wiped. Defaults to dry_run=true (preview only); pass dry_run=false to save. The old and new totals are recorded in the deal's activity and audit history. To change the totals themselves, add or edit weekly entries with write_deal_hours.",
+  inputSchema: {
+    deal_id: z119.string().uuid(),
+    dry_run: z119.boolean().default(true)
+  },
+  annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false },
+  handler: async ({ deal_id, dry_run }, ctx) => {
+    const authErr = requireAuth(ctx);
+    if (authErr) return authErr;
+    const sb = supabaseForUser(ctx);
+    const { data, error } = await sb.rpc("mcp_recalculate_deal_hours", { p_deal_id: deal_id, p_dry_run: dry_run });
+    if (error) return errorResult(error.message);
+    return textResult(data ?? {}, { dry_run });
+  }
+});
+
+// src/lib/mcp/tools/list-deals-missing-hours.ts
+init_define_import_meta_env();
+import { defineTool as defineTool116 } from "npm:@lovable.dev/mcp-js@3.0.0";
+import { z as z120 } from "npm:zod@^3.23.0";
+var list_deals_missing_hours_default = defineTool116({
+  name: "list_deals_missing_hours",
+  title: "List deals missing hours for a week",
+  description: "Deals still missing hours from the signed-in user for a week, using the same list as the Hours per Deal task: every open deal (not Closed Won / Closed Lost) in the workspace's Active Pipeline, excluding test deals, with no weekly entry from you that week. Also returns the deals you have already logged that week (pre/post-signing hours) and your weekly submission status. week is any date in the week (default: the current week).",
+  inputSchema: {
+    week: z120.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional().describe("Any date in the week; default is the current week."),
+    company_id: z120.string().uuid().optional().describe("Workspace id; default is every workspace you belong to.")
+  },
+  annotations: { readOnlyHint: true, idempotentHint: true, openWorldHint: false },
+  handler: async ({ week, company_id }, ctx) => {
+    const authErr = requireAuth(ctx);
+    if (authErr) return authErr;
+    const uid = ctx.getUserId?.();
+    if (!uid) return errorResult("Not authenticated");
+    let monday;
+    try {
+      monday = week ? mondayOf(week) : currentWeekMonday();
+    } catch (e) {
+      return errorResult(e instanceof Error ? e.message : "Invalid week");
+    }
+    const sb = supabaseForUser(ctx);
+    let mq = sb.from("company_members").select("company_id").eq("user_id", uid);
+    if (company_id) mq = mq.eq("company_id", company_id);
+    const { data: memberships, error: mErr } = await mq;
+    if (mErr) return errorResult(mErr.message);
+    const companyIds = Array.from(new Set((memberships ?? []).map((m) => m.company_id)));
+    if (!companyIds.length) return errorResult("Workspace not found or access denied");
+    const workspaces = [];
+    for (const cid of companyIds) {
+      const { data: pipe } = await sb.from("deal_pipelines").select("id, name").eq("company_id", cid).eq("is_default", true).maybeSingle();
+      const deals = [];
+      for (let offset = 0; ; offset += 1e3) {
+        let q = sb.from("deals").select("id, company, stage, pre_signing_hours, post_signing_hours").eq("company_id", cid).not("stage", "in", '("closed-won","closed-lost")').order("company").range(offset, offset + 999);
+        if (pipe?.id) q = q.eq("pipeline_id", pipe.id);
+        const { data, error } = await q;
+        if (error) return errorResult(error.message);
+        deals.push(...data ?? []);
+        if ((data ?? []).length < 1e3) break;
+      }
+      const entries = [];
+      const ids = deals.map((d) => d.id);
+      for (let i = 0; i < ids.length; i += 200) {
+        const { data, error } = await sb.from("weekly_time_entries").select("deal_id, phase, hours").eq("user_id", uid).eq("week_start_date", monday).in("deal_id", ids.slice(i, i + 200));
+        if (error) return errorResult(error.message);
+        entries.push(...data ?? []);
+      }
+      const { missing, logged } = splitMissingHours(deals, entries);
+      workspaces.push({
+        company_id: cid,
+        active_pipeline: pipe?.name ?? null,
+        open_deals: missing.length + logged.length,
+        missing_count: missing.length,
+        missing: missing.map((d) => ({ deal_id: d.id, company: d.company, stage: d.stage })),
+        logged: logged.map((d) => ({ deal_id: d.id, company: d.company, stage: d.stage, ...d.hours }))
+      });
+    }
+    const { data: submission } = await sb.from("weekly_hours_tasks").select("status, deals_submitted, total_deals, completed_at").eq("user_id", uid).eq("week_start_date", monday).maybeSingle();
+    return textResult(
+      { week_start_date: monday, submission: submission ?? null, workspaces },
+      { missing_count: workspaces.reduce((s2, w) => s2 + w.missing_count, 0) }
+    );
+  }
+});
+
+// src/lib/mcp/tools/get-cashflow-metrics.ts
+init_define_import_meta_env();
+import { defineTool as defineTool117 } from "npm:@lovable.dev/mcp-js@3.0.0";
+import { z as z121 } from "npm:zod@^3.23.0";
 
 // src/components/cashflow/financeWeeklyBalanceCore.ts
 init_define_import_meta_env();
@@ -15363,15 +15944,15 @@ function computeCashflowKpis(weekly, weeksFuture, weeksPast, todayISO = (/* @__P
 var DEFAULT_WEEKS_FUTURE = 8;
 var DEFAULT_WEEKS_PAST = 1;
 var num2 = (v) => Math.round(Number(v) || 0);
-var get_cashflow_metrics_default = defineTool108({
+var get_cashflow_metrics_default = defineTool117({
   name: "get_cashflow_metrics",
   title: "Get cash flow metrics (Finance headline widgets)",
   description: "Returns the exact Finance > Cash Flow headline figures: Cash In, Cash Out, Net Change (current week through weeks_future), and Peak Cash / Low Cash with their week-ending dates (weeks_past through weeks_future). Uses the same calculation as the Finance page, including scheduled entries, deal fee projections, manual date/amount moves and weekly overrides. Defaults to the workspace's saved Finance window. Figures match the page with no Year/Quarter/Entity/Category filters applied.",
   inputSchema: {
-    weeks_future: z112.number().int().min(0).max(104).optional().describe("Weeks after the current week. Defaults to the Finance page default."),
-    weeks_past: z112.number().int().min(0).max(104).optional().describe("Weeks before the current week used for Peak/Low Cash. Defaults to the Finance page default."),
-    as_of: z112.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional().describe("Anchor date (YYYY-MM-DD). Defaults to today (UTC), like the page."),
-    include_weekly_breakdown: z112.boolean().default(false).describe("Also return each visible week's beginning cash, receipts, disbursements, net change and ending cash.")
+    weeks_future: z121.number().int().min(0).max(104).optional().describe("Weeks after the current week. Defaults to the Finance page default."),
+    weeks_past: z121.number().int().min(0).max(104).optional().describe("Weeks before the current week used for Peak/Low Cash. Defaults to the Finance page default."),
+    as_of: z121.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional().describe("Anchor date (YYYY-MM-DD). Defaults to today (UTC), like the page."),
+    include_weekly_breakdown: z121.boolean().default(false).describe("Also return each visible week's beginning cash, receipts, disbursements, net change and ending cash.")
   },
   annotations: { readOnlyHint: true, idempotentHint: true, openWorldHint: false },
   handler: async ({ weeks_future, weeks_past, as_of, include_weekly_breakdown }, ctx) => {
@@ -15474,76 +16055,8 @@ var get_cashflow_metrics_default = defineTool108({
 
 // src/lib/mcp/tools/get-headcount.ts
 init_define_import_meta_env();
-import { defineTool as defineTool109 } from "npm:@lovable.dev/mcp-js@3.0.0";
-import { z as z113 } from "npm:zod@^3.23.0";
-
-// src/lib/mcp/workforceMetrics.ts
-init_define_import_meta_env();
-var WORKSPACE_ID = "44556c46-9127-4b12-b14e-d6fee784afcf";
-var HARVEST_START = "2024-01-01";
-var UNITS = [
-  { realm_id: "193514877331929", label: "Debt", name: "5th Line Capital Advisors LLC" },
-  { realm_id: "9341451968897660", label: "FinServ", name: "5th Line Financial Services, LLC" },
-  { realm_id: "9130350272677286", label: "Tech", name: "5th Line Technologies LLC" },
-  { realm_id: "123146077561874", label: "Parent", name: "5th Line Capital, LLC" }
-];
-var FINSERV_REALM = UNITS[1].realm_id;
-var DEBT_REALM = UNITS[0].realm_id;
-var DUPLICATE_NOTE = "James is counted in both Debt & Parent, so firm-wide totals subtract 1.";
-function firmTotal(values) {
-  const entered = values.filter((v) => v != null && Number.isFinite(v));
-  if (!entered.length) return null;
-  return Math.max(0, entered.reduce((s2, v) => s2 + v, 0) - 1);
-}
-function headcountMatrix(rows) {
-  const byMonth = /* @__PURE__ */ new Map();
-  for (const r of rows) {
-    const k = r.month.slice(0, 7);
-    const unit = UNITS.find((u) => u.realm_id === r.realm_id)?.label ?? r.realm_id;
-    const rec = byMonth.get(k) ?? {};
-    const v = r.headcount == null ? null : Number(r.headcount);
-    rec[unit] = v != null && Number.isFinite(v) ? v : null;
-    byMonth.set(k, rec);
-  }
-  return [...byMonth.keys()].sort().map((month) => {
-    const rec = byMonth.get(month);
-    const units = Object.fromEntries(UNITS.map((u) => [u.label, rec[u.label] ?? null]));
-    return { month, ...units, firm_total: firmTotal(UNITS.map((u) => rec[u.label] ?? null)) };
-  });
-}
-function aggregateHarvestMonths(entries) {
-  const months = {};
-  for (const e of entries) {
-    if (e.spent_date < HARVEST_START) continue;
-    const h = Number(e.hours) || 0;
-    const m = months[e.spent_date.slice(0, 7)] ||= { hours: 0, billable_hours: 0, billable_amount: 0, missing_rates: 0, people: {} };
-    const p = m.people[e.user_name ?? "Unknown"] ||= { hours: 0, billable_hours: 0 };
-    m.hours += h;
-    p.hours += h;
-    if (e.billable) {
-      m.billable_hours += h;
-      p.billable_hours += h;
-      if (e.billable_rate == null || e.currency !== "USD") m.missing_rates++;
-      else m.billable_amount += h * Number(e.billable_rate);
-    }
-  }
-  return months;
-}
-function perHour(numerator, billableHours) {
-  return billableHours > 0 ? numerator / billableHours : null;
-}
-function addMonthsKey(key, n2) {
-  const [y, m] = key.split("-").map(Number);
-  const d = new Date(Date.UTC(y, m - 1 + n2, 1));
-  return `${d.getUTCFullYear()}-${String(d.getUTCMonth() + 1).padStart(2, "0")}`;
-}
-function ttmPerHead(endMonth, amountByMonth, hcByMonth) {
-  const months = Array.from({ length: 12 }, (_, i) => addMonthsKey(endMonth, i - 11));
-  const amount = months.reduce((s2, k) => s2 + (amountByMonth[k] ?? 0), 0);
-  const complete = months.every((k) => hcByMonth[k] != null);
-  const avg = complete ? months.reduce((s2, k) => s2 + (hcByMonth[k] ?? 0), 0) / 12 : null;
-  return { period_end_month: endMonth, ttm_start_month: months[0], ttm_amount: amount, avg_headcount: avg, per_head: avg && avg > 0 ? amount / avg : null };
-}
+import { defineTool as defineTool118 } from "npm:@lovable.dev/mcp-js@3.0.0";
+import { z as z122 } from "npm:zod@^3.23.0";
 
 // src/lib/mcp/tools/_workforceLoad.ts
 init_define_import_meta_env();
@@ -15581,13 +16094,13 @@ async function monthlyPnl(sb, realmIds, from, to) {
 }
 
 // src/lib/mcp/tools/get-headcount.ts
-var get_headcount_default = defineTool109({
+var get_headcount_default = defineTool118({
   name: "get_headcount",
   title: "Get monthly headcount by entity",
   description: "Monthly headcount from the Insights Headcount editor for each QuickBooks entity (Debt, FinServ, Tech, Parent) plus the firm-wide total (sum minus 1 for James's Debt/Parent duplicate) and yearly averages. 5th Line workspace only.",
   inputSchema: {
-    from_month: z113.string().regex(/^\d{4}-\d{2}$/).optional().describe("First month YYYY-MM (default: all)."),
-    to_month: z113.string().regex(/^\d{4}-\d{2}$/).optional().describe("Last month YYYY-MM inclusive.")
+    from_month: z122.string().regex(/^\d{4}-\d{2}$/).optional().describe("First month YYYY-MM (default: all)."),
+    to_month: z122.string().regex(/^\d{4}-\d{2}$/).optional().describe("Last month YYYY-MM inclusive.")
   },
   annotations: { readOnlyHint: true, idempotentHint: true, openWorldHint: false },
   handler: async ({ from_month, to_month }, ctx) => {
@@ -15701,12 +16214,12 @@ function financialPeriods(year, mode) {
 }
 
 // src/lib/mcp/tools/get-master-plan.ts
-import { defineTool as defineTool110 } from "npm:@lovable.dev/mcp-js@3.0.0";
-import { z as z115 } from "npm:zod@^3.23.0";
+import { defineTool as defineTool119 } from "npm:@lovable.dev/mcp-js@3.0.0";
+import { z as z124 } from "npm:zod@^3.23.0";
 
 // src/lib/mcp/masterPlan.ts
 init_define_import_meta_env();
-import { z as z114 } from "npm:zod@^3.23.0";
+import { z as z123 } from "npm:zod@^3.23.0";
 
 // src/components/metrics/dashboards/plans/masterPlanTabs.ts
 init_define_import_meta_env();
@@ -16028,9 +16541,9 @@ function headcountMonthlyTotal(values) {
 
 // src/lib/mcp/masterPlan.ts
 var planYears = `(${FINANCIAL_YEARS.join("|")})`;
-var planPeriod = z114.string().regex(new RegExp(`^${planYears}-(0[1-9]|1[0-2]|Q[1-4])$`));
-var headcountMonth = z114.string().regex(new RegExp(`^${planYears}-(0[1-9]|1[0-2])$`));
-var headcountValue = z114.number().finite().min(0).max(9999.99).refine((n2) => Math.abs(n2 * 100 - Math.round(n2 * 100)) < 1e-7, "Use at most two decimal places").nullable();
+var planPeriod = z123.string().regex(new RegExp(`^${planYears}-(0[1-9]|1[0-2]|Q[1-4])$`));
+var headcountMonth = z123.string().regex(new RegExp(`^${planYears}-(0[1-9]|1[0-2])$`));
+var headcountValue = z123.number().finite().min(0).max(9999.99).refine((n2) => Math.abs(n2 * 100 - Math.round(n2 * 100)) < 1e-7, "Use at most two decimal places").nullable();
 function masterPlanCatalog() {
   const finRow = (seg, r) => ({ key: r.key, label: r.label, format: r.format, metric_key: financialMetricKey(seg, r.key), metric_keys: [financialMetricKey(seg, r.key)], linked_dashboards: [], editable: true });
   const sumRows = (seg) => FINANCIAL_TTM_SUM_ROWS.map((r) => ({ key: r.key, label: r.label, format: r.format, metric_key: financialMetricKey(seg, r.key), metric_keys: [], linked_dashboards: [], editable: false, derived: true, source_metric_key: financialMetricKey(seg, r.source), calculation: "Sum of trailing 12 months (monthly) or 4 quarters (quarterly) of the source row; 2027 onward" }));
@@ -16104,11 +16617,11 @@ function buildMasterPlan(targets, headcount, year, periodType, tab) {
 }
 
 // src/lib/mcp/tools/get-master-plan.ts
-var get_master_plan_default = defineTool110({
+var get_master_plan_default = defineTool119({
   name: "get_master_plan",
   title: "Read the complete Master Plan spreadsheet",
   description: 'Rows with unit="months" (Debt Advisory Conversion Timing) hold month values. Read saved Financials, KPIs & Metrics, Sales Dashboard, Sales & BD ROI and Headcount cells, exact row titles, linked metric keys, formats, monthly and quarterly columns. Row titles are code-defined and read-only; quarterly headcount and totals are derived. 5th Line workspace only; unsaved browser drafts are not available.',
-  inputSchema: { tab: z115.string().max(80).optional().describe("Omit or all for every tab; financials, kpis (entity-metrics), headcount, sales-dashboard-v2, sales-bd-roi."), year: z115.number().int().refine((y) => FINANCIAL_YEARS.includes(y), `Year must be one of ${FINANCIAL_YEARS.join(", ")}`).optional(), period_type: z115.enum(["monthly", "quarterly", "both"]).default("both") },
+  inputSchema: { tab: z124.string().max(80).optional().describe("Omit or all for every tab; financials, kpis (entity-metrics), headcount, sales-dashboard-v2, sales-bd-roi."), year: z124.number().int().refine((y) => FINANCIAL_YEARS.includes(y), `Year must be one of ${FINANCIAL_YEARS.join(", ")}`).optional(), period_type: z124.enum(["monthly", "quarterly", "both"]).default("both") },
   annotations: { readOnlyHint: true, idempotentHint: true, openWorldHint: false },
   handler: async ({ tab, year, period_type }, ctx) => {
     const authError = requireAuth(ctx);
@@ -16137,13 +16650,13 @@ var get_master_plan_default = defineTool110({
 
 // src/lib/mcp/tools/upsert-master-plan-targets.ts
 init_define_import_meta_env();
-import { defineTool as defineTool111 } from "npm:@lovable.dev/mcp-js@3.0.0";
-import { z as z116 } from "npm:zod@^3.23.0";
-var upsert_master_plan_targets_default = defineTool111({
+import { defineTool as defineTool120 } from "npm:@lovable.dev/mcp-js@3.0.0";
+import { z as z125 } from "npm:zod@^3.23.0";
+var upsert_master_plan_targets_default = defineTool120({
   name: "upsert_master_plan_targets",
   title: "Update Master Plan Financials and metric cells",
   description: "Preview or save up to 500 Financials/KPI monthly or quarterly cells. Discover exact metric_key values with get_master_plan. Linked KPI rows update together as in the UI; null clears a cell. Percent values are percentage points (82 = 82%). Dry run defaults true; saving requires confirm=true after explicit approval. Persistent per-cell audit, atomic batch, 5th Line editors only. Does not rename rows or write derived Headcount.",
-  inputSchema: { updates: z116.array(z116.object({ metric_key: z116.string().max(160), period: planPeriod, value: z116.number().finite().nullable() }).strict()).min(1).max(500), dry_run: z116.boolean().default(true), confirm: z116.boolean().default(false), change_reason: z116.string().trim().min(1).max(1e3).optional() },
+  inputSchema: { updates: z125.array(z125.object({ metric_key: z125.string().max(160), period: planPeriod, value: z125.number().finite().nullable() }).strict()).min(1).max(500), dry_run: z125.boolean().default(true), confirm: z125.boolean().default(false), change_reason: z125.string().trim().min(1).max(1e3).optional() },
   annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false },
   handler: async ({ updates, dry_run, confirm, change_reason }, ctx) => {
     const authError = requireAuth(ctx);
@@ -16167,13 +16680,13 @@ var upsert_master_plan_targets_default = defineTool111({
 
 // src/lib/mcp/tools/upsert-headcount.ts
 init_define_import_meta_env();
-import { defineTool as defineTool112 } from "npm:@lovable.dev/mcp-js@3.0.0";
-import { z as z117 } from "npm:zod@^3.23.0";
-var upsert_headcount_default = defineTool112({
+import { defineTool as defineTool121 } from "npm:@lovable.dev/mcp-js@3.0.0";
+import { z as z126 } from "npm:zod@^3.23.0";
+var upsert_headcount_default = defineTool121({
   name: "upsert_headcount",
   title: "Update Master Plan monthly headcount",
   description: "Preview or save monthly FTE values for Debt, FinServ, Tech and Parent using realm_id from get_master_plan. Null clears; fractional headcount supports two decimal places. Quarterly and annual averages and firm totals are calculated from monthly values and cannot be edited. Dry run defaults true; confirm=true requires explicit approval. Atomic, audited, 5th Line editors only.",
-  inputSchema: { updates: z117.array(z117.object({ realm_id: z117.enum([HEADCOUNT_UNITS[0].realmId, HEADCOUNT_UNITS[1].realmId, HEADCOUNT_UNITS[2].realmId, HEADCOUNT_UNITS[3].realmId]), month: headcountMonth, value: headcountValue }).strict()).min(1).max(96), dry_run: z117.boolean().default(true), confirm: z117.boolean().default(false), change_reason: z117.string().trim().min(1).max(1e3).optional() },
+  inputSchema: { updates: z126.array(z126.object({ realm_id: z126.enum([HEADCOUNT_UNITS[0].realmId, HEADCOUNT_UNITS[1].realmId, HEADCOUNT_UNITS[2].realmId, HEADCOUNT_UNITS[3].realmId]), month: headcountMonth, value: headcountValue }).strict()).min(1).max(96), dry_run: z126.boolean().default(true), confirm: z126.boolean().default(false), change_reason: z126.string().trim().min(1).max(1e3).optional() },
   annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false },
   handler: async ({ updates, dry_run, confirm, change_reason }, ctx) => {
     const authError = requireAuth(ctx);
@@ -16194,17 +16707,17 @@ var upsert_headcount_default = defineTool112({
 
 // src/lib/mcp/tools/get-harvest-metrics.ts
 init_define_import_meta_env();
-import { defineTool as defineTool113 } from "npm:@lovable.dev/mcp-js@3.0.0";
-import { z as z118 } from "npm:zod@^3.23.0";
-var get_harvest_metrics_default = defineTool113({
+import { defineTool as defineTool122 } from "npm:@lovable.dev/mcp-js@3.0.0";
+import { z as z127 } from "npm:zod@^3.23.0";
+var get_harvest_metrics_default = defineTool122({
   name: "get_harvest_metrics",
   title: "Get Harvest hours and FinServ revenue/profit per hour",
   description: "Harvest time data from the latest completed sync (Jan 2024 onward) as shown on the FinServ Financial Metrics dashboard: monthly total/billable hours, billable amount, per-person hours and utilization, plus FinServ Revenue per Hour (QuickBooks income \xF7 billable hours of ALL users), Gross Profit per Hour and Profit per Hour (operating profit \xF7 billable hours), monthly and for the whole period. Set include_entries=true for raw time entries.",
   inputSchema: {
-    from: z118.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional().describe("Start date (default 2024-01-01)."),
-    to: z118.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional().describe("End date inclusive (default today)."),
-    include_entries: z118.boolean().default(false),
-    entries_limit: z118.number().int().min(1).max(5e3).default(1e3)
+    from: z127.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional().describe("Start date (default 2024-01-01)."),
+    to: z127.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional().describe("End date inclusive (default today)."),
+    include_entries: z127.boolean().default(false),
+    entries_limit: z127.number().int().min(1).max(5e3).default(1e3)
   },
   annotations: { readOnlyHint: true, idempotentHint: true, openWorldHint: false },
   handler: async ({ from, to, include_entries, entries_limit }, ctx) => {
@@ -16277,17 +16790,17 @@ var get_harvest_metrics_default = defineTool113({
 
 // src/lib/mcp/tools/get-per-head-metrics.ts
 init_define_import_meta_env();
-import { defineTool as defineTool114 } from "npm:@lovable.dev/mcp-js@3.0.0";
-import { z as z119 } from "npm:zod@^3.23.0";
-var get_per_head_metrics_default = defineTool114({
+import { defineTool as defineTool123 } from "npm:@lovable.dev/mcp-js@3.0.0";
+import { z as z128 } from "npm:zod@^3.23.0";
+var get_per_head_metrics_default = defineTool123({
   name: "get_per_head_metrics",
   title: "Get TTM revenue and gross profit per head",
   description: "Rolling trailing-twelve-month Revenue per Head and Gross Profit per Head as shown on Insights: scope 'debt' (5th Line Capital Advisors \xF7 Debt headcount), 'finserv' (5th Line Financial Services \xF7 FinServ headcount) or 'firm' (all entities \xF7 firm headcount minus the James duplicate). Revenue uses QuickBooks invoices, except 5th Line Capital Advisors (Debt Advisory), which uses QBO P&L Total Income (excludes Other Income such as Ramp Loans); gross profit uses monthly P&L. A rate needs all 12 months of headcount.",
   inputSchema: {
-    scope: z119.enum(["debt", "finserv", "firm"]).default("debt"),
-    end_month: z119.string().regex(/^\d{4}-\d{2}$/).optional().describe("Last period month YYYY-MM (default: current month)."),
-    view: z119.enum(["month", "quarter"]).default("month"),
-    periods: z119.number().int().min(1).max(36).default(12)
+    scope: z128.enum(["debt", "finserv", "firm"]).default("debt"),
+    end_month: z128.string().regex(/^\d{4}-\d{2}$/).optional().describe("Last period month YYYY-MM (default: current month)."),
+    view: z128.enum(["month", "quarter"]).default("month"),
+    periods: z128.number().int().min(1).max(36).default(12)
   },
   annotations: { readOnlyHint: true, idempotentHint: true, openWorldHint: false },
   handler: async ({ scope, end_month, view, periods }, ctx) => {
@@ -16468,13 +16981,13 @@ var delete_lender_history_warning_dismissal_default = defineLenderRelatedTool("l
 
 // src/lib/mcp/tools/add-lender-note.ts
 init_define_import_meta_env();
-import { defineTool as defineTool115 } from "npm:@lovable.dev/mcp-js@3.0.0";
-import { z as z120 } from "npm:zod@^3.23.0";
-var add_lender_note_default = defineTool115({
+import { defineTool as defineTool124 } from "npm:@lovable.dev/mcp-js@3.0.0";
+import { z as z129 } from "npm:zod@^3.23.0";
+var add_lender_note_default = defineTool124({
   name: "add_lender_note",
   title: "Add funding source note",
   description: "Create lender_notes body, tags and is_flag. Server derives author, lender name and company. Writes field-level audit atomically; does not write deal_lenders or deal-note history.",
-  inputSchema: { lender_id: z120.string().uuid(), body: z120.string().min(1).max(2e4), tags: z120.array(z120.string().max(200)).max(100).optional(), is_flag: z120.boolean().optional(), ...writeProvenance },
+  inputSchema: { lender_id: z129.string().uuid(), body: z129.string().min(1).max(2e4), tags: z129.array(z129.string().max(200)).max(100).optional(), is_flag: z129.boolean().optional(), ...writeProvenance },
   annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: false },
   handler: async ({ lender_id, source, change_reason, ...patch }, ctx) => {
     const err = requireAuth(ctx);
@@ -16485,13 +16998,13 @@ var add_lender_note_default = defineTool115({
 
 // src/lib/mcp/tools/update-lender-note.ts
 init_define_import_meta_env();
-import { defineTool as defineTool116 } from "npm:@lovable.dev/mcp-js@3.0.0";
-import { z as z121 } from "npm:zod@^3.23.0";
-var update_lender_note_default = defineTool116({
+import { defineTool as defineTool125 } from "npm:@lovable.dev/mcp-js@3.0.0";
+import { z as z130 } from "npm:zod@^3.23.0";
+var update_lender_note_default = defineTool125({
   name: "update_lender_note",
   title: "Edit funding source note",
   description: "Update only supplied lender_notes body, tags, is_flag. Author-only RLS remains. Atomically preserves prior record in lender_master_note_history and audits every field. lender_notes_history is deal-specific and is NOT used for directory notes.",
-  inputSchema: { note_id: z121.string().uuid(), body: z121.string().min(1).max(2e4).optional(), tags: z121.array(z121.string().max(200)).max(100).optional(), is_flag: z121.boolean().optional(), ...writeProvenance },
+  inputSchema: { note_id: z130.string().uuid(), body: z130.string().min(1).max(2e4).optional(), tags: z130.array(z130.string().max(200)).max(100).optional(), is_flag: z130.boolean().optional(), ...writeProvenance },
   annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: false },
   handler: async ({ note_id, source, change_reason, ...patch }, ctx) => {
     const err = requireAuth(ctx);
@@ -16505,13 +17018,13 @@ var update_lender_note_default = defineTool116({
 
 // src/lib/mcp/tools/delete-lender-note.ts
 init_define_import_meta_env();
-import { defineTool as defineTool117 } from "npm:@lovable.dev/mcp-js@3.0.0";
-import { z as z122 } from "npm:zod@^3.23.0";
-var delete_lender_note_default = defineTool117({
+import { defineTool as defineTool126 } from "npm:@lovable.dev/mcp-js@3.0.0";
+import { z as z131 } from "npm:zod@^3.23.0";
+var delete_lender_note_default = defineTool126({
   name: "delete_lender_note",
   title: "Delete funding source note",
   description: "Delete one lender_notes row with confirm:true, preserving its previous record in lender_master_note_history and field-level lender_audit_logs atomically. Existing author/admin delete permissions apply; no deal-specific notes are touched.",
-  inputSchema: { note_id: z122.string().uuid(), confirm: z122.literal(true), ...writeProvenance },
+  inputSchema: { note_id: z131.string().uuid(), confirm: z131.literal(true), ...writeProvenance },
   annotations: { readOnlyHint: false, destructiveHint: true, openWorldHint: false },
   handler: async ({ note_id, confirm, source, change_reason }, ctx) => {
     const err = requireAuth(ctx);
@@ -16525,13 +17038,13 @@ var delete_lender_note_default = defineTool117({
 
 // src/lib/mcp/tools/update-lender-attachment.ts
 init_define_import_meta_env();
-import { defineTool as defineTool118 } from "npm:@lovable.dev/mcp-js@3.0.0";
-import { z as z123 } from "npm:zod@^3.23.0";
-var update_lender_attachment_default = defineTool118({
+import { defineTool as defineTool127 } from "npm:@lovable.dev/mcp-js@3.0.0";
+import { z as z132 } from "npm:zod@^3.23.0";
+var update_lender_attachment_default = defineTool127({
   name: "update_lender_attachment",
   title: "Edit funding source attachment",
   description: "Rename (file_name -> lender_attachments.name) or recategorize an attachment; only supplied fields change. Does not move or replace stored bytes, file_path, size, MIME type or uploader. Existing uploader/company permissions apply; field diffs audited transactionally.",
-  inputSchema: { attachment_id: z123.string().uuid(), file_name: z123.string().trim().min(1).max(255).optional(), category: z123.enum(LENDER_ATTACHMENT_CATEGORIES).optional(), ...writeProvenance },
+  inputSchema: { attachment_id: z132.string().uuid(), file_name: z132.string().trim().min(1).max(255).optional(), category: z132.enum(LENDER_ATTACHMENT_CATEGORIES).optional(), ...writeProvenance },
   annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: false },
   handler: async ({ attachment_id, file_name, category, source, change_reason }, ctx) => {
     const err = requireAuth(ctx);
@@ -16548,13 +17061,13 @@ var update_lender_attachment_default = defineTool118({
 
 // src/lib/mcp/tools/delete-lender.ts
 init_define_import_meta_env();
-import { defineTool as defineTool119 } from "npm:@lovable.dev/mcp-js@3.0.0";
-import { z as z124 } from "npm:zod@^3.23.0";
-var delete_lender_default = defineTool119({
+import { defineTool as defineTool128 } from "npm:@lovable.dev/mcp-js@3.0.0";
+import { z as z133 } from "npm:zod@^3.23.0";
+var delete_lender_default = defineTool128({
   name: "delete_lender",
   title: "Archive funding source",
   description: "SOFT DELETE: set master_lenders.active=false, preserving contacts, notes, attachments, deal links and audit history. Requires confirm:true and existing lender deletion permission. Refuses deal-linked lenders unless force:true (still preserves links). Never hard deletes or removes stored files. Field diff audited atomically.",
-  inputSchema: { lender_id: z124.string().uuid(), confirm: z124.literal(true), force: z124.boolean().default(false), ...writeProvenance },
+  inputSchema: { lender_id: z133.string().uuid(), confirm: z133.literal(true), force: z133.boolean().default(false), ...writeProvenance },
   annotations: { readOnlyHint: false, destructiveHint: true, openWorldHint: false },
   handler: async ({ lender_id, confirm, force, source, change_reason }, ctx) => {
     const err = requireAuth(ctx);
@@ -16566,13 +17079,13 @@ var delete_lender_default = defineTool119({
 
 // src/lib/mcp/tools/merge-lenders.ts
 init_define_import_meta_env();
-import { defineTool as defineTool120 } from "npm:@lovable.dev/mcp-js@3.0.0";
-import { z as z125 } from "npm:zod@^3.23.0";
-var merge_lenders_default = defineTool120({
+import { defineTool as defineTool129 } from "npm:@lovable.dev/mcp-js@3.0.0";
+import { z as z134 } from "npm:zod@^3.23.0";
+var merge_lenders_default = defineTool129({
   name: "merge_lenders",
   title: "Merge funding sources",
   description: "Atomic same-company merge: fill empty master fields, reparent contacts, notes, attachments and deal links, transfer audit/history with provenance, then hard-delete the merged master row. Requires confirm:true and existing lender deletion permission. Preserves stored attachment paths. Also moves engagements, intro paths, outside deal history, lender stage events, CRM company owners and performance history (merged_from set; the merged current score is deleted); unique-key collisions keep the kept lender row. Recommendation outcomes, recommendation run items and MCP write-log entries are repointed to the kept lender; a merged fit-attribute row or same-deal outcome is dropped when the kept lender already has one. Each merge is logged in the MCP write log. Duplicate deal links keep the kept row, append the merged pass_reason/notes prefixed 'From merged record:' and remove the merged row. Refuses two primary contacts, unique-key conflicts, inaccessible children or remaining references rather than deleting related data. All operations roll back on any failure. dry_run: true previews the merge (fields filled, children moved, blocking conflicts) by running it in a rolled-back transaction. Does not use the legacy broad merge RPC or reconnect FLEx.",
-  inputSchema: { keep_lender_id: z125.string().uuid(), merge_lender_id: z125.string().uuid(), dry_run: z125.boolean().default(false).describe("Preview only: report fields that would fill on the kept lender, child records that would move, and any conflict that would block the merge. Nothing is changed."), confirm: z125.literal(true).optional().describe("Required for the real merge (not for dry_run)."), ...writeProvenance },
+  inputSchema: { keep_lender_id: z134.string().uuid(), merge_lender_id: z134.string().uuid(), dry_run: z134.boolean().default(false).describe("Preview only: report fields that would fill on the kept lender, child records that would move, and any conflict that would block the merge. Nothing is changed."), confirm: z134.literal(true).optional().describe("Required for the real merge (not for dry_run)."), ...writeProvenance },
   annotations: { readOnlyHint: false, destructiveHint: true, openWorldHint: false },
   handler: async ({ keep_lender_id, merge_lender_id, dry_run, confirm, source, change_reason }, ctx) => {
     const err = requireAuth(ctx);
@@ -16590,16 +17103,16 @@ var merge_lenders_default = defineTool120({
 
 // src/lib/mcp/tools/update-claap-meeting-deal.ts
 init_define_import_meta_env();
-import { defineTool as defineTool121 } from "npm:@lovable.dev/mcp-js@3.0.0";
-import { z as z126 } from "npm:zod@^3.23.0";
-var update_claap_meeting_deal_default = defineTool121({
+import { defineTool as defineTool130 } from "npm:@lovable.dev/mcp-js@3.0.0";
+import { z as z135 } from "npm:zod@^3.23.0";
+var update_claap_meeting_deal_default = defineTool130({
   name: "update_claap_meeting_deal",
   title: "Change or clear a Claap meeting's deal link",
   description: "After user approval, set claap_meetings.deal_id to another deal in the meeting's workspace, or pass deal_id null to unlink. Locks the decision against auto-routing, moves the deal recording/transcript links to match, and records an audit entry. Organizer/admin update permissions apply; funding-source match is unchanged.",
   inputSchema: {
-    meeting_id: z126.string().uuid(),
-    deal_id: z126.string().uuid().nullable().describe("Target deals.id in the same workspace, or null to clear the link."),
-    reason: z126.string().max(1e4).optional()
+    meeting_id: z135.string().uuid(),
+    deal_id: z135.string().uuid().nullable().describe("Target deals.id in the same workspace, or null to clear the link."),
+    reason: z135.string().max(1e4).optional()
   },
   annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false },
   handler: async ({ meeting_id, deal_id, reason }, ctx) => {
@@ -16617,26 +17130,26 @@ var update_claap_meeting_deal_default = defineTool121({
 
 // src/lib/mcp/tools/update-claap-meeting-match.ts
 init_define_import_meta_env();
-import { defineTool as defineTool122 } from "npm:@lovable.dev/mcp-js@3.0.0";
-import { z as z127 } from "npm:zod@^3.23.0";
-var item = z127.object({
-  meeting_id: z127.string().uuid(),
-  matched_lender_id: z127.string().uuid().nullable().describe("Visible master_lenders.id in the meeting's company, or null to clear."),
-  match_status: z127.enum(["matched", "needs_review", "unmatched"]),
-  reason: z127.string().max(1e4).optional(),
-  status: z127.enum(["pending_review", "routed", "excluded", "awaiting_confirmation"]).optional()
+import { defineTool as defineTool131 } from "npm:@lovable.dev/mcp-js@3.0.0";
+import { z as z136 } from "npm:zod@^3.23.0";
+var item = z136.object({
+  meeting_id: z136.string().uuid(),
+  matched_lender_id: z136.string().uuid().nullable().describe("Visible master_lenders.id in the meeting's company, or null to clear."),
+  match_status: z136.enum(["matched", "needs_review", "unmatched"]),
+  reason: z136.string().max(1e4).optional(),
+  status: z136.enum(["pending_review", "routed", "excluded", "awaiting_confirmation"]).optional()
 }).strict();
-var update_claap_meeting_match_default = defineTool122({
+var update_claap_meeting_match_default = defineTool131({
   name: "update_claap_meeting_match",
   title: "Update Claap funding-source match",
   description: "Confirm, reassign, or clear Claap meeting funding-source matches after user approval \u2014 one meeting via top-level fields, or up to 25 via `updates` (each applied in its own transaction with an independent result). Locks the manual decision and records an atomic audit entry; preserves transcript, summary, deal and other meeting fields. Existing organizer/admin update permissions and company membership apply. Optionally change review-queue status; this does not run deal routing.",
   inputSchema: {
-    meeting_id: z127.string().uuid().optional(),
-    matched_lender_id: z127.string().uuid().nullable().optional(),
-    match_status: z127.enum(["matched", "needs_review", "unmatched"]).optional(),
-    reason: z127.string().max(1e4).optional(),
-    status: z127.enum(["pending_review", "routed", "excluded", "awaiting_confirmation"]).optional(),
-    updates: z127.array(item).min(1).max(25).optional()
+    meeting_id: z136.string().uuid().optional(),
+    matched_lender_id: z136.string().uuid().nullable().optional(),
+    match_status: z136.enum(["matched", "needs_review", "unmatched"]).optional(),
+    reason: z136.string().max(1e4).optional(),
+    status: z136.enum(["pending_review", "routed", "excluded", "awaiting_confirmation"]).optional(),
+    updates: z136.array(item).min(1).max(25).optional()
   },
   annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false },
   handler: async (input, ctx) => {
@@ -16668,20 +17181,20 @@ var update_claap_meeting_match_default = defineTool122({
 
 // src/lib/mcp/tools/list-lender-claap-meetings.ts
 init_define_import_meta_env();
-import { defineTool as defineTool123 } from "npm:@lovable.dev/mcp-js@3.0.0";
-import { z as z128 } from "npm:zod@^3.23.0";
-var list_lender_claap_meetings_default = defineTool123({
+import { defineTool as defineTool132 } from "npm:@lovable.dev/mcp-js@3.0.0";
+import { z as z137 } from "npm:zod@^3.23.0";
+var list_lender_claap_meetings_default = defineTool132({
   name: "list_lender_claap_meetings",
   title: "List funding-source Claap meetings",
   description: "Read paginated Claap meetings and participants under the caller's existing RLS. Filter lender IDs, match statuses, or changes after a timestamp using GREATEST(matched_at, updated_at). Includes summaries and call details; transcript is omitted unless explicitly requested. Omitted filters include unmatched meetings for refresh detection. match_status (confirmed/suggested/none) is a shorthand for match_statuses. include_transcript defaults to false.",
   inputSchema: {
-    lender_ids: z128.array(z128.string().uuid()).max(200).optional(),
-    updated_after: z128.string().datetime({ offset: true }).optional(),
-    match_statuses: z128.array(z128.enum(["matched", "needs_review", "unmatched"])).max(3).optional(),
-    match_status: z128.enum(["confirmed", "suggested", "none"]).optional().describe("Shorthand filter: confirmed = matched, suggested = needs_review, none = unmatched."),
-    include_transcript: z128.boolean().default(false),
-    limit: z128.number().int().min(1).max(200).default(50),
-    offset: z128.number().int().min(0).max(1e6).default(0)
+    lender_ids: z137.array(z137.string().uuid()).max(200).optional(),
+    updated_after: z137.string().datetime({ offset: true }).optional(),
+    match_statuses: z137.array(z137.enum(["matched", "needs_review", "unmatched"])).max(3).optional(),
+    match_status: z137.enum(["confirmed", "suggested", "none"]).optional().describe("Shorthand filter: confirmed = matched, suggested = needs_review, none = unmatched."),
+    include_transcript: z137.boolean().default(false),
+    limit: z137.number().int().min(1).max(200).default(50),
+    offset: z137.number().int().min(0).max(1e6).default(0)
   },
   annotations: { readOnlyHint: true, idempotentHint: true, openWorldHint: false },
   handler: async (input, ctx) => {
@@ -16701,27 +17214,27 @@ var list_lender_claap_meetings_default = defineTool123({
 
 // src/lib/mcp/tools/list-outstanding-items.ts
 init_define_import_meta_env();
-import { defineTool as defineTool124 } from "npm:@lovable.dev/mcp-js@3.0.0";
-import { z as z130 } from "npm:zod@^3.23.0";
+import { defineTool as defineTool133 } from "npm:@lovable.dev/mcp-js@3.0.0";
+import { z as z139 } from "npm:zod@^3.23.0";
 
 // src/lib/mcp/outstandingItemFields.ts
 init_define_import_meta_env();
-import { z as z129 } from "npm:zod@^3.23.0";
-var outstandingStatus = z129.enum(["requested", "received", "submitted"]);
-var outstandingPriority = z129.enum(["normal", "high", "urgent"]);
-var date = z129.string().date();
-var metadata = z129.record(z129.string(), z129.unknown()).refine((value) => JSON.stringify(value).length <= 2e4, "Metadata must not exceed 20,000 characters.");
+import { z as z138 } from "npm:zod@^3.23.0";
+var outstandingStatus = z138.enum(["requested", "received", "submitted"]);
+var outstandingPriority = z138.enum(["normal", "high", "urgent"]);
+var date = z138.string().date();
+var metadata = z138.record(z138.string(), z138.unknown()).refine((value) => JSON.stringify(value).length <= 2e4, "Metadata must not exceed 20,000 characters.");
 var outstandingCreateFields = {
-  description: z129.string().trim().min(1).max(2e3),
-  lender_id: z129.string().uuid().optional().describe("deal_lenders.id attached to this deal, NOT master_lenders.id."),
+  description: z138.string().trim().min(1).max(2e3),
+  lender_id: z138.string().uuid().optional().describe("deal_lenders.id attached to this deal, NOT master_lenders.id."),
   status: outstandingStatus.default("requested"),
   priority: outstandingPriority.default("normal"),
   due_date: date.optional(),
   eta: date.optional(),
-  assigned_to: z129.string().max(500).optional().describe("Opaque assignment text; the current widget has no assignee selector."),
-  notes: z129.string().max(1e4).optional(),
+  assigned_to: z138.string().max(500).optional().describe("Opaque assignment text; the current widget has no assignee selector."),
+  notes: z138.string().max(1e4).optional(),
   source_metadata: metadata.optional(),
-  idempotency_key: z129.string().trim().min(1).max(200).optional()
+  idempotency_key: z138.string().trim().min(1).max(200).optional()
 };
 var outstandingUpdateFields = {
   description: outstandingCreateFields.description.optional(),
@@ -16729,28 +17242,28 @@ var outstandingUpdateFields = {
   priority: outstandingPriority.optional(),
   due_date: date.nullable().optional(),
   eta: date.nullable().optional(),
-  assigned_to: z129.string().max(500).nullable().optional(),
-  lender_id: z129.string().uuid().nullable().optional().describe("deal_lenders.id attached to the item's deal; null clears."),
-  notes: z129.string().max(1e4).nullable().optional(),
-  is_archived: z129.boolean().optional(),
+  assigned_to: z138.string().max(500).nullable().optional(),
+  lender_id: z138.string().uuid().nullable().optional().describe("deal_lenders.id attached to the item's deal; null clears."),
+  notes: z138.string().max(1e4).nullable().optional(),
+  is_archived: z138.boolean().optional(),
   source_metadata_merge: metadata.optional(),
-  append_note: z129.string().trim().min(1).max(1e4).optional().describe("Append a UTC-dated YYYY-MM-DD: text line. Cannot be combined with notes.")
+  append_note: z138.string().trim().min(1).max(1e4).optional().describe("Append a UTC-dated YYYY-MM-DD: text line. Cannot be combined with notes.")
 };
 
 // src/lib/mcp/tools/list-outstanding-items.ts
-var list_outstanding_items_default = defineTool124({
+var list_outstanding_items_default = defineTool133({
   name: "list_outstanding_items",
   title: "List Open Items",
   description: "Read full deal Open Items rows ordered by position. open_only excludes items both Received and Submitted (the current Open Items tab itself includes completed items). Archived rows are excluded by default. lender_id is deal_lenders.id. Use offset/next_offset to page through all results.",
   inputSchema: {
-    deal_id: z130.string().uuid(),
-    lender_id: z130.string().uuid().optional(),
+    deal_id: z139.string().uuid(),
+    lender_id: z139.string().uuid().optional(),
     status: outstandingStatus.optional(),
-    open_only: z130.boolean().default(false),
-    include_archived: z130.boolean().default(false),
-    updated_since: z130.string().datetime({ offset: true }).optional(),
-    limit: z130.number().int().min(1).max(500).default(100),
-    offset: z130.number().int().min(0).max(1e6).default(0)
+    open_only: z139.boolean().default(false),
+    include_archived: z139.boolean().default(false),
+    updated_since: z139.string().datetime({ offset: true }).optional(),
+    limit: z139.number().int().min(1).max(500).default(100),
+    offset: z139.number().int().min(0).max(1e6).default(0)
   },
   annotations: { readOnlyHint: true, idempotentHint: true, openWorldHint: false },
   handler: async (input, ctx) => {
@@ -16763,13 +17276,13 @@ var list_outstanding_items_default = defineTool124({
 
 // src/lib/mcp/tools/create-outstanding-item.ts
 init_define_import_meta_env();
-import { defineTool as defineTool125 } from "npm:@lovable.dev/mcp-js@3.0.0";
-import { z as z131 } from "npm:zod@^3.23.0";
-var create_outstanding_item_default = defineTool125({
+import { defineTool as defineTool134 } from "npm:@lovable.dev/mcp-js@3.0.0";
+import { z as z140 } from "npm:zod@^3.23.0";
+var create_outstanding_item_default = defineTool134({
   name: "create_outstanding_item",
   title: "Create Open Item",
   description: "After user approval, create an Open Item on an accessible deal. Defaults to Requested/normal, appends to the active list, validates deal_lenders.id, stores provenance and deduplicates idempotency keys even for archived items. Returns the full item and created flag; logs an MCP-attributed activity atomically. No email is sent.",
-  inputSchema: { deal_id: z131.string().uuid(), ...outstandingCreateFields },
+  inputSchema: { deal_id: z140.string().uuid(), ...outstandingCreateFields },
   annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false },
   handler: async (input, ctx) => {
     const denied = requireAuth(ctx);
@@ -16782,13 +17295,13 @@ var create_outstanding_item_default = defineTool125({
 
 // src/lib/mcp/tools/update-outstanding-item.ts
 init_define_import_meta_env();
-import { defineTool as defineTool126 } from "npm:@lovable.dev/mcp-js@3.0.0";
-import { z as z132 } from "npm:zod@^3.23.0";
-var update_outstanding_item_default = defineTool126({
+import { defineTool as defineTool135 } from "npm:@lovable.dev/mcp-js@3.0.0";
+import { z as z141 } from "npm:zod@^3.23.0";
+var update_outstanding_item_default = defineTool135({
   name: "update_outstanding_item",
   title: "Update Open Item",
   description: "After user approval, partially update an existing Open Item under caller RLS. Requested/Received/Submitted translate into the UI JSON state without losing requester/delivery lists. Shallow-merge provenance; append_note preserves notes with a UTC date. notes and append_note are mutually exclusive. Retire with is_archived, never delete. Returns the full row and logs MCP-attributed activity atomically; no email is sent.",
-  inputSchema: { id: z132.string().uuid(), ...outstandingUpdateFields },
+  inputSchema: { id: z141.string().uuid(), ...outstandingUpdateFields },
   annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false },
   handler: async (input, ctx) => {
     const denied = requireAuth(ctx);
@@ -16803,13 +17316,13 @@ var update_outstanding_item_default = defineTool126({
 
 // src/lib/mcp/tools/batch-create-outstanding-items.ts
 init_define_import_meta_env();
-import { defineTool as defineTool127 } from "npm:@lovable.dev/mcp-js@3.0.0";
-import { z as z133 } from "npm:zod@^3.23.0";
-var batch_create_outstanding_items_default = defineTool127({
+import { defineTool as defineTool136 } from "npm:@lovable.dev/mcp-js@3.0.0";
+import { z as z142 } from "npm:zod@^3.23.0";
+var batch_create_outstanding_items_default = defineTool136({
   name: "batch_create_outstanding_items",
   title: "Create Open Items batch",
   description: "After user approval, create up to 25 Open Items on one deal, with per-item idempotency and independent created/existing/error results. Same defaults and permissions as create_outstanding_item. No delete or email actions.",
-  inputSchema: { deal_id: z133.string().uuid(), items: z133.array(z133.object(outstandingCreateFields).strict()).min(1).max(25) },
+  inputSchema: { deal_id: z142.string().uuid(), items: z142.array(z142.object(outstandingCreateFields).strict()).min(1).max(25) },
   annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false },
   handler: async (input, ctx) => {
     const denied = requireAuth(ctx);
@@ -16830,14 +17343,14 @@ var batch_create_outstanding_items_default = defineTool127({
 
 // src/lib/mcp/tools/update-contact.ts
 init_define_import_meta_env();
-import { defineTool as defineTool128 } from "npm:@lovable.dev/mcp-js@3.0.0";
-import { z as z135 } from "npm:zod@^3.23.0";
+import { defineTool as defineTool137 } from "npm:@lovable.dev/mcp-js@3.0.0";
+import { z as z144 } from "npm:zod@^3.23.0";
 
 // src/lib/mcp/crmRecordEdits.ts
 init_define_import_meta_env();
-import { z as z134 } from "npm:zod@^3.23.0";
-var s = (max = 500) => z134.string().trim().max(max).nullable().optional();
-var arr2 = () => z134.array(z134.string().trim().min(1).max(320)).max(200).nullable().optional();
+import { z as z143 } from "npm:zod@^3.23.0";
+var s = (max = 500) => z143.string().trim().max(max).nullable().optional();
+var arr2 = () => z143.array(z143.string().trim().min(1).max(320)).max(200).nullable().optional();
 var CONTACT_EDIT_FIELDS = {
   first_name: s(200),
   last_name: s(200),
@@ -16851,32 +17364,32 @@ var CONTACT_EDIT_FIELDS = {
   lifecycle_stage: s(100),
   status: s(100),
   lead_source: s(300),
-  owner_user_id: z134.string().uuid().nullable().optional(),
+  owner_user_id: z143.string().uuid().nullable().optional(),
   linkedin_url: s(500),
   city: s(200),
   state: s(200),
   country: s(200),
-  description: z134.string().max(5e4).nullable().optional(),
+  description: z143.string().max(5e4).nullable().optional(),
   tags: arr2(),
-  crm_company_id: z134.string().uuid().nullable().optional(),
-  referral_agreement_on_file: z134.boolean().nullable().optional(),
-  w9_on_file: z134.boolean().nullable().optional(),
+  crm_company_id: z143.string().uuid().nullable().optional(),
+  referral_agreement_on_file: z143.boolean().nullable().optional(),
+  w9_on_file: z143.boolean().nullable().optional(),
   referral_fee: s(500),
   lender_referred_pct: s(100)
 };
 var COMPANY_EDIT_FIELDS = {
-  name: z134.string().trim().min(1).max(300).optional(),
+  name: z143.string().trim().min(1).max(300).optional(),
   domain: s(300),
   additional_domains: arr2(),
   website_url: s(500),
   company_type: s(200),
   status: s(100),
-  owner_user_id: z134.string().uuid().nullable().optional(),
+  owner_user_id: z143.string().uuid().nullable().optional(),
   industry: s(200),
   sub_industry: s(200),
-  employee_count: z134.number().int().nonnegative().nullable().optional(),
+  employee_count: z143.number().int().nonnegative().nullable().optional(),
   employee_range: s(100),
-  annual_revenue: z134.number().finite().nullable().optional(),
+  annual_revenue: z143.number().finite().nullable().optional(),
   revenue_band: s(100),
   hq_city: s(200),
   hq_state: s(200),
@@ -16885,27 +17398,27 @@ var COMPANY_EDIT_FIELDS = {
   hq_address: s(1e3),
   address: s(1e3),
   regions_served: arr2(),
-  parent_company_id: z134.string().uuid().nullable().optional(),
+  parent_company_id: z143.string().uuid().nullable().optional(),
   customer_tier: s(100),
   segment: s(200),
   lifecycle_stage: s(100),
-  description: z134.string().max(5e4).nullable().optional(),
-  notes: z134.string().max(5e4).nullable().optional(),
+  description: z143.string().max(5e4).nullable().optional(),
+  notes: z143.string().max(5e4).nullable().optional(),
   linkedin_url: s(500),
   twitter_url: s(500),
   phone: s(100),
   main_contact_email: s(320),
   tags: arr2(),
-  year_founded: z134.number().int().min(1600).max(2200).nullable().optional(),
+  year_founded: z143.number().int().min(1600).max(2200).nullable().optional(),
   financing_status: s(200),
   key_products: arr2()
 };
 var editControls = {
-  mode: z134.enum(["replace", "append", "prepend"]).default("replace").describe("Applies to long text (description, and notes on companies): append/prepend adds a blank-line-separated entry."),
-  expected_updated_at: z134.string().datetime({ offset: true }).optional().describe("Optimistic concurrency: fail with the current record if it changed since this timestamp."),
-  dry_run: z134.boolean().default(false).describe("Return the field diff without writing."),
-  source: z134.string().max(1e3).optional(),
-  change_reason: z134.string().max(2e3).optional()
+  mode: z143.enum(["replace", "append", "prepend"]).default("replace").describe("Applies to long text (description, and notes on companies): append/prepend adds a blank-line-separated entry."),
+  expected_updated_at: z143.string().datetime({ offset: true }).optional().describe("Optimistic concurrency: fail with the current record if it changed since this timestamp."),
+  dry_run: z143.boolean().default(false).describe("Return the field diff without writing."),
+  source: z143.string().max(1e3).optional(),
+  change_reason: z143.string().max(2e3).optional()
 };
 async function runCrmUpdate(table, id, input, ctx) {
   const denied = requireAuth(ctx);
@@ -16964,67 +17477,67 @@ async function runCrmNote(kind, id, input, ctx) {
   return textResult({ note: data, duplicate: false }, { note_id: data?.id ?? null, duplicate: false });
 }
 var noteInput = {
-  body: z134.string().trim().min(1).max(2e4),
-  subject: z134.string().trim().max(300).optional(),
-  occurred_at: z134.string().datetime({ offset: true }).optional().describe("When the note/activity happened; defaults to now."),
-  idempotency_key: z134.string().trim().min(1).max(200).optional().describe("Retries with the same key return the existing note instead of adding a duplicate."),
-  deal_id: z134.string().uuid().optional(),
-  source: z134.string().max(1e3).optional()
+  body: z143.string().trim().min(1).max(2e4),
+  subject: z143.string().trim().max(300).optional(),
+  occurred_at: z143.string().datetime({ offset: true }).optional().describe("When the note/activity happened; defaults to now."),
+  idempotency_key: z143.string().trim().min(1).max(200).optional().describe("Retries with the same key return the existing note instead of adding a duplicate."),
+  deal_id: z143.string().uuid().optional(),
+  source: z143.string().max(1e3).optional()
 };
 
 // src/lib/mcp/tools/update-contact.ts
-var update_contact_default = defineTool128({
+var update_contact_default = defineTool137({
   name: "update_contact",
   title: "Update CRM contact",
   description: "Partial update of a CRM contact (contacts) by id. Only supplied fields change; null clears. Editable: first/last name, email, additional_emails, phone_work/phone_mobile/phone_other, job_title, contact_type, lifecycle_stage, status, lead_source, owner_user_id, linkedin_url, city/state/country, description (mode replace/append/prepend), tags, crm_company_id (same workspace only), referral_agreement_on_file, w9_on_file, referral_fee, lender_referred_pct. Supports dry_run and expected_updated_at. Every changed field is audited with source/change_reason; returns the full updated record and a diff. Use list_field_options for allowed contact_type/lifecycle_stage/status values.",
-  inputSchema: { contact_id: z135.string().uuid(), ...CONTACT_EDIT_FIELDS, ...editControls },
+  inputSchema: { contact_id: z144.string().uuid(), ...CONTACT_EDIT_FIELDS, ...editControls },
   annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false },
   handler: (input, ctx) => runCrmUpdate("contacts", input.contact_id, input, ctx)
 });
 
 // src/lib/mcp/tools/update-company.ts
 init_define_import_meta_env();
-import { defineTool as defineTool129 } from "npm:@lovable.dev/mcp-js@3.0.0";
-import { z as z136 } from "npm:zod@^3.23.0";
-var update_company_default = defineTool129({
+import { defineTool as defineTool138 } from "npm:@lovable.dev/mcp-js@3.0.0";
+import { z as z145 } from "npm:zod@^3.23.0";
+var update_company_default = defineTool138({
   name: "update_company",
   title: "Update CRM company",
   description: "Partial update of a CRM company (crm_companies) by id. Only supplied fields change; null clears. Editable: name, domain, additional_domains, website_url, company_type, status, owner_user_id, industry, sub_industry, employee_count/range, annual_revenue, revenue_band, HQ address fields, regions_served, parent_company_id (same workspace), customer_tier, segment, lifecycle_stage, description and notes (mode replace/append/prepend), linkedin/twitter, phone, main_contact_email, tags, year_founded, financing_status, key_products. Supports dry_run and expected_updated_at. Every changed field is audited with source/change_reason; returns the full updated record and a diff.",
-  inputSchema: { company_id: z136.string().uuid(), ...COMPANY_EDIT_FIELDS, ...editControls },
+  inputSchema: { company_id: z145.string().uuid(), ...COMPANY_EDIT_FIELDS, ...editControls },
   annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false },
   handler: (input, ctx) => runCrmUpdate("crm_companies", input.company_id, input, ctx)
 });
 
 // src/lib/mcp/tools/add-contact-note.ts
 init_define_import_meta_env();
-import { defineTool as defineTool130 } from "npm:@lovable.dev/mcp-js@3.0.0";
-import { z as z137 } from "npm:zod@^3.23.0";
-var add_contact_note_default = defineTool130({
+import { defineTool as defineTool139 } from "npm:@lovable.dev/mcp-js@3.0.0";
+import { z as z146 } from "npm:zod@^3.23.0";
+var add_contact_note_default = defineTool139({
   name: "add_contact_note",
   title: "Add contact note",
   description: "Add a dated note to a CRM contact's activity history (shown on the contact page). Pass idempotency_key so retries return the existing note instead of creating a duplicate.",
-  inputSchema: { contact_id: z137.string().uuid(), ...noteInput },
+  inputSchema: { contact_id: z146.string().uuid(), ...noteInput },
   annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false },
   handler: ({ contact_id, ...rest }, ctx) => runCrmNote("contact", contact_id, rest, ctx)
 });
 
 // src/lib/mcp/tools/add-company-note.ts
 init_define_import_meta_env();
-import { defineTool as defineTool131 } from "npm:@lovable.dev/mcp-js@3.0.0";
-import { z as z138 } from "npm:zod@^3.23.0";
-var add_company_note_default = defineTool131({
+import { defineTool as defineTool140 } from "npm:@lovable.dev/mcp-js@3.0.0";
+import { z as z147 } from "npm:zod@^3.23.0";
+var add_company_note_default = defineTool140({
   name: "add_company_note",
   title: "Add company note",
   description: "Add a dated note to a CRM company's activity history (shown on the company page). Pass idempotency_key so retries return the existing note instead of creating a duplicate.",
-  inputSchema: { company_id: z138.string().uuid(), ...noteInput },
+  inputSchema: { company_id: z147.string().uuid(), ...noteInput },
   annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false },
   handler: ({ company_id, ...rest }, ctx) => runCrmNote("company", company_id, rest, ctx)
 });
 
 // src/lib/mcp/tools/add-referral-partner.ts
 init_define_import_meta_env();
-import { defineTool as defineTool132 } from "npm:@lovable.dev/mcp-js@3.0.0";
-import { z as z139 } from "npm:zod@^3.23.0";
+import { defineTool as defineTool141 } from "npm:@lovable.dev/mcp-js@3.0.0";
+import { z as z148 } from "npm:zod@^3.23.0";
 
 // src/lib/mcp/referralPartnerWrites.ts
 init_define_import_meta_env();
@@ -17064,21 +17577,21 @@ async function updateContactAudited(sb, id, patch, source, reason) {
 }
 
 // src/lib/mcp/tools/add-referral-partner.ts
-var add_referral_partner_default = defineTool132({
+var add_referral_partner_default = defineTool141({
   name: "add_referral_partner",
   title: "Add contact to Referral Source pipeline",
   description: `Put an existing CRM contact into the Referral Source pipeline (Sales & BD) at Nurturing \u2014 the same as the app's "Add to Nurturing" button: tags the contact type "${REFERRAL_SOURCE_TAG}" (audited) and creates its referral_sources entry. Optional owner, notes and referral agreement/fee fields. ${TIER_STAGE_MESSAGE} Idempotent: an existing entry is returned unchanged apart from supplied fields.`,
   inputSchema: {
-    contact_id: z139.string().uuid(),
-    stage: z139.enum(["Nurturing", "Tier 3", "Tier 2", "Tier 1"]).default("Nurturing"),
-    owner_user_id: z139.string().uuid().optional(),
-    notes: z139.string().max(1e4).optional(),
-    referral_agreement_on_file: z139.boolean().optional(),
-    w9_on_file: z139.boolean().optional(),
-    referral_fee: z139.string().max(500).optional(),
-    lender_referred_pct: z139.string().max(100).optional(),
-    source: z139.string().max(1e3).optional(),
-    change_reason: z139.string().max(2e3).optional()
+    contact_id: z148.string().uuid(),
+    stage: z148.enum(["Nurturing", "Tier 3", "Tier 2", "Tier 1"]).default("Nurturing"),
+    owner_user_id: z148.string().uuid().optional(),
+    notes: z148.string().max(1e4).optional(),
+    referral_agreement_on_file: z148.boolean().optional(),
+    w9_on_file: z148.boolean().optional(),
+    referral_fee: z148.string().max(500).optional(),
+    lender_referred_pct: z148.string().max(100).optional(),
+    source: z148.string().max(1e3).optional(),
+    change_reason: z148.string().max(2e3).optional()
   },
   annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false },
   handler: async (input, ctx) => {
@@ -17131,24 +17644,24 @@ var add_referral_partner_default = defineTool132({
 
 // src/lib/mcp/tools/update-referral-partner.ts
 init_define_import_meta_env();
-import { defineTool as defineTool133 } from "npm:@lovable.dev/mcp-js@3.0.0";
-import { z as z140 } from "npm:zod@^3.23.0";
-var update_referral_partner_default = defineTool133({
+import { defineTool as defineTool142 } from "npm:@lovable.dev/mcp-js@3.0.0";
+import { z as z149 } from "npm:zod@^3.23.0";
+var update_referral_partner_default = defineTool142({
   name: "update_referral_partner",
   title: "Update Referral Source partner",
   description: `Update a contact that is in the Referral Source pipeline: owner (contact owner and relationship owner), notes on its referral entry (mode replace/append), referral_agreement_on_file, w9_on_file, referral_fee and lender_referred_pct. Contact field changes are audited with source/change_reason. ${TIER_STAGE_MESSAGE} Passing stage "Nurturing" is accepted as a no-op; other stages are rejected.`,
   inputSchema: {
-    contact_id: z140.string().uuid(),
-    stage: z140.enum(["Nurturing", "Tier 3", "Tier 2", "Tier 1"]).optional(),
-    owner_user_id: z140.string().uuid().nullable().optional(),
-    notes: z140.string().max(1e4).nullable().optional(),
-    notes_mode: z140.enum(["replace", "append"]).default("replace"),
-    referral_agreement_on_file: z140.boolean().nullable().optional(),
-    w9_on_file: z140.boolean().nullable().optional(),
-    referral_fee: z140.string().max(500).nullable().optional(),
-    lender_referred_pct: z140.string().max(100).nullable().optional(),
-    source: z140.string().max(1e3).optional(),
-    change_reason: z140.string().max(2e3).optional()
+    contact_id: z149.string().uuid(),
+    stage: z149.enum(["Nurturing", "Tier 3", "Tier 2", "Tier 1"]).optional(),
+    owner_user_id: z149.string().uuid().nullable().optional(),
+    notes: z149.string().max(1e4).nullable().optional(),
+    notes_mode: z149.enum(["replace", "append"]).default("replace"),
+    referral_agreement_on_file: z149.boolean().nullable().optional(),
+    w9_on_file: z149.boolean().nullable().optional(),
+    referral_fee: z149.string().max(500).nullable().optional(),
+    lender_referred_pct: z149.string().max(100).nullable().optional(),
+    source: z149.string().max(1e3).optional(),
+    change_reason: z149.string().max(2e3).optional()
   },
   annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false },
   handler: async (input, ctx) => {
@@ -17189,13 +17702,13 @@ ${input.notes}` : input.notes;
 
 // src/lib/mcp/tools/remove-referral-partner.ts
 init_define_import_meta_env();
-import { defineTool as defineTool134 } from "npm:@lovable.dev/mcp-js@3.0.0";
-import { z as z141 } from "npm:zod@^3.23.0";
-var remove_referral_partner_default = defineTool134({
+import { defineTool as defineTool143 } from "npm:@lovable.dev/mcp-js@3.0.0";
+import { z as z150 } from "npm:zod@^3.23.0";
+var remove_referral_partner_default = defineTool143({
   name: "remove_referral_partner",
   title: "Remove contact from Referral Source pipeline",
   description: `Remove a contact from the Referral Source pipeline: deletes its referral_sources entry and removes the "${REFERRAL_SOURCE_TAG}" contact type (audited). The contact itself and its deals are kept. Requires confirm:true. Note: a contact credited as the referrer on Active Pipeline deals still appears in Tier 3/2/1, because tiers are calculated from referred deals.`,
-  inputSchema: { contact_id: z141.string().uuid(), confirm: z141.literal(true), source: z141.string().max(1e3).optional(), change_reason: z141.string().max(2e3).optional() },
+  inputSchema: { contact_id: z150.string().uuid(), confirm: z150.literal(true), source: z150.string().max(1e3).optional(), change_reason: z150.string().max(2e3).optional() },
   annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: true, openWorldHint: false },
   handler: async ({ contact_id, source, change_reason }, ctx) => {
     const denied = requireAuth(ctx);
@@ -17229,18 +17742,18 @@ var remove_referral_partner_default = defineTool134({
 
 // src/lib/mcp/tools/list-channel-partners.ts
 init_define_import_meta_env();
-import { defineTool as defineTool135 } from "npm:@lovable.dev/mcp-js@3.0.0";
-import { z as z142 } from "npm:zod@^3.23.0";
-var list_channel_partners_default = defineTool135({
+import { defineTool as defineTool144 } from "npm:@lovable.dev/mcp-js@3.0.0";
+import { z as z151 } from "npm:zod@^3.23.0";
+var list_channel_partners_default = defineTool144({
   name: "list_channel_partners",
   title: "List channel partners",
   description: "Read-only. Lists the Channel Partner pipeline on the BD page (separate from Referral Sources): id, linked CRM company, stage (prospect/nurturing/trial/engaged), owner, current status note, last contact (company's last activity) and next activity date. Filter by stage, owner or company name. Paginated.",
   inputSchema: {
-    stages: z142.array(z142.enum(CHANNEL_PARTNER_STAGES)).max(4).optional(),
-    owner_user_id: z142.string().uuid().optional(),
-    query: z142.string().trim().max(200).optional().describe("Company name contains (case-insensitive)."),
-    limit: z142.number().int().min(1).max(500).default(100),
-    offset: z142.number().int().min(0).default(0)
+    stages: z151.array(z151.enum(CHANNEL_PARTNER_STAGES)).max(4).optional(),
+    owner_user_id: z151.string().uuid().optional(),
+    query: z151.string().trim().max(200).optional().describe("Company name contains (case-insensitive)."),
+    limit: z151.number().int().min(1).max(500).default(100),
+    offset: z151.number().int().min(0).default(0)
   },
   annotations: { readOnlyHint: true, idempotentHint: true, openWorldHint: false },
   handler: async ({ stages, owner_user_id, query, limit, offset }, ctx) => {
@@ -17268,13 +17781,13 @@ var list_channel_partners_default = defineTool135({
 
 // src/lib/mcp/tools/get-channel-partner.ts
 init_define_import_meta_env();
-import { defineTool as defineTool136 } from "npm:@lovable.dev/mcp-js@3.0.0";
-import { z as z143 } from "npm:zod@^3.23.0";
-var get_channel_partner_default = defineTool136({
+import { defineTool as defineTool145 } from "npm:@lovable.dev/mcp-js@3.0.0";
+import { z as z152 } from "npm:zod@^3.23.0";
+var get_channel_partner_default = defineTool145({
   name: "get_channel_partner",
   title: "Get channel partner",
   description: "Read one Channel Partner by partner id or CRM company id: stage, owner, current status note plus full status-note history, stage/activity history, last contact and next activity date.",
-  inputSchema: { partner_id: z143.string().uuid().optional(), crm_company_id: z143.string().uuid().optional() },
+  inputSchema: { partner_id: z152.string().uuid().optional(), crm_company_id: z152.string().uuid().optional() },
   annotations: { readOnlyHint: true, idempotentHint: true, openWorldHint: false },
   handler: async ({ partner_id, crm_company_id }, ctx) => {
     const denied = requireAuth(ctx);
@@ -17297,17 +17810,17 @@ var get_channel_partner_default = defineTool136({
 
 // src/lib/mcp/tools/create-channel-partner.ts
 init_define_import_meta_env();
-import { defineTool as defineTool137 } from "npm:@lovable.dev/mcp-js@3.0.0";
-import { z as z144 } from "npm:zod@^3.23.0";
-var create_channel_partner_default = defineTool137({
+import { defineTool as defineTool146 } from "npm:@lovable.dev/mcp-js@3.0.0";
+import { z as z153 } from "npm:zod@^3.23.0";
+var create_channel_partner_default = defineTool146({
   name: "create_channel_partner",
   title: "Create channel partner",
   description: "Add an existing CRM company to the Channel Partner pipeline (BD page), like the app's Add Partner action. Defaults: stage prospect, owner = you. Optional first status note. Refuses if the company is already a channel partner (returns the existing id). Stage history is recorded automatically. Create the CRM company first with create_company if needed.",
   inputSchema: {
-    crm_company_id: z144.string().uuid(),
-    stage: z144.enum(CHANNEL_PARTNER_STAGES).default("prospect"),
-    owner_user_id: z144.string().uuid().optional(),
-    status_note: z144.string().trim().min(1).max(5e3).optional()
+    crm_company_id: z153.string().uuid(),
+    stage: z153.enum(CHANNEL_PARTNER_STAGES).default("prospect"),
+    owner_user_id: z153.string().uuid().optional(),
+    status_note: z153.string().trim().min(1).max(5e3).optional()
   },
   annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false },
   handler: async ({ crm_company_id, stage, owner_user_id, status_note }, ctx) => {
@@ -17342,17 +17855,17 @@ var create_channel_partner_default = defineTool137({
 
 // src/lib/mcp/tools/update-channel-partner.ts
 init_define_import_meta_env();
-import { defineTool as defineTool138 } from "npm:@lovable.dev/mcp-js@3.0.0";
-import { z as z145 } from "npm:zod@^3.23.0";
-var update_channel_partner_default = defineTool138({
+import { defineTool as defineTool147 } from "npm:@lovable.dev/mcp-js@3.0.0";
+import { z as z154 } from "npm:zod@^3.23.0";
+var update_channel_partner_default = defineTool147({
   name: "update_channel_partner",
   title: "Update channel partner",
   description: "Update a Channel Partner: stage (prospect/nurturing/trial/engaged; history recorded automatically) and owner, and/or replace the current status note (the previous note stays in visible history, as in the app). Returns the updated partner with a diff. 'Last contact' is the linked company's last activity date \u2014 log contact with add_company_note. There is no separate stored 'next step' field; put next steps in the status note.",
   inputSchema: {
-    partner_id: z145.string().uuid(),
-    stage: z145.enum(CHANNEL_PARTNER_STAGES).optional(),
-    owner_user_id: z145.string().uuid().nullable().optional(),
-    status_note: z145.string().trim().min(1).max(5e3).optional().describe("New current status note; earlier notes remain in history.")
+    partner_id: z154.string().uuid(),
+    stage: z154.enum(CHANNEL_PARTNER_STAGES).optional(),
+    owner_user_id: z154.string().uuid().nullable().optional(),
+    status_note: z154.string().trim().min(1).max(5e3).optional().describe("New current status note; earlier notes remain in history.")
   },
   annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false },
   handler: async ({ partner_id, stage, owner_user_id, status_note }, ctx) => {
@@ -17400,16 +17913,16 @@ var update_channel_partner_default = defineTool138({
 
 // src/lib/mcp/tools/create-attachment-upload-url.ts
 init_define_import_meta_env();
-import { defineTool as defineTool139 } from "npm:@lovable.dev/mcp-js@3.0.0";
-import { z as z147 } from "npm:zod@^3.23.0";
+import { defineTool as defineTool148 } from "npm:@lovable.dev/mcp-js@3.0.0";
+import { z as z156 } from "npm:zod@^3.23.0";
 
 // src/lib/mcp/attachmentTargets.ts
 init_define_import_meta_env();
-import { z as z146 } from "npm:zod@^3.23.0";
+import { z as z155 } from "npm:zod@^3.23.0";
 var ATTACHMENT_TARGET_TYPES = ["lender", "deal", "contact", "company"];
 var attachmentTargetSchema = {
-  target_type: z146.enum(ATTACHMENT_TARGET_TYPES).describe("Record type to attach to."),
-  target_id: z146.string().uuid().describe("master_lenders.id, deals.id, contacts.id or crm_companies.id.")
+  target_type: z155.enum(ATTACHMENT_TARGET_TYPES).describe("Record type to attach to."),
+  target_id: z155.string().uuid().describe("master_lenders.id, deals.id, contacts.id or crm_companies.id.")
 };
 var CONFIG = {
   lender: { bucket: "lender-attachments", table: "lender_attachments", fk: "lender_name", lookup: "master_lenders" },
@@ -17515,16 +18028,16 @@ function decodeBase64Bytes(b64) {
 }
 
 // src/lib/mcp/tools/create-attachment-upload-url.ts
-var create_attachment_upload_url_default = defineTool139({
+var create_attachment_upload_url_default = defineTool148({
   name: "create_attachment_upload_url",
   title: "Create attachment upload URL",
   description: "Step 1 of a two-step upload for real files (PDFs, decks, spreadsheets) up to 20 MB, for a funding source (lender), deal, contact or company. Returns a short-lived signed `upload_url` (HTTP PUT the raw file bytes with the given Content-Type, valid ~2 hours) and an `upload_token`. Then call complete_attachment_upload with the token to create the attachment record. If a file with the same name and size is already attached to that record, nothing is created and the existing attachment is returned.",
   inputSchema: {
     ...attachmentTargetSchema,
-    file_name: z147.string().trim().min(1).max(255).describe("File name with extension, e.g. 'Acme term sheet.pdf'."),
-    size_bytes: z147.number().int().min(1).max(MAX_ATTACHMENT_BYTES).describe("Exact file size in bytes; verified when the upload is completed."),
-    content_type: z147.string().max(200).optional().describe("Informational; the stored type is derived from the extension."),
-    category: z147.string().trim().min(1).max(100).default("general").describe("Attachment category (see list_field_options lender_attachments.category for lenders).")
+    file_name: z156.string().trim().min(1).max(255).describe("File name with extension, e.g. 'Acme term sheet.pdf'."),
+    size_bytes: z156.number().int().min(1).max(MAX_ATTACHMENT_BYTES).describe("Exact file size in bytes; verified when the upload is completed."),
+    content_type: z156.string().max(200).optional().describe("Informational; the stored type is derived from the extension."),
+    category: z156.string().trim().min(1).max(100).default("general").describe("Attachment category (see list_field_options lender_attachments.category for lenders).")
   },
   annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: true },
   handler: async ({ target_type, target_id, file_name, size_bytes, category }, ctx) => {
@@ -17558,13 +18071,13 @@ var create_attachment_upload_url_default = defineTool139({
 
 // src/lib/mcp/tools/complete-attachment-upload.ts
 init_define_import_meta_env();
-import { defineTool as defineTool140 } from "npm:@lovable.dev/mcp-js@3.0.0";
-import { z as z148 } from "npm:zod@^3.23.0";
-var complete_attachment_upload_default = defineTool140({
+import { defineTool as defineTool149 } from "npm:@lovable.dev/mcp-js@3.0.0";
+import { z as z157 } from "npm:zod@^3.23.0";
+var complete_attachment_upload_default = defineTool149({
   name: "complete_attachment_upload",
   title: "Complete attachment upload",
   description: "Step 2 of the two-step upload: pass the upload_token from create_attachment_upload_url after PUTting the file. Verifies the file is in storage with the declared size, then creates the attachment record on the lender/deal/contact/company (lender attachments are audited with source/change_reason). Skips if the same name and size is already attached.",
-  inputSchema: { upload_token: z148.string().min(10).max(4e3), source: z148.string().max(1e3).optional(), change_reason: z148.string().max(2e3).optional() },
+  inputSchema: { upload_token: z157.string().min(10).max(4e3), source: z157.string().max(1e3).optional(), change_reason: z157.string().max(2e3).optional() },
   annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false },
   handler: async ({ upload_token, source, change_reason }, ctx) => {
     const denied = requireAuth(ctx);
@@ -17604,8 +18117,8 @@ var complete_attachment_upload_default = defineTool140({
 
 // src/lib/mcp/tools/add-attachment-from-gmail.ts
 init_define_import_meta_env();
-import { defineTool as defineTool141 } from "npm:@lovable.dev/mcp-js@3.0.0";
-import { z as z149 } from "npm:zod@^3.23.0";
+import { defineTool as defineTool150 } from "npm:@lovable.dev/mcp-js@3.0.0";
+import { z as z158 } from "npm:zod@^3.23.0";
 function collectAttachments(value, out = []) {
   if (!value || typeof value !== "object") return out;
   if (Array.isArray(value)) {
@@ -17618,18 +18131,18 @@ function collectAttachments(value, out = []) {
   }
   return out;
 }
-var add_attachment_from_gmail_default = defineTool141({
+var add_attachment_from_gmail_default = defineTool150({
   name: "add_attachment_from_gmail",
   title: "Attach a file from Gmail",
   description: "Fetch an email attachment server-side through the signed-in user's existing connected mailbox and attach it to a funding source (lender), deal, contact or company. Identify the attachment by attachment_id, or by file_name (looked up on the message). 20 MB limit; skips if the same name and size is already attached to that record.",
   inputSchema: {
     ...attachmentTargetSchema,
-    message_id: z149.string().trim().min(1).max(500),
-    attachment_id: z149.string().trim().min(1).max(1e3).optional(),
-    file_name: z149.string().trim().min(1).max(255).optional().describe("Attachment file name on the message; also used as the stored name."),
-    category: z149.string().trim().min(1).max(100).default("correspondence"),
-    source: z149.string().max(1e3).optional(),
-    change_reason: z149.string().max(2e3).optional()
+    message_id: z158.string().trim().min(1).max(500),
+    attachment_id: z158.string().trim().min(1).max(1e3).optional(),
+    file_name: z158.string().trim().min(1).max(255).optional().describe("Attachment file name on the message; also used as the stored name."),
+    category: z158.string().trim().min(1).max(100).default("correspondence"),
+    source: z158.string().max(1e3).optional(),
+    change_reason: z158.string().max(2e3).optional()
   },
   annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: true },
   handler: async ({ target_type, target_id, message_id, attachment_id, file_name, category, source, change_reason }, ctx) => {
@@ -17666,26 +18179,26 @@ var add_attachment_from_gmail_default = defineTool141({
 
 // src/lib/mcp/tools/add-attachment-from-drive.ts
 init_define_import_meta_env();
-import { defineTool as defineTool142 } from "npm:@lovable.dev/mcp-js@3.0.0";
-import { z as z150 } from "npm:zod@^3.23.0";
+import { defineTool as defineTool151 } from "npm:@lovable.dev/mcp-js@3.0.0";
+import { z as z159 } from "npm:zod@^3.23.0";
 var EXPORT_EXT = {
   "application/vnd.google-apps.document": "docx",
   "application/vnd.google-apps.spreadsheet": "xlsx",
   "application/vnd.google-apps.presentation": "pptx",
   "application/vnd.google-apps.drawing": "pdf"
 };
-var add_attachment_from_drive_default = defineTool142({
+var add_attachment_from_drive_default = defineTool151({
   name: "add_attachment_from_drive",
   title: "Attach a file from Google Drive",
   description: "Download a Google Drive file server-side through the workspace's connected Drive (the same connection the Drive data-room import uses; internal 5th Line users only) and attach it to a funding source (lender), deal, contact or company. Native Google Docs/Sheets/Slides need mime_type and are exported to docx/xlsx/pptx. 20 MB limit; skips if the same name and size is already attached.",
   inputSchema: {
     ...attachmentTargetSchema,
-    file_id: z150.string().trim().min(5).max(300).describe("Drive file id (or a Drive link containing it)."),
-    file_name: z150.string().trim().min(1).max(255).describe("Name to store, with extension (e.g. 'Lender deck.pdf')."),
-    mime_type: z150.string().max(200).optional().describe("Drive mimeType; required for native Google Docs/Sheets/Slides."),
-    category: z150.string().trim().min(1).max(100).default("general"),
-    source: z150.string().max(1e3).optional(),
-    change_reason: z150.string().max(2e3).optional()
+    file_id: z159.string().trim().min(5).max(300).describe("Drive file id (or a Drive link containing it)."),
+    file_name: z159.string().trim().min(1).max(255).describe("Name to store, with extension (e.g. 'Lender deck.pdf')."),
+    mime_type: z159.string().max(200).optional().describe("Drive mimeType; required for native Google Docs/Sheets/Slides."),
+    category: z159.string().trim().min(1).max(100).default("general"),
+    source: z159.string().max(1e3).optional(),
+    change_reason: z159.string().max(2e3).optional()
   },
   annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: true },
   handler: async ({ target_type, target_id, file_id, file_name, mime_type, category, source, change_reason }, ctx) => {
@@ -17713,13 +18226,13 @@ var add_attachment_from_drive_default = defineTool142({
 
 // src/lib/mcp/tools/list-lender-contacts.ts
 init_define_import_meta_env();
-import { defineTool as defineTool143 } from "npm:@lovable.dev/mcp-js@3.0.0";
-import { z as z151 } from "npm:zod@^3.23.0";
-var list_lender_contacts_default = defineTool143({
+import { defineTool as defineTool152 } from "npm:@lovable.dev/mcp-js@3.0.0";
+import { z as z160 } from "npm:zod@^3.23.0";
+var list_lender_contacts_default = defineTool152({
   name: "list_lender_contacts",
   title: "List funding source contacts",
   description: "Read-only. List every row in a funding source's multi-contact list (lender_contacts) with its row id (use as contact_id in upsert_lender_contact / delete_lender_contact), name, title, email, phone, location, notes, is_primary and linked CRM contact id.",
-  inputSchema: { lender_id: z151.string().uuid() },
+  inputSchema: { lender_id: z160.string().uuid() },
   annotations: { readOnlyHint: true, idempotentHint: true, openWorldHint: false },
   handler: async ({ lender_id }, ctx) => {
     const denied = requireAuth(ctx);
@@ -17737,16 +18250,16 @@ var list_lender_contacts_default = defineTool143({
 
 // src/lib/mcp/tools/list-field-options.ts
 init_define_import_meta_env();
-import { defineTool as defineTool144 } from "npm:@lovable.dev/mcp-js@3.0.0";
-import { z as z152 } from "npm:zod@^3.23.0";
-var list_field_options_default = defineTool144({
+import { defineTool as defineTool153 } from "npm:@lovable.dev/mcp-js@3.0.0";
+import { z as z161 } from "npm:zod@^3.23.0";
+var list_field_options_default = defineTool153({
   name: "list_field_options",
   title: "List allowed field values",
   description: `Read-only. Return the option list the app's dropdowns and filters use for a field, so writes use valid values. Supported table.column keys: ${FIELD_OPTION_KEYS.join(", ")}. Pass one or more as fields, or table + column. create_lender/update_lender and create_deal reject values outside these lists unless allow_new_options: true. deals.* keys (deal_type, engagement_type, sourced_via, business_model, exclusivity, status, deal_class and pipeline-specific fields) are the lists create_deal validates against; coded lists return ids with labels. deal_lenders.pass_reason returns the funding-source Pass Reason pick list (value/label pairs in dropdown order, multi-select stored comma-separated) that update_deal_lender validates against.`,
   inputSchema: {
-    fields: z152.array(z152.enum(FIELD_OPTION_KEYS)).min(1).max(FIELD_OPTION_KEYS.length).optional(),
-    table: z152.string().trim().max(80).optional(),
-    column: z152.string().trim().max(80).optional()
+    fields: z161.array(z161.enum(FIELD_OPTION_KEYS)).min(1).max(FIELD_OPTION_KEYS.length).optional(),
+    table: z161.string().trim().max(80).optional(),
+    column: z161.string().trim().max(80).optional()
   },
   annotations: { readOnlyHint: true, idempotentHint: true, openWorldHint: false },
   handler: async ({ fields, table, column }, ctx) => {
@@ -17768,21 +18281,21 @@ var list_field_options_default = defineTool144({
 
 // src/lib/mcp/tools/list-unmatched-claap-meetings.ts
 init_define_import_meta_env();
-import { defineTool as defineTool145 } from "npm:@lovable.dev/mcp-js@3.0.0";
-import { z as z153 } from "npm:zod@^3.23.0";
-var list_unmatched_claap_meetings_default = defineTool145({
+import { defineTool as defineTool154 } from "npm:@lovable.dev/mcp-js@3.0.0";
+import { z as z162 } from "npm:zod@^3.23.0";
+var list_unmatched_claap_meetings_default = defineTool154({
   name: "list_unmatched_claap_meetings",
   title: "List unmatched Claap meetings",
   description: "Read-only. Claap meetings with no confirmed funding-source match (unmatched, or only a suggested match awaiting review). Filter by date range, participant email or email domain, and title text. Returns meeting id, title, date, participants, recording URL and any suggested lender with its reason. Use link_claap_meeting_to_lender or update_claap_meeting_match to resolve.",
   inputSchema: {
-    include: z153.enum(["both", "unmatched", "suggested"]).default("both"),
-    started_after: z153.string().datetime({ offset: true }).optional(),
-    started_before: z153.string().datetime({ offset: true }).optional(),
-    participant_email: z153.string().trim().max(320).optional(),
-    participant_domain: z153.string().trim().max(253).optional().describe("e.g. firstncc.com"),
-    title_contains: z153.string().trim().max(200).optional(),
-    limit: z153.number().int().min(1).max(200).default(50),
-    offset: z153.number().int().min(0).default(0)
+    include: z162.enum(["both", "unmatched", "suggested"]).default("both"),
+    started_after: z162.string().datetime({ offset: true }).optional(),
+    started_before: z162.string().datetime({ offset: true }).optional(),
+    participant_email: z162.string().trim().max(320).optional(),
+    participant_domain: z162.string().trim().max(253).optional().describe("e.g. firstncc.com"),
+    title_contains: z162.string().trim().max(200).optional(),
+    limit: z162.number().int().min(1).max(200).default(50),
+    offset: z162.number().int().min(0).default(0)
   },
   annotations: { readOnlyHint: true, idempotentHint: true, openWorldHint: false },
   handler: async (input, ctx) => {
@@ -17838,18 +18351,18 @@ var list_unmatched_claap_meetings_default = defineTool145({
 
 // src/lib/mcp/tools/link-claap-meeting-to-lender.ts
 init_define_import_meta_env();
-import { defineTool as defineTool146 } from "npm:@lovable.dev/mcp-js@3.0.0";
-import { z as z154 } from "npm:zod@^3.23.0";
-var link_claap_meeting_to_lender_default = defineTool146({
+import { defineTool as defineTool155 } from "npm:@lovable.dev/mcp-js@3.0.0";
+import { z as z163 } from "npm:zod@^3.23.0";
+var link_claap_meeting_to_lender_default = defineTool155({
   name: "link_claap_meeting_to_lender",
   title: "Link Claap meeting to funding source",
   description: "Manually link any Claap meeting to a funding source, even when no suggestion exists. Identify the meeting by meeting_id (claap_meetings.id) or recording_id (claap_recordings.id). Confirms the match (locked as a manual decision, audited) and optionally sets the matched contact (a CRM contact in the same workspace). Organizer/admin update permissions apply; no deal routing runs.",
   inputSchema: {
-    meeting_id: z154.string().uuid().optional(),
-    recording_id: z154.string().uuid().optional(),
-    lender_id: z154.string().uuid(),
-    contact_id: z154.string().uuid().optional().describe("Optional CRM contacts.id to record as the matched contact."),
-    reason: z154.string().max(1e4).optional()
+    meeting_id: z163.string().uuid().optional(),
+    recording_id: z163.string().uuid().optional(),
+    lender_id: z163.string().uuid(),
+    contact_id: z163.string().uuid().optional().describe("Optional CRM contacts.id to record as the matched contact."),
+    reason: z163.string().max(1e4).optional()
   },
   annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false },
   handler: async ({ meeting_id, recording_id, lender_id, contact_id, reason }, ctx) => {
@@ -17895,7 +18408,7 @@ var mcp_default = defineMcp({
   name: "naitive",
   title: "naitive",
   version: "0.1.0",
-  instructions: "For deals or Deals & Dollars on the Board by lead source (e.g. Inbound), pass sourced_via to list_deals, get_pipeline_metrics or get_dashboard_tile_values (consolidated-debt-pipeline). QuickBooks-sourced figures are strictly read-only for Claude everywhere; never write, overwrite, or override them. Use refresh_insights_data only for an explicitly confirmed provider pull. Report drafts are separate from saved reports; inspect provenance before editing. Tools for the naitive deal-management platform. Callers act as the signed-in naitive user; all reads and writes respect the user's company scoping and access. Use `list_deals`/`get_deal` to inspect deals \u2014 `list_deals` applies NO implicit pipeline/owner/stage filter and returns deals from every pipeline the caller can see, with `total_count`/`next_offset`/`has_more` for full pagination and a `pipeline_breakdown`; pair it with `list_pipelines` (all pipelines, their stages and deal counts) to confirm coverage across pipelines \u2014 `create_deal` to add a NEW deal like the Create Deal form (dry run first, duplicate check, idempotency_key), `update_deal` to move stage or edit fields, `add_deal_status_note` to add or replace the status note on a deal (the Status Note box on the deal page), `list_tasks`/`create_task`/`complete_task` for task work, `search_contacts`/`search_companies`/`create_contact`/`create_company` for CRM lookups (both searches are paginated and accept fields=* for every column), `get_contact` for one contact's complete record plus linked company, deals, logged activities, field-level change history, AI field suggestions, attachments and funding-source/partner links, `get_company` for one CRM company's complete record plus its contacts, deals, full activity history, attachments, team, contact-match history, parent/child companies, linked funding sources and tasks, `search_lenders` (paginated directory search, fields=* returns every master_lenders column), `get_lender` (one funding source's complete record plus contacts, notes, attachments, change history and linked deals), `update_lender` (partial write to master_lenders columns \u2014 criteria, deal size, industries, geographies, referral terms and the LEGACY single contact_name/contact_title/contact_phone columns \u2014 audited per field), `upsert_lender_contact` (add or update one entry in the SEPARATE multi-contact `lender_contacts` list, with automatic single-primary enforcement; not interchangeable with `update_lender`), `create_lender` (add a NEW funding source; rejects duplicate names \u2014 use `update_lender` for existing ones), `delete_lender_contact` (remove a duplicate/wrong lender_contacts row, confirm required), `add_lender_attachment`/`list_lender_attachments`/`delete_lender_attachment` (funding-source documents such as NDAs, one-pagers and referral agreements) and `add_lender_to_deal` for the funding-source directory, `list_deal_funding_sources` to read the lenders attached to a specific deal (matches the deal's Funding Sources tab), and \u2014 for deep deal context \u2014 `search_deal_notes`, `get_deal_note` (read one note's full content), `add_deal_note_entry` (prepend/append an entry to a Deal Space note such as \"Q&A Notes\", creating it if missing, with idempotency_key dedupe \u2014 never overwrites), `list_deal_activity`, `search_deal_documents`, `get_deal_document`, `search_deal_emails`, and `search_deal_recordings` to retrieve notes, timeline events, files, email history, and meeting transcripts scoped to a specific deal. Daily rundown tools (`get_daily_rundown`, `add_daily_rundown_item`, `update_daily_rundown_item`, `complete_daily_rundown_item`, `reorder_daily_rundown_items`) manage the personal dashboard rundown \u2014 access is restricted to jturner@5thline.co and enforced at the database (RLS) and edge-function layers. Insights analytics tools give full read access to everything on the Insights page: `list_insights_dashboards` enumerates dashboards, saved widget layouts, and custom formula metrics; `get_pipeline_metrics` returns deal-pipeline aggregates (value, fees, counts) broken down by stage, status, type, manager, owner, pipeline, and month for any timeframe; `get_funnel_velocity` returns stage conversion and time-in-stage analytics; `get_revenue_metrics` returns QuickBooks invoiced revenue by month/customer/entity plus P&L snapshots; `get_lender_metrics` returns funding-source funnel analytics; `get_metric_targets` returns Master Plan targets and manual inputs for plan-vs-actual comparisons; and `query_insights_dataset` is a read-only, fully paginated escape hatch over every underlying dataset (including deal write-ups, memos, checklists, attachments, financials and ownership). Use `describe_schema` first to discover exact column names and allowed enum values, then `list_deals` with fields=* to extract complete deal records in bulk across all pipelines. `list_referral_partners` (read-only) returns the contacts in the Referral Source pipeline (Nurturing, Tier 3, Tier 2, Tier 1) with name, email, title, company, stage, stage-entered date, last updated and owner, plus per-stage counts and a missing-email count \u2014 use it to build email lists. `get_sales_calls_weekly` returns the weekly Sales Calls count (Debt or FinServ) shown on the Sales Dashboard. `get_deal_hours_fees` returns Hours & Fees per deal (retainer, milestone, success fee %, closing fee, total fee, pre/post-signing hours, revenue per hour, optional weekly logged hours) with per-pipeline and overall rollups. `get_headcount` returns monthly headcount by entity plus firm total; `get_harvest_metrics` returns Harvest hours, utilization, and FinServ revenue/gross-profit/profit per billable hour; `get_per_head_metrics` returns rolling TTM revenue and gross profit per head (debt, finserv or firm); `get_finserv_client_metrics` returns point-in-time FinServ Active Clients and Total MRR per month/quarter/year matching the dashboard. All of them apply the same global test-deal exclusions and RLS scoping as the UI. Deal funding-source history: `add_lender_to_deal` accepts per-lender `lenders` with status_date; `update_deal_lender` can set status timestamps, selected_contact_id and preserve_timestamps; `delete_deal_lender` (confirm + reason) removes a deal link; `bulk_upsert_deal_lenders` loads up to 500 rows with dry_run (default true). Agreement terms: `update_deal_fees` partially edits fees and contract dates (null clears; dry_run defaults true; optimistic concurrency and audit); `get_deal_qualifiers` reads the agreement; `upsert_deal_qualifiers` atomically replaces agreement settings and criteria (verbatim text, optional is_met, dry_run defaults true, expected_updated_at). Never write derived total or closing fees. Always obtain explicit approval before writes. Deal Qualifiers (agreement requirements that trigger the milestone fee): `list_deal_qualifiers`, `add_deal_qualifier`, `update_deal_qualifier` (edit text, check/uncheck via is_met, reorder), `delete_deal_qualifier` (confirm required); writes require explicit user approval. Open Items: `list_outstanding_items`, `create_outstanding_item`, `update_outstanding_item`, and `batch_create_outstanding_items` manage the Deal Space widget. Status inputs are requested (Requested, default), received (Received), submitted (Submitted); priorities normal (default), high, urgent. open_only means incomplete (not both received and submitted), unlike the item-type UI tab. lender_id is deal_lenders.id, not master_lenders.id. assigned_to is opaque text, currently unused in the widget. Writes require explicit user approval. Metadata idempotency keys cannot be changed; archived duplicates return existing rows. Append notes preserves history; no delete tool or email action. Use offset for listing pagination. CRM edits: `update_contact`/`update_company` (partial, audited, dry_run, expected_updated_at, append/prepend for description/notes) and `add_contact_note`/`add_company_note` (idempotency_key prevents duplicates). Referral Source pipeline: `add_referral_partner`/`update_referral_partner`/`remove_referral_partner` (contacts enter at Nurturing; Tier 3/2/1 are computed from referred deals), and `list_referral_partners` now includes sources without email (has_email:false). Channel Partners (BD page, separate from referral sources): `list_channel_partners`, `get_channel_partner`, `create_channel_partner`, `update_channel_partner`. Files: `create_attachment_upload_url` + `complete_attachment_upload` for real files up to 20 MB on a lender, deal, contact or company, or `add_attachment_from_gmail` / `add_attachment_from_drive` to fetch server-side; duplicates (same name and size) are skipped. `list_lender_contacts` returns lender_contacts row ids; `upsert_lender_contact` updates a same-email/same-name contact instead of duplicating (force_create overrides) and only checks the CRM company when crm_contact_id changes. `list_field_options` returns allowed dropdown values; `create_lender`/`update_lender` reject unknown option values unless allow_new_options:true, and `update_lender` supports array_mode add/remove. Claap: `list_unmatched_claap_meetings`, `link_claap_meeting_to_lender`, batch `update_claap_meeting_match` (updates[] up to 25), `update_claap_meeting_deal` (change or clear a meeting's deal link), and `list_lender_claap_meetings` match_status confirmed/suggested/none. `merge_lenders` supports dry_run. `query_insights_dataset` returns compact columns on wide tables by default (columns=\"*\" for all) and supports or_groups. Deal Calendar: `add_deal_calendar_item` (idempotency_key dedupe, created flag), `update_deal_calendar_item`, `delete_deal_calendar_item` (confirm required). Funding-source relationship data (writes are caller-scoped, audited and accept an optional idempotency_key): `log_lender_engagement` upserts lender_engagements by (source, external_ref, lender_id) and needs lender_id, activity_type, occurred_at, source and external_ref (pass contact_id to show it on a contact page); `delete_lender_engagement` permanently removes a wrongly logged lender_engagements row (engagement_id, or engagement_ids for up to 50 all-or-nothing; confirm:true required; author or admin only; the full deleted row is kept in lender_audit_logs with source and change_reason); `list_lender_engagements` and `list_lender_met_status` read the log and met summary; `add_lender_deal_history` writes outside deals and needs borrower_name, source_type, source_ref and evidence_grade (duplicates return the existing row), `update_lender_deal_history` edits or confirms/rejects one, `list_lender_deal_history` reads them; `add_lender_intro_path` needs path_type, evidence_type, evidence_ref (unless manual) and one from_* value, `update_lender_intro_path` edits or confirms/rejects, `list_lender_intro_paths` reads; `add_lender_company_owner` inserts only crm_company_team rows for the lender's CRM company (needs lender_id and a workspace user_id) and `list_lender_company_owners` reads them with the read-only relationship_owners note. No tool writes contact owners.",
+  instructions: "Deal hours: read everything with get_deal_hours; add or edit your own weekly entries with write_deal_hours and remove them with delete_deal_hours; log or delete task time with log_task_time / delete_task_time; use list_deals_missing_hours, get_weekly_hours_submission and update_weekly_hours_submission for the weekly submission; recalculate_deal_hours realigns stored totals. All hours writes preview by default (dry_run=true), deletes also need confirm=true, only your own hours can be changed, and Harvest is read-only. For deals or Deals & Dollars on the Board by lead source (e.g. Inbound), pass sourced_via to list_deals, get_pipeline_metrics or get_dashboard_tile_values (consolidated-debt-pipeline). QuickBooks-sourced figures are strictly read-only for Claude everywhere; never write, overwrite, or override them. Use refresh_insights_data only for an explicitly confirmed provider pull. Report drafts are separate from saved reports; inspect provenance before editing. Tools for the naitive deal-management platform. Callers act as the signed-in naitive user; all reads and writes respect the user's company scoping and access. Use `list_deals`/`get_deal` to inspect deals \u2014 `list_deals` applies NO implicit pipeline/owner/stage filter and returns deals from every pipeline the caller can see, with `total_count`/`next_offset`/`has_more` for full pagination and a `pipeline_breakdown`; pair it with `list_pipelines` (all pipelines, their stages and deal counts) to confirm coverage across pipelines \u2014 `create_deal` to add a NEW deal like the Create Deal form (dry run first, duplicate check, idempotency_key), `update_deal` to move stage or edit fields, `add_deal_status_note` to add or replace the status note on a deal (the Status Note box on the deal page), `list_tasks`/`create_task`/`complete_task` for task work, `search_contacts`/`search_companies`/`create_contact`/`create_company` for CRM lookups (both searches are paginated and accept fields=* for every column), `get_contact` for one contact's complete record plus linked company, deals, logged activities, field-level change history, AI field suggestions, attachments and funding-source/partner links, `get_company` for one CRM company's complete record plus its contacts, deals, full activity history, attachments, team, contact-match history, parent/child companies, linked funding sources and tasks, `search_lenders` (paginated directory search, fields=* returns every master_lenders column), `get_lender` (one funding source's complete record plus contacts, notes, attachments, change history and linked deals), `update_lender` (partial write to master_lenders columns \u2014 criteria, deal size, industries, geographies, referral terms and the LEGACY single contact_name/contact_title/contact_phone columns \u2014 audited per field), `upsert_lender_contact` (add or update one entry in the SEPARATE multi-contact `lender_contacts` list, with automatic single-primary enforcement; not interchangeable with `update_lender`), `create_lender` (add a NEW funding source; rejects duplicate names \u2014 use `update_lender` for existing ones), `delete_lender_contact` (remove a duplicate/wrong lender_contacts row, confirm required), `add_lender_attachment`/`list_lender_attachments`/`delete_lender_attachment` (funding-source documents such as NDAs, one-pagers and referral agreements) and `add_lender_to_deal` for the funding-source directory, `list_deal_funding_sources` to read the lenders attached to a specific deal (matches the deal's Funding Sources tab), and \u2014 for deep deal context \u2014 `search_deal_notes`, `get_deal_note` (read one note's full content), `add_deal_note_entry` (prepend/append an entry to a Deal Space note such as \"Q&A Notes\", creating it if missing, with idempotency_key dedupe \u2014 never overwrites), `list_deal_activity`, `search_deal_documents`, `get_deal_document`, `search_deal_emails`, and `search_deal_recordings` to retrieve notes, timeline events, files, email history, and meeting transcripts scoped to a specific deal. Daily rundown tools (`get_daily_rundown`, `add_daily_rundown_item`, `update_daily_rundown_item`, `complete_daily_rundown_item`, `reorder_daily_rundown_items`) manage the personal dashboard rundown \u2014 access is restricted to jturner@5thline.co and enforced at the database (RLS) and edge-function layers. Insights analytics tools give full read access to everything on the Insights page: `list_insights_dashboards` enumerates dashboards, saved widget layouts, and custom formula metrics; `get_pipeline_metrics` returns deal-pipeline aggregates (value, fees, counts) broken down by stage, status, type, manager, owner, pipeline, and month for any timeframe; `get_funnel_velocity` returns stage conversion and time-in-stage analytics; `get_revenue_metrics` returns QuickBooks invoiced revenue by month/customer/entity plus P&L snapshots; `get_lender_metrics` returns funding-source funnel analytics; `get_metric_targets` returns Master Plan targets and manual inputs for plan-vs-actual comparisons; and `query_insights_dataset` is a read-only, fully paginated escape hatch over every underlying dataset (including deal write-ups, memos, checklists, attachments, financials and ownership). Use `describe_schema` first to discover exact column names and allowed enum values, then `list_deals` with fields=* to extract complete deal records in bulk across all pipelines. `list_referral_partners` (read-only) returns the contacts in the Referral Source pipeline (Nurturing, Tier 3, Tier 2, Tier 1) with name, email, title, company, stage, stage-entered date, last updated and owner, plus per-stage counts and a missing-email count \u2014 use it to build email lists. `get_sales_calls_weekly` returns the weekly Sales Calls count (Debt or FinServ) shown on the Sales Dashboard. `get_deal_hours_fees` returns Hours & Fees per deal (retainer, milestone, success fee %, closing fee, total fee, pre/post-signing hours, revenue per hour, optional weekly logged hours) with per-pipeline and overall rollups. `get_headcount` returns monthly headcount by entity plus firm total; `get_harvest_metrics` returns Harvest hours, utilization, and FinServ revenue/gross-profit/profit per billable hour; `get_per_head_metrics` returns rolling TTM revenue and gross profit per head (debt, finserv or firm); `get_finserv_client_metrics` returns point-in-time FinServ Active Clients and Total MRR per month/quarter/year matching the dashboard. All of them apply the same global test-deal exclusions and RLS scoping as the UI. Deal funding-source history: `add_lender_to_deal` accepts per-lender `lenders` with status_date; `update_deal_lender` can set status timestamps, selected_contact_id and preserve_timestamps; `delete_deal_lender` (confirm + reason) removes a deal link; `bulk_upsert_deal_lenders` loads up to 500 rows with dry_run (default true). Agreement terms: `update_deal_fees` partially edits fees and contract dates (null clears; dry_run defaults true; optimistic concurrency and audit); `get_deal_qualifiers` reads the agreement; `upsert_deal_qualifiers` atomically replaces agreement settings and criteria (verbatim text, optional is_met, dry_run defaults true, expected_updated_at). Never write derived total or closing fees. Always obtain explicit approval before writes. Deal Qualifiers (agreement requirements that trigger the milestone fee): `list_deal_qualifiers`, `add_deal_qualifier`, `update_deal_qualifier` (edit text, check/uncheck via is_met, reorder), `delete_deal_qualifier` (confirm required); writes require explicit user approval. Open Items: `list_outstanding_items`, `create_outstanding_item`, `update_outstanding_item`, and `batch_create_outstanding_items` manage the Deal Space widget. Status inputs are requested (Requested, default), received (Received), submitted (Submitted); priorities normal (default), high, urgent. open_only means incomplete (not both received and submitted), unlike the item-type UI tab. lender_id is deal_lenders.id, not master_lenders.id. assigned_to is opaque text, currently unused in the widget. Writes require explicit user approval. Metadata idempotency keys cannot be changed; archived duplicates return existing rows. Append notes preserves history; no delete tool or email action. Use offset for listing pagination. CRM edits: `update_contact`/`update_company` (partial, audited, dry_run, expected_updated_at, append/prepend for description/notes) and `add_contact_note`/`add_company_note` (idempotency_key prevents duplicates). Referral Source pipeline: `add_referral_partner`/`update_referral_partner`/`remove_referral_partner` (contacts enter at Nurturing; Tier 3/2/1 are computed from referred deals), and `list_referral_partners` now includes sources without email (has_email:false). Channel Partners (BD page, separate from referral sources): `list_channel_partners`, `get_channel_partner`, `create_channel_partner`, `update_channel_partner`. Files: `create_attachment_upload_url` + `complete_attachment_upload` for real files up to 20 MB on a lender, deal, contact or company, or `add_attachment_from_gmail` / `add_attachment_from_drive` to fetch server-side; duplicates (same name and size) are skipped. `list_lender_contacts` returns lender_contacts row ids; `upsert_lender_contact` updates a same-email/same-name contact instead of duplicating (force_create overrides) and only checks the CRM company when crm_contact_id changes. `list_field_options` returns allowed dropdown values; `create_lender`/`update_lender` reject unknown option values unless allow_new_options:true, and `update_lender` supports array_mode add/remove. Claap: `list_unmatched_claap_meetings`, `link_claap_meeting_to_lender`, batch `update_claap_meeting_match` (updates[] up to 25), `update_claap_meeting_deal` (change or clear a meeting's deal link), and `list_lender_claap_meetings` match_status confirmed/suggested/none. `merge_lenders` supports dry_run. `query_insights_dataset` returns compact columns on wide tables by default (columns=\"*\" for all) and supports or_groups. Deal Calendar: `add_deal_calendar_item` (idempotency_key dedupe, created flag), `update_deal_calendar_item`, `delete_deal_calendar_item` (confirm required). Funding-source relationship data (writes are caller-scoped, audited and accept an optional idempotency_key): `log_lender_engagement` upserts lender_engagements by (source, external_ref, lender_id) and needs lender_id, activity_type, occurred_at, source and external_ref (pass contact_id to show it on a contact page); `delete_lender_engagement` permanently removes a wrongly logged lender_engagements row (engagement_id, or engagement_ids for up to 50 all-or-nothing; confirm:true required; author or admin only; the full deleted row is kept in lender_audit_logs with source and change_reason); `list_lender_engagements` and `list_lender_met_status` read the log and met summary; `add_lender_deal_history` writes outside deals and needs borrower_name, source_type, source_ref and evidence_grade (duplicates return the existing row), `update_lender_deal_history` edits or confirms/rejects one, `list_lender_deal_history` reads them; `add_lender_intro_path` needs path_type, evidence_type, evidence_ref (unless manual) and one from_* value, `update_lender_intro_path` edits or confirms/rejects, `list_lender_intro_paths` reads; `add_lender_company_owner` inserts only crm_company_team rows for the lender's CRM company (needs lender_id and a workspace user_id) and `list_lender_company_owners` reads them with the read-only relationship_owners note. No tool writes contact owners.",
   auth: auth.oauth.issuer({
     issuer: `https://${projectRef}.supabase.co/auth/v1`,
     acceptedAudiences: "authenticated"
@@ -17992,6 +18505,15 @@ var mcp_default = defineMcp({
     list_referral_partners_default,
     get_sales_calls_weekly_default,
     get_deal_hours_fees_default,
+    get_deal_hours_default,
+    write_deal_hours_default,
+    delete_deal_hours_default,
+    log_task_time_default,
+    delete_task_time_default,
+    get_weekly_hours_submission_default,
+    update_weekly_hours_submission_default,
+    recalculate_deal_hours_default,
+    list_deals_missing_hours_default,
     get_cashflow_metrics_default,
     get_headcount_default,
     get_harvest_metrics_default,

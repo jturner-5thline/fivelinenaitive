@@ -8270,7 +8270,7 @@
       {
         "name": "describe_schema",
         "title": "Describe table schema",
-        "description": "Field discovery: return the column list for one or more platform tables — column name, data type, nullability, default, and (for enum columns) the complete set of allowed values. Use this before pulling data so you know exactly which fields exist rather than guessing names; pair it with `list_deals` (`fields: \"*\"`) or `query_insights_dataset` to extract complete records. Omit `tables` to get the describable table list. Describable tables: activity_logs, agenda_comment_threads, agenda_comments, ai_action_log, cash_flow_imports, cash_flow_override_history, cashflow_cash_in_items, cashflow_deal_overrides, cashflow_sidebar_data, cell_comments, channel_entries, channel_types, claap_call_email_drafts, claap_meeting_participants, claap_meetings, client_request_drafts, client_requests, companies, company_agent_access, company_email_style_guide, company_feature_overrides, company_features, company_invitations, company_join_requests, company_members, company_settings, company_write_up_fields, contact_activities, contact_audit_log, contact_company_associations, contact_company_match_audit, contact_deals, contact_field_suggestion_audit, contact_field_suggestions, contact_tagging_rules, contact_types, contacts, copilot_conversations, copilot_deal_messages, copilot_user_preferences, crm_companies, crm_company_activities, crm_company_attachments, crm_company_team, crm_contact_attachments, crm_industry_options, custom_metrics, dashboard_grid_layouts, dashboard_layouts, deal_access_requests, deal_activity, deal_advance_reasons, deal_ai_settings, deal_ai_status_snapshots, deal_aliases, deal_attachments, deal_audit_log, deal_calendar_items, deal_call_transcripts, deal_checklist_items, deal_checklist_status, deal_claap_recordings, deal_computed_metrics, deal_data_room_custom_folders, deal_document_exclusions, deal_drive_folders, deal_email_prompts, deal_emails, deal_financial_data, deal_financial_files, deal_financial_insights, deal_fit_profiles, deal_flag_notes, deal_info_requests, deal_kpi_links, deal_lender_recommendation_exclusions, deal_lenders, deal_meeting_history, deal_memo_approvals, deal_memo_audit_logs, deal_memo_comments, deal_memo_views, deal_memos, deal_milestones, deal_ownership, deal_pipeline_configs, deal_pipelines, deal_research_cache, deal_saas_lenders, deal_saas_mappings, deal_saas_model, deal_saas_sensitivity, deal_saved_views, deal_sla_rules, deal_space_conversations, deal_space_document_summaries, deal_space_documents, deal_space_financials, deal_space_messages, deal_space_note_comments, deal_space_note_templates, deal_space_note_versions, deal_space_notes, deal_stage_durations, deal_stage_history, deal_stage_history_notes, deal_stage_transitions, deal_status_notes, deal_status_report_drafts, deal_writeups, deals, default_milestones, duplicate_deal_suppressions, email_analysis, email_block_library, email_cadence_jobs, email_cadence_profiles, email_distribution_stats, email_drafts, email_intelligence_settings, email_label_assignments, email_label_rules, email_labels, email_priority_signal_log, email_send_log, email_send_state, email_snippets, email_suppression_log, email_templates, email_templates_v2, email_thread_labels, email_threads, email_workflow_events, email_workflows, emails, event_claap_recordings, external_deal_lenders, external_deals, finserv_deal_projects, flex_auto_removal_audit, flex_info_notifications, flex_notifications, flex_sync_history, flex_sync_settings, funding_source_acquisition_plans, gmail_messages, gmail_sent_messages, harvest_sync_state, harvest_time_entries, insights_metric_targets, lender_attachments, lender_audit_logs, lender_contacts, lender_disqualifications, lender_doc_flags, lender_duplicate_dismissals, lender_fit_attributes, lender_history_warning_dismissals, lender_master_note_history, lender_match_rules, lender_match_weight_calibrations, lender_notes, lender_notes_history, lender_outcome_stats, lender_pass_detections, lender_pass_patterns, lender_qa_regression_tests, lender_recommendation_outcomes, lender_recommendation_run_items, lender_recommendation_runs, lender_stage_configs, lender_sync_request_decisions, lender_sync_requests, lender_sync_settings, master_lenders, meeting_claap_resolution, meeting_deal_links, meeting_holds, meeting_synthesized_notes, meeting_task_suggestions, meeting_title_templates, metric_manual_inputs, monthly_entity_headcount, ms_synced_emails, naitive_stage_milestones, outbound_email_templates, outstanding_items, partner_channel_types, partner_companies, partner_contacts, pending_deal_notifications, pending_deal_suggestions, pending_lender_notifications, pending_mention_emails, proposed_meeting_slots, qb_cashflow_mapping_rules, qbo_cashflow_snapshots, qbo_pnl_snapshots, quickbooks_accounts, quickbooks_bills, quickbooks_credit_memos, quickbooks_customers, quickbooks_estimates, quickbooks_expenses, quickbooks_invoices, quickbooks_payments, quickbooks_reports, quickbooks_vendors, referral_meeting_exclusions, referral_sources, scheduled_cash_flows, scheduled_emails, staged_email_drafts, subtask_checklist_items, suppressed_emails, task_activity, task_attachments, task_collaborators, task_comments, task_dependencies, task_duplicate_candidates, task_followers, task_label_assignments, task_labels, task_mentions, task_projects, task_saved_views, task_tag_assignments, task_tags, task_templates, task_time_entries, task_view_tabs, task_watchers, tasks, team_interaction_metrics, user_deal_summary_preferences, user_email_ai_preferences, user_email_preferences, user_meeting_notes, v_deal_owner_resolution, v_deal_stage_transitions, vdr_task_document_links, vdr_task_request_links, vdr_tasks, weekly_hours_tasks, wf_contacts, wf_deals, wf_lenders, wf_meeting_notes, wf_tasks.",
+        "description": "Field discovery: return the column list for one or more platform tables — column name, data type, nullability, default, and (for enum columns) the complete set of allowed values. Use this before pulling data so you know exactly which fields exist rather than guessing names; pair it with `list_deals` (`fields: \"*\"`) or `query_insights_dataset` to extract complete records. Omit `tables` to get the describable table list. Describable tables: activity_logs, agenda_comment_threads, agenda_comments, ai_action_log, cash_flow_imports, cash_flow_override_history, cashflow_cash_in_items, cashflow_deal_overrides, cashflow_sidebar_data, cell_comments, channel_entries, channel_types, claap_call_email_drafts, claap_meeting_participants, claap_meetings, client_request_drafts, client_requests, companies, company_agent_access, company_email_style_guide, company_feature_overrides, company_features, company_invitations, company_join_requests, company_members, company_settings, company_write_up_fields, contact_activities, contact_audit_log, contact_company_associations, contact_company_match_audit, contact_deals, contact_field_suggestion_audit, contact_field_suggestions, contact_tagging_rules, contact_types, contacts, copilot_conversations, copilot_deal_messages, copilot_user_preferences, crm_companies, crm_company_activities, crm_company_attachments, crm_company_team, crm_contact_attachments, crm_industry_options, custom_metrics, dashboard_grid_layouts, dashboard_layouts, deal_access_requests, deal_activity, deal_advance_reasons, deal_ai_settings, deal_ai_status_snapshots, deal_aliases, deal_attachments, deal_audit_log, deal_calendar_items, deal_call_transcripts, deal_checklist_items, deal_checklist_status, deal_claap_recordings, deal_computed_metrics, deal_data_room_custom_folders, deal_document_exclusions, deal_drive_folders, deal_email_prompts, deal_emails, deal_financial_data, deal_financial_files, deal_financial_insights, deal_fit_profiles, deal_flag_notes, deal_info_requests, deal_kpi_links, deal_lender_recommendation_exclusions, deal_lenders, deal_meeting_history, deal_memo_approvals, deal_memo_audit_logs, deal_memo_comments, deal_memo_views, deal_memos, deal_milestones, deal_ownership, deal_pipeline_configs, deal_pipelines, deal_research_cache, deal_saas_lenders, deal_saas_mappings, deal_saas_model, deal_saas_sensitivity, deal_saved_views, deal_sla_rules, deal_space_conversations, deal_space_document_summaries, deal_space_documents, deal_space_financials, deal_space_messages, deal_space_note_comments, deal_space_note_templates, deal_space_note_versions, deal_space_notes, deal_stage_durations, deal_stage_history, deal_stage_history_notes, deal_stage_transitions, deal_status_notes, deal_status_report_drafts, deal_writeups, deals, default_milestones, duplicate_deal_suppressions, email_analysis, email_block_library, email_cadence_jobs, email_cadence_profiles, email_distribution_stats, email_drafts, email_intelligence_settings, email_label_assignments, email_label_rules, email_labels, email_priority_signal_log, email_send_log, email_send_state, email_snippets, email_suppression_log, email_templates, email_templates_v2, email_thread_labels, email_threads, email_workflow_events, email_workflows, emails, event_claap_recordings, external_deal_lenders, external_deals, finserv_deal_projects, flex_auto_removal_audit, flex_info_notifications, flex_notifications, flex_sync_history, flex_sync_settings, funding_source_acquisition_plans, gmail_messages, gmail_sent_messages, harvest_sync_state, harvest_time_entries, insights_metric_targets, lender_attachments, lender_audit_logs, lender_contacts, lender_disqualifications, lender_doc_flags, lender_duplicate_dismissals, lender_fit_attributes, lender_history_warning_dismissals, lender_master_note_history, lender_match_rules, lender_match_weight_calibrations, lender_notes, lender_notes_history, lender_outcome_stats, lender_pass_detections, lender_pass_patterns, lender_qa_regression_tests, lender_recommendation_outcomes, lender_recommendation_run_items, lender_recommendation_runs, lender_stage_configs, lender_sync_request_decisions, lender_sync_requests, lender_sync_settings, master_lenders, mcp_hours_write_log, meeting_claap_resolution, meeting_deal_links, meeting_holds, meeting_synthesized_notes, meeting_task_suggestions, meeting_title_templates, metric_manual_inputs, monthly_entity_headcount, ms_synced_emails, naitive_stage_milestones, outbound_email_templates, outstanding_items, partner_channel_types, partner_companies, partner_contacts, pending_deal_notifications, pending_deal_suggestions, pending_lender_notifications, pending_mention_emails, proposed_meeting_slots, qb_cashflow_mapping_rules, qbo_cashflow_snapshots, qbo_pnl_snapshots, quickbooks_accounts, quickbooks_bills, quickbooks_credit_memos, quickbooks_customers, quickbooks_estimates, quickbooks_expenses, quickbooks_invoices, quickbooks_payments, quickbooks_reports, quickbooks_vendors, referral_meeting_exclusions, referral_sources, scheduled_cash_flows, scheduled_emails, staged_email_drafts, subtask_checklist_items, suppressed_emails, task_activity, task_attachments, task_collaborators, task_comments, task_dependencies, task_duplicate_candidates, task_followers, task_label_assignments, task_labels, task_mentions, task_projects, task_saved_views, task_tag_assignments, task_tags, task_templates, task_time_entries, task_view_tabs, task_watchers, tasks, team_interaction_metrics, user_deal_summary_preferences, user_email_ai_preferences, user_email_preferences, user_meeting_notes, v_deal_owner_resolution, v_deal_stage_transitions, vdr_task_document_links, vdr_task_request_links, vdr_tasks, weekly_hours_tasks, weekly_time_entries, wf_contacts, wf_deals, wf_lenders, wf_meeting_notes, wf_tasks.",
         "annotations": {
           "readOnlyHint": true,
           "idempotentHint": true,
@@ -8446,6 +8446,385 @@
               "maximum": 2000,
               "default": 500,
               "description": "Max deals listed (rollups always cover all matches)."
+            }
+          },
+          "additionalProperties": false,
+          "$schema": "http://json-schema.org/draft-07/schema#"
+        },
+        "outputSchema": null
+      },
+      {
+        "name": "get_deal_hours",
+        "title": "Get all hours for a deal",
+        "description": "Everything about hours on one deal: every weekly entry (id, week_start_date = Monday of the week, phase pre_signing/post_signing, user, hours, source, updated_at), the deal's stored pre-signing, post-signing and total hours, whether those stored totals match the logged entries, revenue per hour (agreement total fee ÷ total hours, as in the Hours & Fees widget), time logged on the deal's tasks, and Harvest entries whose client or project name matches the deal name. Weekly entries have no notes field. Harvest is read-only and has no deal link, so its matches are by name only and are never part of the deal's totals.",
+        "annotations": {
+          "readOnlyHint": true,
+          "idempotentHint": true,
+          "openWorldHint": false
+        },
+        "inputSchema": {
+          "type": "object",
+          "properties": {
+            "deal_id": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "include_harvest": {
+              "type": "boolean",
+              "default": true,
+              "description": "Include name-matched Harvest entries (5th Line workspace only)."
+            },
+            "harvest_limit": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 2000,
+              "default": 500
+            }
+          },
+          "required": [
+            "deal_id"
+          ],
+          "additionalProperties": false,
+          "$schema": "http://json-schema.org/draft-07/schema#"
+        },
+        "outputSchema": null
+      },
+      {
+        "name": "write_deal_hours",
+        "title": "Add or edit weekly deal hours",
+        "description": "Create or edit the signed-in user's own weekly hours entries, across several deals and weeks in one all-or-nothing batch (max 100). There is one entry per deal, week, phase and user. For each item give deal_id, date (any day in the week; stored as that week's Monday), phase and hours with mode \"set\" (default: the week's hours become this value, like Hours per Deal; 0 removes the entry) or \"add\" (adds to what is already logged, like Log Hours); or give entry_id with new hours and/or date to edit an existing entry. You cannot change another person's hours. Defaults to dry_run=true, which returns the exact preview and saves nothing; pass dry_run=false to save. Saving updates the deal's pre/post-signing totals and your weekly submission progress, and records old and new values in the deal's activity and audit history. If a deal's stored totals differ from its logged entries the save is refused until acknowledge_total_mismatch=true, because saving replaces those stored totals. Pass idempotency_key so a retry is not applied twice.",
+        "annotations": {
+          "readOnlyHint": false,
+          "destructiveHint": false,
+          "idempotentHint": false,
+          "openWorldHint": false
+        },
+        "inputSchema": {
+          "type": "object",
+          "properties": {
+            "entries": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "entry_id": {
+                    "type": "string",
+                    "format": "uuid",
+                    "description": "Existing entry to edit (from get_deal_hours)."
+                  },
+                  "deal_id": {
+                    "type": "string",
+                    "format": "uuid"
+                  },
+                  "date": {
+                    "type": "string",
+                    "pattern": "^\\d{4}-\\d{2}-\\d{2}$",
+                    "description": "Any date in the week; saved as that week's Monday."
+                  },
+                  "phase": {
+                    "type": "string",
+                    "enum": [
+                      "pre_signing",
+                      "post_signing"
+                    ]
+                  },
+                  "hours": {
+                    "type": "number",
+                    "minimum": 0,
+                    "maximum": 168
+                  },
+                  "mode": {
+                    "type": "string",
+                    "enum": [
+                      "set",
+                      "add"
+                    ],
+                    "description": "set (default) replaces the week's hours; add increases them."
+                  }
+                },
+                "additionalProperties": false
+              },
+              "minItems": 1,
+              "maxItems": 100
+            },
+            "dry_run": {
+              "type": "boolean",
+              "default": true
+            },
+            "acknowledge_total_mismatch": {
+              "type": "boolean",
+              "default": false
+            },
+            "idempotency_key": {
+              "type": "string",
+              "minLength": 8,
+              "maxLength": 200
+            }
+          },
+          "required": [
+            "entries"
+          ],
+          "additionalProperties": false,
+          "$schema": "http://json-schema.org/draft-07/schema#"
+        },
+        "outputSchema": null
+      },
+      {
+        "name": "delete_deal_hours",
+        "title": "Delete weekly deal hours entries",
+        "description": "Delete the signed-in user's own weekly hours entries by id (from get_deal_hours), up to 100 in one all-or-nothing call. Other people's entries cannot be deleted. Defaults to dry_run=true (preview only); to delete, pass dry_run=false AND confirm=true. The deal's totals are recalculated and each removed entry is kept in the deal's activity and audit history. Refused until acknowledge_total_mismatch=true when a deal's stored totals differ from its logged entries.",
+        "annotations": {
+          "readOnlyHint": false,
+          "destructiveHint": true,
+          "idempotentHint": false,
+          "openWorldHint": false
+        },
+        "inputSchema": {
+          "type": "object",
+          "properties": {
+            "entry_ids": {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "format": "uuid"
+              },
+              "minItems": 1,
+              "maxItems": 100
+            },
+            "dry_run": {
+              "type": "boolean",
+              "default": true
+            },
+            "confirm": {
+              "type": "boolean",
+              "description": "Must be true to delete (with dry_run=false)."
+            },
+            "acknowledge_total_mismatch": {
+              "type": "boolean",
+              "default": false
+            },
+            "idempotency_key": {
+              "type": "string",
+              "minLength": 8,
+              "maxLength": 200
+            }
+          },
+          "required": [
+            "entry_ids"
+          ],
+          "additionalProperties": false,
+          "$schema": "http://json-schema.org/draft-07/schema#"
+        },
+        "outputSchema": null
+      },
+      {
+        "name": "log_task_time",
+        "title": "Log time on a task",
+        "description": "Log time against a task for the signed-in user (same as the task's Log time action): duration_minutes, optional description and logged_date (default today). Defaults to dry_run=true (preview only); pass dry_run=false to save. Task time entries cannot be edited in the app, so to correct one, delete it with delete_task_time and log it again. Task time is separate from weekly deal hours and does not change a deal's hour totals. When the task belongs to a deal the change is recorded in that deal's activity and audit history. Pass idempotency_key so a retry does not log the time twice.",
+        "annotations": {
+          "readOnlyHint": false,
+          "destructiveHint": false,
+          "idempotentHint": false,
+          "openWorldHint": false
+        },
+        "inputSchema": {
+          "type": "object",
+          "properties": {
+            "task_id": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "duration_minutes": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 1440
+            },
+            "description": {
+              "type": "string",
+              "maxLength": 2000
+            },
+            "logged_date": {
+              "type": "string",
+              "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+            },
+            "dry_run": {
+              "type": "boolean",
+              "default": true
+            },
+            "idempotency_key": {
+              "type": "string",
+              "minLength": 8,
+              "maxLength": 200
+            }
+          },
+          "required": [
+            "task_id",
+            "duration_minutes"
+          ],
+          "additionalProperties": false,
+          "$schema": "http://json-schema.org/draft-07/schema#"
+        },
+        "outputSchema": null
+      },
+      {
+        "name": "delete_task_time",
+        "title": "Delete a task time entry",
+        "description": "Delete one of the signed-in user's own task time entries by id (from get_deal_hours or get_task). Other people's entries cannot be deleted. Defaults to dry_run=true (preview only); to delete, pass dry_run=false AND confirm=true. The removed entry is kept in the deal's activity and audit history when the task belongs to a deal.",
+        "annotations": {
+          "readOnlyHint": false,
+          "destructiveHint": true,
+          "idempotentHint": false,
+          "openWorldHint": false
+        },
+        "inputSchema": {
+          "type": "object",
+          "properties": {
+            "entry_id": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "dry_run": {
+              "type": "boolean",
+              "default": true
+            },
+            "confirm": {
+              "type": "boolean",
+              "description": "Must be true to delete (with dry_run=false)."
+            },
+            "idempotency_key": {
+              "type": "string",
+              "minLength": 8,
+              "maxLength": 200
+            }
+          },
+          "required": [
+            "entry_id"
+          ],
+          "additionalProperties": false,
+          "$schema": "http://json-schema.org/draft-07/schema#"
+        },
+        "outputSchema": null
+      },
+      {
+        "name": "get_weekly_hours_submission",
+        "title": "Get weekly hours submissions",
+        "description": "The signed-in user's weekly hours submissions: status (open, in_progress, completed), deals_submitted, total_deals and completed_at per week. Pass week (any date in the week) for one week, which also returns how many distinct deals you actually have hours on that week; omit it for your most recent weeks. Submissions are created by the weekly reminder, so a week without one returns none. Only your own submissions are visible.",
+        "annotations": {
+          "readOnlyHint": true,
+          "idempotentHint": true,
+          "openWorldHint": false
+        },
+        "inputSchema": {
+          "type": "object",
+          "properties": {
+            "week": {
+              "type": "string",
+              "pattern": "^\\d{4}-\\d{2}-\\d{2}$",
+              "description": "Any date in the week."
+            },
+            "limit": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 104,
+              "default": 12
+            }
+          },
+          "additionalProperties": false,
+          "$schema": "http://json-schema.org/draft-07/schema#"
+        },
+        "outputSchema": null
+      },
+      {
+        "name": "update_weekly_hours_submission",
+        "title": "Update a weekly hours submission",
+        "description": "Update the signed-in user's own weekly hours submission for a week. action \"complete\" marks the week complete exactly as the app's Mark Week Complete does: status completed, completed_at now, and all of your unread weekly-hours reminders marked read (including other weeks'). \"refresh_progress\" recounts deals_submitted as the number of distinct deals you have hours on that week. \"reopen\" clears the completed date (the app has no reopen button; this exists to undo a mistaken completion). Defaults to dry_run=true (preview only); pass dry_run=false to save. Fails if no submission exists for that week.",
+        "annotations": {
+          "readOnlyHint": false,
+          "destructiveHint": false,
+          "idempotentHint": true,
+          "openWorldHint": false
+        },
+        "inputSchema": {
+          "type": "object",
+          "properties": {
+            "week": {
+              "type": "string",
+              "pattern": "^\\d{4}-\\d{2}-\\d{2}$",
+              "description": "Any date in the week."
+            },
+            "action": {
+              "type": "string",
+              "enum": [
+                "complete",
+                "refresh_progress",
+                "reopen"
+              ]
+            },
+            "dry_run": {
+              "type": "boolean",
+              "default": true
+            }
+          },
+          "required": [
+            "week",
+            "action"
+          ],
+          "additionalProperties": false,
+          "$schema": "http://json-schema.org/draft-07/schema#"
+        },
+        "outputSchema": null
+      },
+      {
+        "name": "recalculate_deal_hours",
+        "title": "Recalculate a deal's hour totals",
+        "description": "A deal's pre-signing and post-signing hours cannot be typed in directly: the app calculates them as the sum of the deal's weekly entries. This tool brings the stored totals back in line with the logged entries when they have drifted. It refuses (and changes nothing) when the deal has no logged weekly entries, so older totals entered before weekly logging are never wiped. Defaults to dry_run=true (preview only); pass dry_run=false to save. The old and new totals are recorded in the deal's activity and audit history. To change the totals themselves, add or edit weekly entries with write_deal_hours.",
+        "annotations": {
+          "readOnlyHint": false,
+          "destructiveHint": false,
+          "idempotentHint": true,
+          "openWorldHint": false
+        },
+        "inputSchema": {
+          "type": "object",
+          "properties": {
+            "deal_id": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "dry_run": {
+              "type": "boolean",
+              "default": true
+            }
+          },
+          "required": [
+            "deal_id"
+          ],
+          "additionalProperties": false,
+          "$schema": "http://json-schema.org/draft-07/schema#"
+        },
+        "outputSchema": null
+      },
+      {
+        "name": "list_deals_missing_hours",
+        "title": "List deals missing hours for a week",
+        "description": "Deals still missing hours from the signed-in user for a week, using the same list as the Hours per Deal task: every open deal (not Closed Won / Closed Lost) in the workspace's Active Pipeline, excluding test deals, with no weekly entry from you that week. Also returns the deals you have already logged that week (pre/post-signing hours) and your weekly submission status. week is any date in the week (default: the current week).",
+        "annotations": {
+          "readOnlyHint": true,
+          "idempotentHint": true,
+          "openWorldHint": false
+        },
+        "inputSchema": {
+          "type": "object",
+          "properties": {
+            "week": {
+              "type": "string",
+              "pattern": "^\\d{4}-\\d{2}-\\d{2}$",
+              "description": "Any date in the week; default is the current week."
+            },
+            "company_id": {
+              "type": "string",
+              "format": "uuid",
+              "description": "Workspace id; default is every workspace you belong to."
             }
           },
           "additionalProperties": false,

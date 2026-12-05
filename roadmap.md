@@ -1,5 +1,11 @@
 # Roadmap
 
+## Deal hours connector
+- [x] Nine hours tools (get_deal_hours, write_deal_hours, delete_deal_hours, log_task_time, delete_task_time, get_weekly_hours_submission, update_weekly_hours_submission, recalculate_deal_hours, list_deals_missing_hours); weekly_time_entries added to describe_schema. No notes field (James's choice); missing hours = open Active Pipeline deals.
+- [x] Isolated database assertions (preview, own-entry-only, other workspace, idempotent retry, legacy-total guard, all-or-nothing) and connector unit tests.
+- [ ] Publish the app and refresh the Claude connector — requires user publication; hosted tools and a saved write on a real test deal are unverified (5th Line has no test deal, and saving hours emails the deal owner).
+- [ ] Not supported (app has no such action): editing a task time entry, typing pre/post-signing totals directly, changing another person's hours.
+
 ## Dashboard tile connector: Other Metrics and Lender Intelligence
 - [x] get_dashboard_tile_values returns the Debt Advisory Other Metrics section and a lender-intelligence dashboard (Active Lenders, New Qualified Lenders), with section on every tile; shared calculations with the pages.
 - [x] Lender Intelligence page now reads all rows (was capped at 1,000): 2026 YTD Active Lenders 16 → 105, Deals Sent 3 → 17; connector and page match in the signed-in preview.

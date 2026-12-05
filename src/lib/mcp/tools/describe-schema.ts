@@ -22,6 +22,8 @@ const EXTRA_TABLES = [
   "deal_pipeline_configs",
   "funding_source_acquisition_plans",
   "lender_master_note_history",
+  "weekly_time_entries",
+  "mcp_hours_write_log",
 ] as const;
 
 const DESCRIBABLE = Array.from(new Set<string>([...INSIGHTS_DATASETS, ...EXTRA_TABLES])).sort();
