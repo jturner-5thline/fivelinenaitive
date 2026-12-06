@@ -1,0 +1,1 @@
+- Distressed Debt closed/on-hold stage ids map to generic ones via `genericStageId` (src/lib/distressedDebtPipeline.ts; same ids in the suppression DB functions and stale-alert functions) — why: checks compare generic ids.
