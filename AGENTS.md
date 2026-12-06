@@ -5,7 +5,7 @@
 
 - KB export: `kb-export-pull` (x-export-key auth, verify_jwt=false) calls three service_role-only RPCs `fn_kb_export_*` with the tenant hardcoded in SQL — why: the tenant must never be caller-controlled and no browser/user role may read the export.
 - Distressed Debt pipeline (5th Line only, deal_class='distressed') is fully isolated: UI uses allowedMoveTargets() and a DB trigger blocks pipeline_id moves in/out — why: user requires deals never switch into or out of it.
-- Distressed Debt closed / on-hold stage ids map to the generic ones through `genericStageId` in `src/lib/distressedDebtPipeline.ts` (same ids listed in the notification-suppression DB functions, check-stale-deals and notification-engine); new deals default to `DISTRESSED_DEFAULT_STAGE_ID` — why: closed/on-hold checks compare generic ids, and On Hold is listed first but must not be the starting stage.
+- Distressed Debt closed/on-hold stage ids map to generic ones via `genericStageId` (src/lib/distressedDebtPipeline.ts; same ids in the suppression DB functions and stale-alert functions) — why: checks compare generic ids.
 
 - Deal Activity calendar reads use the authenticated deal-team-calendar-events endpoint scoped to verified deal-company membership, not the caller-only mirror or email-domain grouping — why: all connected teammates must contribute without cross-tenant access.
 - Calendar provider reads have one bounded deadline per owner and settle independently with explicit partial-data warnings — why: a slow owner must not discard other calendars or exceed the request idle limit.
