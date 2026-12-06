@@ -151,7 +151,7 @@ export default defineTool({
           ...base,
           ...(dryRun && !res.idempotent_replay ? {
             note: "Preview only: the deal was built inside a transaction and rolled back, so nothing was saved and no emails, webhooks, workflows or follow-ups were queued. The id and timestamps are illustrative.",
-            post_create_effects_planned: ["user activity log", "new_deal workflows", "HubSpot deal sync", "Outstanding Items (Active Pipeline deal-type rounds)", "data-room checklist", "Outstanding Items (deal-type or Standard Checklist)", "Demo-tenant funding-source seed (Demo Access only)"],
+            post_create_effects_planned: ["user activity log", "new_deal workflows", "HubSpot deal sync", "Outstanding Items (Active Pipeline deal-type rounds)", "data-room checklist", "Outstanding Items (deal-type or Standard Checklist; Distressed Debt deals get only their Needs List + Q&A)", "Demo-tenant funding-source seed (Demo Access only)"],
           } : {}),
         }, { created: false, dry_run: dryRun, idempotent_replay: !!res.idempotent_replay, deal_id: (deal?.id as string) ?? (res.deal_id as string) ?? null });
       }

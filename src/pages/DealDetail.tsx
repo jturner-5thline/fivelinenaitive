@@ -5142,7 +5142,7 @@ export default function DealDetail() {
                                   await checklistPhaseControls.refresh();
                                   toast({ title: result.inserted > 0 ? 'Checklist applied' : 'Nothing to add', description: result.inserted > 0 ? `Added ${result.inserted} items from ${result.sourceLabel}.` : 'No new checklist items to add.' });
                                 }}
-                                phaseControls={checklistPhaseControls}
+                                phaseControls={isDistressedDeal ? undefined : checklistPhaseControls}
                               />
                           );
                           const openItemsWidget = (!isNaitiveDeal && !isProjectsDeal && widgetVis.openItems) ? (

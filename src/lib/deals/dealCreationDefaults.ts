@@ -8,6 +8,7 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { addDays } from 'date-fns';
 import { findMatchingConfig, parseChecklistConfig, type DefaultChecklistConfigV2 } from './checklistConfig';
+import { applyDistressedDebtOpenItemsWith } from '../distressedDebtOpenItems';
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 type Sb = SupabaseClient<any, any, any>;
@@ -473,7 +474,7 @@ export function isNdaNeedsListSentStage(stage: string | null | undefined): boole
  * description and by `source_metadata.source_item_key`).
  */
 
-export type ChecklistSource = 'deal_type' | 'standard' | 'none';
+export type ChecklistSource = 'deal_type' | 'standard' | 'pipeline' | 'none';
 
 export interface ApplyChecklistResult {
   inserted: number;
@@ -574,6 +575,16 @@ export async function applyDefaultChecklistToOutstandingItemsWith(
   userId: string,
   phase: ChecklistPhase = 1,
 ): Promise<ApplyChecklistResult> {
+  // Distressed Debt deals get ONLY their own Needs List + Q&A, never the
+  // deal-type or Standard Checklist items (and no Phase 2/3 additions).
+  const { data: dealRow } = await sb.from('deals').select('deal_class, created_at').eq('id', dealId).maybeSingle();
+  if (dealRow?.deal_class === 'distressed') {
+    if (phase !== 1) return { inserted: 0, source: 'none', sourceLabel: '' };
+    const r = await applyDistressedDebtOpenItemsWith(sb, dealId, userId, dealRow.created_at ? new Date(dealRow.created_at) : new Date());
+    if (r.error) console.error('[applyDefaultChecklist] Distressed Debt items failed:', r.error);
+    return { inserted: r.inserted, source: 'pipeline', sourceLabel: 'Distressed Debt Needs List & Q&A' };
+  }
+
   // 1. Deal-Type config first — only for Phase 1 (Initial Items round).
   if (phase === 1) {
   for (const dt of dealTypes) {

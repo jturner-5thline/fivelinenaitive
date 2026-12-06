@@ -12162,7 +12162,7 @@
       {
         "name": "list_outstanding_items",
         "title": "List Open Items",
-        "description": "Read full deal Open Items rows ordered by position. open_only excludes items both Received and Submitted (the current Open Items tab itself includes completed items). Archived rows are excluded by default. lender_id is deal_lenders.id. Use offset/next_offset to page through all results.",
+        "description": "Read full deal Open Items rows ordered by position. open_only excludes items both Received and Submitted (the current Open Items tab itself includes completed items). Archived rows are excluded by default. lender_id is deal_lenders.id. Use offset/next_offset to page through all results. Each item has `group`: 'Needs List' or 'Q&A' for the starting items of Distressed Debt deals (stored in source_metadata.item_group), otherwise null.",
         "annotations": {
           "readOnlyHint": true,
           "idempotentHint": true,

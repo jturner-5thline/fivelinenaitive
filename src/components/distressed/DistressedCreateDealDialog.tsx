@@ -10,6 +10,7 @@ import { FIFTH_LINE_COMPANY_ID } from '@/hooks/useNaitivePipelineAccess';
 import { parseAmountToNumber, formatAmountWithCommas } from '@/utils/currencyFormat';
 import { CurrentLenderPicker } from './CurrentLenderPicker';
 import { DISTRESSED_DEAL_CLASS, DISTRESSED_DEFAULT_STAGE_ID } from '@/lib/distressedDebtPipeline';
+import { applyDistressedDebtOpenItemsWith } from '@/lib/distressedDebtOpenItems';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import {
   DISTRESSED_DEAL_SIZE_LABEL, DISTRESSED_DEFAULT_FEE_PERCENT, DISTRESSED_FEE_LABEL, DISTRESSED_FIELDS, type DistressedFieldDef,
@@ -50,7 +51,7 @@ export function DistressedCreateDealDialog({ pipelineId, onCreated, trigger }: P
     for (const f of DISTRESSED_FIELDS) extraColumns[f.dbColumn] = parseDistressedFieldInput(f, extra[f.key] ?? '');
     setSaving(true);
     const { data: { user } } = await supabase.auth.getUser();
-    const { error } = await supabase.from('deals').insert({
+    const { data: created, error } = await supabase.from('deals').insert({
       company: company.trim(),
       value: parseAmountToNumber(amount) || 0,
       deal_owner: owner.trim() || null,
@@ -65,10 +66,17 @@ export function DistressedCreateDealDialog({ pipelineId, onCreated, trigger }: P
       success_fee_percent: feeNumber,
       ...extraColumns,
       user_id: user?.id,
-    } as any);
+    } as any).select('id, created_at').single();
+    if (error) { setSaving(false); toast.error(error.message); return; }
+    // Starting Open Items for this pipeline: Needs List + Q&A.
+    let itemsError: string | null = null;
+    if (created?.id && user?.id) {
+      const r = await applyDistressedDebtOpenItemsWith(supabase, created.id, user.id, created.created_at ? new Date(created.created_at) : new Date());
+      itemsError = r.error;
+    }
     setSaving(false);
-    if (error) { toast.error(error.message); return; }
-    toast.success('Deal created');
+    if (itemsError) toast.warning('Deal created, but the starting open items could not be added. Use Apply Checklist on the deal to add them.');
+    else toast.success('Deal created');
     reset();
     setOpen(false);
     onCreated();

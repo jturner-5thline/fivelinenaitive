@@ -1891,17 +1891,17 @@ function resolveSystemStageType(stage) {
   }
   const candidates = [stage.id, stage.label].filter(Boolean);
   for (const raw of candidates) {
-    const norm3 = normalizeStageLabel(raw);
-    if (!norm3) continue;
-    if (STAGE_ALIASES[norm3]) return STAGE_ALIASES[norm3];
-    const dashed = norm3.replace(/\s+/g, "-");
+    const norm4 = normalizeStageLabel(raw);
+    if (!norm4) continue;
+    if (STAGE_ALIASES[norm4]) return STAGE_ALIASES[norm4];
+    const dashed = norm4.replace(/\s+/g, "-");
     if (SYSTEM_STAGE_TYPES.includes(dashed)) return dashed;
   }
   for (const raw of candidates) {
-    const norm3 = normalizeStageLabel(raw);
-    if (!norm3) continue;
+    const norm4 = normalizeStageLabel(raw);
+    if (!norm4) continue;
     for (const [alias, type] of Object.entries(STAGE_ALIASES)) {
-      if (norm3.includes(alias) || alias.includes(norm3)) return type;
+      if (norm4.includes(alias) || alias.includes(norm4)) return type;
     }
   }
   return null;
@@ -8283,6 +8283,79 @@ function findMatchingConfig(configs, dealTypeText) {
   }) || null;
 }
 
+// src/lib/distressedDebtOpenItems.ts
+init_define_import_meta_env();
+var OPEN_ITEM_GROUP_NEEDS_LIST = "Needs List";
+var OPEN_ITEM_GROUP_QA = "Q&A";
+var DISTRESSED_OPEN_ITEMS_SOURCE_TYPE = "distressed_debt_default";
+var NEEDS_LIST = [
+  ["pitch-deck", "Pitch Deck or Executive Summary"],
+  ["monthly-pl-projections", "Monthly P&L Projections"],
+  ["monthly-bs-cf-projections", "Monthly BS OR CF Projections"],
+  ["ytd-financials", "YTD Financials (P&L and BS by Month to date)"],
+  ["prior-two-years-financials", (y) => `${y - 2} & ${y - 1} Financials (Monthly P&L and BS)`],
+  ["mrr-by-customer", "MRR by Customer by Month"],
+  ["org-chart", "Org Chart"],
+  ["loan-docs", "Loan Docs (loan agreement and note, amendments, forbearance or waiver letters, notice of default)"],
+  ["compliance-certificates", "Compliance Certificates"],
+  ["borrowing-base-reports", "Borrowing Base Reports, if any"],
+  ["cap-table", "Cap Table"],
+  ["debt-schedule", "Debt Schedule (all debt, including insider loans)"]
+];
+var QA_LIST = [
+  ["qa-maturity-date", "Maturity date of the loan?"],
+  ["qa-lien-position", "Lien position (first lien or not)?"],
+  ["qa-default-details", "Default details: waived or under forbearance? Default interest charged? What rights does the lender retain?"],
+  ["qa-sell-below-face", "Will the lender sell below face value, and what is their lowest price?"],
+  ["qa-revenue-growth", "Revenue growth (YoY)?"],
+  ["qa-gross-retention", "Gross retention?"],
+  ["qa-largest-customer", "Largest customer as % of revenue?"],
+  ["qa-path-to-control", "Path to control: who owns the equity, is there a share pledge, founder- vs investor-owned?"],
+  ["qa-latest-financials-date", "Date of the latest financials?"],
+  ["qa-revenue-verified", "Has revenue been verified against bank records?"],
+  ["qa-sales-agent", "Is there a sales agent / intermediary (e.g. Resolute)? Who?"]
+];
+function buildDistressedOpenItems(createdAt = /* @__PURE__ */ new Date()) {
+  const year = createdAt.getFullYear();
+  return [
+    ...NEEDS_LIST.map(([key, label]) => ({ key, group: OPEN_ITEM_GROUP_NEEDS_LIST, label: typeof label === "function" ? label(year) : label })),
+    ...QA_LIST.map(([key, label]) => ({ key, group: OPEN_ITEM_GROUP_QA, label }))
+  ];
+}
+function openItemGroup(sourceMetadata) {
+  const g = sourceMetadata?.item_group;
+  return typeof g === "string" && g.trim() ? g : null;
+}
+var norm3 = (t) => String(t ?? "").toLowerCase().replace(/\s+/g, " ").trim();
+async function applyDistressedDebtOpenItemsWith(sb, dealId, userId, createdAt = /* @__PURE__ */ new Date()) {
+  const { data: existing, error: readError } = await sb.from("outstanding_items").select("description, source_metadata, position").eq("deal_id", dealId);
+  if (readError) return { inserted: 0, skipped: 0, error: readError.message };
+  const keys = /* @__PURE__ */ new Set();
+  const descriptions = /* @__PURE__ */ new Set();
+  let nextPosition = 0;
+  for (const e of existing || []) {
+    descriptions.add(norm3(e.description));
+    if (e.source_metadata?.source_type === DISTRESSED_OPEN_ITEMS_SOURCE_TYPE && e.source_metadata.source_item_key) keys.add(String(e.source_metadata.source_item_key));
+    if (typeof e.position === "number") nextPosition = Math.max(nextPosition, e.position + 1);
+  }
+  const status = JSON.stringify({ received: false, approved: false, deliveredToLenders: [], requestedBy: ["5th Line"] });
+  const rows = buildDistressedOpenItems(createdAt).filter((i) => !keys.has(i.key) && !descriptions.has(norm3(i.label))).map((i, idx) => ({
+    deal_id: dealId,
+    description: i.label,
+    status,
+    user_id: userId,
+    priority: "normal",
+    position: nextPosition + idx,
+    notes: `Auto-created from Distressed Debt defaults \u2014 ${i.group}`,
+    source_metadata: { source_type: DISTRESSED_OPEN_ITEMS_SOURCE_TYPE, source_item_key: i.key, item_group: i.group }
+  }));
+  const skipped = NEEDS_LIST.length + QA_LIST.length - rows.length;
+  if (!rows.length) return { inserted: 0, skipped, error: null };
+  const { error } = await sb.from("outstanding_items").insert(rows);
+  if (error) return { inserted: 0, skipped, error: error.message };
+  return { inserted: rows.length, skipped, error: null };
+}
+
 // src/lib/deals/dealCreationDefaults.ts
 async function loadDefaultMilestones(sb, companyId) {
   try {
@@ -8520,6 +8593,13 @@ function isFinalCreditItemsStage(stage) {
   return FINAL_CREDIT_ITEMS_SLUGS.has(stage.toLowerCase().trim());
 }
 async function applyDefaultChecklistToOutstandingItemsWith(sb, dealId, dealTypes, companyId, userId, phase = 1) {
+  const { data: dealRow } = await sb.from("deals").select("deal_class, created_at").eq("id", dealId).maybeSingle();
+  if (dealRow?.deal_class === "distressed") {
+    if (phase !== 1) return { inserted: 0, source: "none", sourceLabel: "" };
+    const r = await applyDistressedDebtOpenItemsWith(sb, dealId, userId, dealRow.created_at ? new Date(dealRow.created_at) : /* @__PURE__ */ new Date());
+    if (r.error) console.error("[applyDefaultChecklist] Distressed Debt items failed:", r.error);
+    return { inserted: r.inserted, source: "pipeline", sourceLabel: "Distressed Debt Needs List & Q&A" };
+  }
   if (phase === 1) {
     for (const dt of dealTypes) {
       const r = await autoPopulateOutstandingItemsWith(sb, dealId, [dt], companyId, userId, "initial items");
@@ -8989,7 +9069,7 @@ async function runPostCreateEffects(sb, userId, companyId, deal, dealTypes) {
     }
     return dealTypes.length ? { detail: { items: count } } : { status: "skipped", detail: "No deal types." };
   });
-  await step(results, "Outstanding Items (deal-type or Standard Checklist)", async () => {
+  await step(results, "Outstanding Items (deal-type or Standard Checklist; Distressed Debt deals get only their Needs List + Q&A)", async () => {
     const r = await applyDefaultChecklistToOutstandingItemsWith(sb, dealId, dealTypes, companyId, userId);
     return { detail: r };
   });
@@ -9156,7 +9236,7 @@ var create_deal_default = defineTool57({
           ...base,
           ...dryRun && !res.idempotent_replay ? {
             note: "Preview only: the deal was built inside a transaction and rolled back, so nothing was saved and no emails, webhooks, workflows or follow-ups were queued. The id and timestamps are illustrative.",
-            post_create_effects_planned: ["user activity log", "new_deal workflows", "HubSpot deal sync", "Outstanding Items (Active Pipeline deal-type rounds)", "data-room checklist", "Outstanding Items (deal-type or Standard Checklist)", "Demo-tenant funding-source seed (Demo Access only)"]
+            post_create_effects_planned: ["user activity log", "new_deal workflows", "HubSpot deal sync", "Outstanding Items (Active Pipeline deal-type rounds)", "data-room checklist", "Outstanding Items (deal-type or Standard Checklist; Distressed Debt deals get only their Needs List + Q&A)", "Demo-tenant funding-source seed (Demo Access only)"]
           } : {}
         }, { created: false, dry_run: dryRun, idempotent_replay: !!res.idempotent_replay, deal_id: deal?.id ?? res.deal_id ?? null });
       }
@@ -15404,13 +15484,13 @@ var NORMALIZED_ALIAS_MAP = (() => {
 })();
 function resolveCategoryAlias(category) {
   if (CATEGORY_ALIASES[category]) return CATEGORY_ALIASES[category];
-  const norm3 = normalizeCategoryKey(category);
-  if (NORMALIZED_ALIAS_MAP[norm3]) return NORMALIZED_ALIAS_MAP[norm3];
+  const norm4 = normalizeCategoryKey(category);
+  if (NORMALIZED_ALIAS_MAP[norm4]) return NORMALIZED_ALIAS_MAP[norm4];
   for (const c of CASH_OUT_CATEGORIES) {
-    if (normalizeCategoryKey(c) === norm3) return c;
+    if (normalizeCategoryKey(c) === norm4) return c;
   }
   for (const c of CASH_IN_CATEGORIES) {
-    if (normalizeCategoryKey(c) === norm3) return c;
+    if (normalizeCategoryKey(c) === norm4) return c;
   }
   return category;
 }
@@ -17390,7 +17470,7 @@ var outstandingUpdateFields = {
 var list_outstanding_items_default = defineTool133({
   name: "list_outstanding_items",
   title: "List Open Items",
-  description: "Read full deal Open Items rows ordered by position. open_only excludes items both Received and Submitted (the current Open Items tab itself includes completed items). Archived rows are excluded by default. lender_id is deal_lenders.id. Use offset/next_offset to page through all results.",
+  description: "Read full deal Open Items rows ordered by position. open_only excludes items both Received and Submitted (the current Open Items tab itself includes completed items). Archived rows are excluded by default. lender_id is deal_lenders.id. Use offset/next_offset to page through all results. Each item has `group`: 'Needs List' or 'Q&A' for the starting items of Distressed Debt deals (stored in source_metadata.item_group), otherwise null.",
   inputSchema: {
     deal_id: z139.string().uuid(),
     lender_id: z139.string().uuid().optional(),
@@ -17406,7 +17486,10 @@ var list_outstanding_items_default = defineTool133({
     const denied = requireAuth(ctx);
     if (denied) return denied;
     const { data, error } = await supabaseForUser(ctx).rpc("mcp_list_outstanding_items", { p_deal_id: input.deal_id, p_filters: input });
-    return error ? errorResult(error.message) : textResult(data);
+    if (error) return errorResult(error.message);
+    const payload = data;
+    if (payload && Array.isArray(payload.items)) payload.items = payload.items.map((i) => ({ ...i, group: openItemGroup(i.source_metadata) }));
+    return textResult(payload);
   }
 });
 

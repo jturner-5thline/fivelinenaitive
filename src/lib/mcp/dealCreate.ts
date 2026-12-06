@@ -307,7 +307,7 @@ export async function runPostCreateEffects(sb: SupabaseClient, userId: string, c
     }
     return dealTypes.length ? { detail: { items: count } } : { status: "skipped", detail: "No deal types." };
   });
-  await step(results, "Outstanding Items (deal-type or Standard Checklist)", async () => {
+  await step(results, "Outstanding Items (deal-type or Standard Checklist; Distressed Debt deals get only their Needs List + Q&A)", async () => {
     const r = await applyDefaultChecklistToOutstandingItemsWith(sb, dealId, dealTypes, companyId, userId);
     return { detail: r };
   });

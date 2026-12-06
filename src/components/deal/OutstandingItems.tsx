@@ -57,7 +57,7 @@ export const isFullyDelivered = (item: OutstandingItem): boolean => {
 };
 
 type KanbanStage = 'requested' | 'received' | 'approved';
-type GroupBy = 'none' | 'requester' | 'status' | 'priority';
+type GroupBy = 'none' | 'requester' | 'status' | 'priority' | 'list';
 
 const KANBAN_STAGES: { key: KanbanStage; label: string; color: string }[] = [
   { key: 'requested', label: 'Requested', color: 'bg-amber-500' },
@@ -490,6 +490,9 @@ export function OutstandingItems({ items, isLoading = false, lenderNames, compan
         case 'priority':
           key = PRIORITY_CONFIG[item.priority].label;
           break;
+        case 'list':
+          key = item.group || 'Other';
+          break;
         default:
           key = 'Other';
       }
@@ -695,6 +698,11 @@ export function OutstandingItems({ items, isLoading = false, lenderNames, compan
                   <span className="flex items-center gap-1 text-emerald-600">
                     <Check className="h-3 w-3" />
                     Completed {format(new Date(item.completedAt), 'MMM d, yyyy')}
+                  </span>
+                )}
+                {item.group && (
+                  <span data-testid="open-item-group" className="shrink-0 rounded border border-border px-1.5 text-[10px] font-semibold uppercase tracking-wider text-primary">
+                    {item.group}
                   </span>
                 )}
                 {item.eta ? (
@@ -940,6 +948,7 @@ export function OutstandingItems({ items, isLoading = false, lenderNames, compan
                     { value: 'requester', label: 'By requester' },
                     { value: 'status', label: 'By status' },
                     { value: 'priority', label: 'By priority' },
+                    ...(items.some(i => i.group) ? [{ value: 'list', label: 'By list' }] : []),
                   ] as { value: GroupBy; label: string }[]).map(opt => (
                     <Button
                       key={opt.value}

@@ -2,6 +2,7 @@ import { useState, useEffect, useCallback } from 'react';
 import { supabase } from '@/integrations/supabase/client';
 import { useAuth } from '@/contexts/AuthContext';
 import { toast } from '@/hooks/use-toast';
+import { openItemGroup } from '@/lib/distressedDebtOpenItems';
 
 export type ItemPriority = 'urgent' | 'high' | 'normal';
 
@@ -21,6 +22,8 @@ export interface OutstandingItem {
   priority: ItemPriority;
   assignedTo?: string;
   position: number;
+  /** List the item belongs to (e.g. "Needs List" / "Q&A" on Distressed Debt deals). */
+  group?: string;
 }
 
 interface DbOutstandingItem {
@@ -37,6 +40,7 @@ interface DbOutstandingItem {
   priority: string;
   assigned_to: string | null;
   position: number;
+  source_metadata?: unknown;
 }
 
 // Parse status string to get received/approved/delivered state
@@ -112,6 +116,7 @@ export function useOutstandingItems(dealId: string | undefined) {
           priority: (dbItem.priority as ItemPriority) || 'normal',
           assignedTo: dbItem.assigned_to || undefined,
           position: dbItem.position,
+          group: openItemGroup(dbItem.source_metadata) || undefined,
         };
       });
 
