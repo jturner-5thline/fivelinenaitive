@@ -3,7 +3,7 @@ import { supabase } from '@/integrations/supabase/client';
 import type { Deal } from '@/types/deal';
 import type { DealStageOption } from '@/contexts/DealStagesContext';
 import { FIFTH_LINE_COMPANY_ID } from '@/hooks/useNaitivePipelineAccess';
-import { DISTRESSED_DEBT_PIPELINE_NAME, DISTRESSED_DEBT_STAGES } from '@/lib/distressedDebtPipeline';
+import { DISTRESSED_DEBT_PIPELINE_NAME, DISTRESSED_DEBT_STAGES, DISTRESSED_DEFAULT_STAGE_ID } from '@/lib/distressedDebtPipeline';
 
 export function useDistressedDebtPipelineData() {
   const [pipelineId, setPipelineId] = useState<string | null>(null);
@@ -53,7 +53,7 @@ export function useDistressedDebtPipelineData() {
       name: d.company || d.name || '',
       company: d.company || '',
       narrative: d.narrative || undefined,
-      stage: d.stage || DISTRESSED_DEBT_STAGES[0].id,
+      stage: d.stage || DISTRESSED_DEFAULT_STAGE_ID,
       status: d.status ?? null,
       engagementType: d.engagement_type || 'advisory',
       manager: d.manager || '',

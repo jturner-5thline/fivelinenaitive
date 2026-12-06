@@ -6815,6 +6815,22 @@ var list_calendar_meetings_default = defineTool53({
 init_define_import_meta_env();
 import { defineTool as defineTool54 } from "npm:@lovable.dev/mcp-js@3.0.0";
 import { z as z59 } from "npm:zod@^3.23.0";
+
+// src/lib/distressedDebtPipeline.ts
+init_define_import_meta_env();
+var DISTRESSED_DEBT_PIPELINE_NAME = "Distressed Debt";
+var DISTRESSED_STAGE_EQUIVALENTS = {
+  "dd-on-hold": "on-hold",
+  "dd-closed-won": "closed-won",
+  "dd-closed-lost": "closed-lost"
+};
+var DISTRESSED_ON_HOLD_STAGE_ID = "dd-on-hold";
+var DISTRESSED_SUPPRESSED_STAGE_IDS = Object.keys(DISTRESSED_STAGE_EQUIVALENTS);
+function isDistressedDebtPipeline(p) {
+  return (p?.name || "").trim().toLowerCase() === DISTRESSED_DEBT_PIPELINE_NAME.toLowerCase();
+}
+
+// src/lib/mcp/tools/list-pipelines.ts
 var list_pipelines_default = defineTool54({
   name: "list_pipelines",
   title: "List pipelines",
@@ -6862,11 +6878,12 @@ var list_pipelines_default = defineTool54({
         const s2 = `${r.status ?? ""} ${r.stage ?? ""}`.toLowerCase();
         return s2.includes("closed") || s2.includes("lost") || s2.includes("dead");
       };
+      const isOnHold = (r) => !!r.on_hold || r.stage === DISTRESSED_ON_HOLD_STAGE_ID;
       const bucket2 = (subset) => ({
         deal_count: subset.length,
-        on_hold_deal_count: subset.filter((r) => r.on_hold).length,
+        on_hold_deal_count: subset.filter((r) => isOnHold(r)).length,
         closed_deal_count: subset.filter((r) => isClosed(r)).length,
-        active_deal_count: subset.filter((r) => !r.on_hold && !isClosed(r)).length
+        active_deal_count: subset.filter((r) => !isOnHold(r) && !isClosed(r)).length
       });
       for (const p of pipelines) {
         const subset = kept.filter((r) => r.pipeline_id === p.id);
@@ -6894,7 +6911,7 @@ var list_pipelines_default = defineTool54({
       pipelines,
       unassigned_deals: unassigned,
       excluded_test_deals: include_deal_counts ? excludedTestDeals : null,
-      notes: include_deal_counts ? "Counts exclude global test deals; 'closed' is inferred from status/stage text containing closed/lost/dead." : null
+      notes: include_deal_counts ? "Counts exclude global test deals; 'closed' is inferred from status/stage text containing closed/lost/dead; 'on hold' is the deal's on-hold flag, or the Distressed Debt pipeline's On Hold stage." : null
     };
     return textResult(payload, payload);
   }
@@ -8667,7 +8684,8 @@ function resolveStage2(pipeline, requested, defaultStageId) {
   const stages = stagesOf(pipeline);
   if (!stages.length) return { error: { field: "stage", message: `Pipeline "${pipeline.name}" has no stages.` } };
   if (requested === void 0) {
-    return { stage: stages.find((s2) => s2.id === defaultStageId) ?? stages[0] };
+    const first = isDistressedDebtPipeline(pipeline) ? stages.find((s2) => s2.id !== DISTRESSED_ON_HOLD_STAGE_ID) ?? stages[0] : stages[0];
+    return { stage: stages.find((s2) => s2.id === defaultStageId) ?? first };
   }
   const want = requested.trim().toLowerCase();
   const hit = stages.find((s2) => s2.id === requested.trim()) ?? stages.find((s2) => s2.id.toLowerCase() === want) ?? stages.find((s2) => s2.label.trim().toLowerCase() === want);

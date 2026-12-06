@@ -41,6 +41,10 @@ export const EXCLUDED_DEAL_STATUSES_NORMALIZED = new Set<string>([
   'closed-lost',
   'closed_lost',
   'lost',
+  // Distressed Debt pipeline equivalents
+  'dd-on-hold',
+  'dd-closed-won',
+  'dd-closed-lost',
 ]);
 
 function norm(value: unknown): string {

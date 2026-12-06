@@ -56,6 +56,8 @@ const HARD_SUPPRESSED_DEAL_STATES = new Set<string>([
   'closed lost', 'closed-lost', 'closed_lost', 'lost',
   'funded', 'funded / invoiced', 'funded-invoiced', 'funded_invoiced',
   'in due diligence', 'in-due-diligence', 'in_due_diligence',
+  // Distressed Debt pipeline equivalents
+  'dd-on-hold', 'dd-closed-won', 'dd-closed-lost',
 ]);
 
 function normState(v: unknown): string {

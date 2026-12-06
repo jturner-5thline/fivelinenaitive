@@ -22,6 +22,8 @@ const HARD_SUPPRESSED_DEAL_STATES = new Set<string>([
   'on hold', 'on-hold', 'on_hold',
   'closed won', 'closed-won', 'closed_won', 'won',
   'closed lost', 'closed-lost', 'closed_lost', 'lost',
+  // Distressed Debt pipeline equivalents
+  'dd-on-hold', 'dd-closed-won', 'dd-closed-lost',
 ]);
 
 function normState(v: string | null | undefined): string {
@@ -93,6 +95,7 @@ const DEFAULT_CONFIG: StaleAlertConfig = {
     'on_hold', 'on-hold', 'on hold',
     'closed_won', 'closed-won', 'closed won', 'won',
     'closed_lost', 'closed-lost', 'closed lost', 'lost',
+    'dd-on-hold', 'dd-closed-won', 'dd-closed-lost',
     'in_development',
   ],
   allowed_pipeline_ids: null,

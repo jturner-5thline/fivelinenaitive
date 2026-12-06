@@ -9,6 +9,7 @@
  *   - Deals belonging to the "In Development" pipeline
  */
 import type { Deal } from '@/types/deal';
+import { genericStageId } from '@/lib/distressedDebtPipeline';
 
 const INACTIVE_STAGES = new Set<string>([
   'closed-won',
@@ -39,11 +40,13 @@ export function getDealInactiveReason(
 ): InactiveReason {
   if (!deal) return null;
   if (deal.status === 'archived') return 'archived';
-  if (deal.stage === 'closed-won') return 'closed-won';
-  if (deal.stage === 'closed-lost') return 'closed-lost';
-  if (deal.stage === 'funded-invoiced') return 'funded';
-  if (deal.stage === 'on-hold' || deal.status === 'on-hold') return 'on-hold';
-  if (deal.stage === 'in-due-diligence') return 'in-due-diligence';
+  // Distressed Debt closed / on-hold stages behave like the generic ones.
+  const stage = genericStageId(deal.stage);
+  if (stage === 'closed-won') return 'closed-won';
+  if (stage === 'closed-lost') return 'closed-lost';
+  if (stage === 'funded-invoiced') return 'funded';
+  if (stage === 'on-hold' || deal.status === 'on-hold') return 'on-hold';
+  if (stage === 'in-due-diligence') return 'in-due-diligence';
   if (pipelineName && INACTIVE_PIPELINE_NAMES.has(pipelineName.trim().toLowerCase())) {
     return 'in-development';
   }

@@ -2,6 +2,7 @@ import { defineTool } from "@lovable.dev/mcp-js";
 import { z } from "zod";
 import { supabaseForUser, requireAuth, textResult, errorResult } from "../supabase";
 import { isExcludedDealName } from "../insights";
+import { DISTRESSED_ON_HOLD_STAGE_ID } from "../../distressedDebtPipeline";
 
 type Stage = { id?: string; label?: string };
 
@@ -82,12 +83,14 @@ export default defineTool({
         const s = `${r.status ?? ""} ${r.stage ?? ""}`.toLowerCase();
         return s.includes("closed") || s.includes("lost") || s.includes("dead");
       };
+      // The on_hold flag, or the Distressed Debt pipeline's On Hold stage.
+      const isOnHold = (r: DealRow) => !!r.on_hold || r.stage === DISTRESSED_ON_HOLD_STAGE_ID;
 
       const bucket = (subset: DealRow[]) => ({
         deal_count: subset.length,
-        on_hold_deal_count: subset.filter((r) => r.on_hold).length,
+        on_hold_deal_count: subset.filter((r) => isOnHold(r)).length,
         closed_deal_count: subset.filter((r) => isClosed(r)).length,
-        active_deal_count: subset.filter((r) => !r.on_hold && !isClosed(r)).length,
+        active_deal_count: subset.filter((r) => !isOnHold(r) && !isClosed(r)).length,
       });
 
       for (const p of pipelines) {
@@ -120,7 +123,7 @@ export default defineTool({
       unassigned_deals: unassigned,
       excluded_test_deals: include_deal_counts ? excludedTestDeals : null,
       notes: include_deal_counts
-        ? "Counts exclude global test deals; 'closed' is inferred from status/stage text containing closed/lost/dead."
+        ? "Counts exclude global test deals; 'closed' is inferred from status/stage text containing closed/lost/dead; 'on hold' is the deal's on-hold flag, or the Distressed Debt pipeline's On Hold stage."
         : null,
     };
     return textResult(payload, payload as unknown as Record<string, unknown>);

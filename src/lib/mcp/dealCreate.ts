@@ -14,6 +14,7 @@ import { closestMatches } from "./fieldOptions";
 import { DEAL_OPTION_FIELDS, dealOptionList, loadDealSettings, validateDealOption, type DealOptionField, type DealSettings, type OptionFieldError } from "./dealFieldOptions";
 import { NAITIVE_MAX_WHY_NOT } from "../../config/naitivePipelineOptions";
 import { toHtml } from "./statusNotes";
+import { DISTRESSED_ON_HOLD_STAGE_ID, isDistressedDebtPipeline } from "../distressedDebtPipeline";
 
 const FIFTH_LINE_COMPANY_ID = "44556c46-9127-4b12-b14e-d6fee784afcf";
 
@@ -77,7 +78,9 @@ export function resolveStage(pipeline: PipelineRow, requested: string | undefine
   const stages = stagesOf(pipeline);
   if (!stages.length) return { error: { field: "stage", message: `Pipeline "${pipeline.name}" has no stages.` } };
   if (requested === undefined) {
-    return { stage: stages.find((s) => s.id === defaultStageId) ?? stages[0] };
+    // Distressed Debt lists On Hold first; a new deal there starts in the first working stage.
+    const first = isDistressedDebtPipeline(pipeline) ? stages.find((s) => s.id !== DISTRESSED_ON_HOLD_STAGE_ID) ?? stages[0] : stages[0];
+    return { stage: stages.find((s) => s.id === defaultStageId) ?? first };
   }
   const want = requested.trim().toLowerCase();
   const hit = stages.find((s) => s.id === requested.trim()) ?? stages.find((s) => s.id.toLowerCase() === want) ?? stages.find((s) => s.label.trim().toLowerCase() === want);

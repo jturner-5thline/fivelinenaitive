@@ -1,3 +1,4 @@
+import { genericStageId } from '@/lib/distressedDebtPipeline';
 import { finservDisplayAmount } from '@/lib/finservValue';
 import { TimeInStageText } from './TimeInStageBadge';
 import { useDealEngagementOptions } from '@/hooks/useDealEngagementOptions';
@@ -212,7 +213,7 @@ function DealCardImpl({ deal, onStatusChange, onMarkReviewed, onToggleFlag, flex
   const timeAgoSource = deal.notesUpdatedAt || deal.updatedAt;
   const timeAgoData = getTimeAgoData(timeAgoSource);
 
-  const isClosedOrArchived = deal.status === 'archived' || deal.stage === 'closed-lost';
+  const isClosedOrArchived = deal.status === 'archived' || genericStageId(deal.stage) === 'closed-lost';
 
   const notificationCount = useMemo(() => {
     if (isClosedOrArchived) return 0;

@@ -9,7 +9,7 @@ import { supabase } from '@/integrations/supabase/client';
 import { FIFTH_LINE_COMPANY_ID } from '@/hooks/useNaitivePipelineAccess';
 import { parseAmountToNumber, formatAmountWithCommas } from '@/utils/currencyFormat';
 import { CurrentLenderPicker } from './CurrentLenderPicker';
-import { DISTRESSED_DEAL_CLASS, DISTRESSED_DEBT_STAGES } from '@/lib/distressedDebtPipeline';
+import { DISTRESSED_DEAL_CLASS, DISTRESSED_DEFAULT_STAGE_ID } from '@/lib/distressedDebtPipeline';
 
 interface Props { pipelineId: string | null; onCreated: () => void; trigger: React.ReactNode }
 
@@ -35,7 +35,7 @@ export function DistressedCreateDealDialog({ pipelineId, onCreated, trigger }: P
       deal_owner: owner.trim() || null,
       manager: owner.trim() || '',
       narrative: narrative.trim() || null,
-      stage: DISTRESSED_DEBT_STAGES[0].id,
+      stage: DISTRESSED_DEFAULT_STAGE_ID,
       pipeline_id: pipelineId,
       company_id: FIFTH_LINE_COMPANY_ID,
       deal_class: DISTRESSED_DEAL_CLASS,

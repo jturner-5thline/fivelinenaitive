@@ -5,6 +5,7 @@
  * - On Hold (status = 'on-hold' / 'on_hold', or stage = 'on-hold' / 'on_hold')
  * - In the "In Development" pipeline
  */
+import { genericStageId } from '@/lib/distressedDebtPipeline';
 
 const IN_DEVELOPMENT_PIPELINE_NAMES = ['in development', 'in-development'];
 
@@ -15,7 +16,7 @@ export function isDealNotificationSuppressed(deal: {
   pipeline_name?: string | null;
 }): boolean {
   const status = (deal.status || '').toLowerCase();
-  const stage = (deal.stage || '').toLowerCase();
+  const stage = genericStageId((deal.stage || '').toLowerCase());
 
   if (status === 'archived' || status === 'on-hold' || status === 'on_hold') return true;
   if (stage === 'on-hold' || stage === 'on_hold') return true;
@@ -43,7 +44,7 @@ export function isDealNotificationSuppressedById(deal: {
   pipeline_id?: string | null;
 }): boolean {
   const status = (deal.status || '').toLowerCase();
-  const stage = (deal.stage || '').toLowerCase();
+  const stage = genericStageId((deal.stage || '').toLowerCase());
 
   if (status === 'archived' || status === 'on-hold' || status === 'on_hold') return true;
   if (stage === 'on-hold' || stage === 'on_hold') return true;
