@@ -19,7 +19,7 @@
       {
         "name": "create_deal",
         "title": "Create deal",
-        "description": "Create a NEW deal exactly as the app's Create Deal form does: same defaults (Active pipeline, the workspace default stage or the pipeline's first stage), the same default milestones, Outstanding Items and data-room checklists, workflows, HubSpot sync, notifications and webhooks. dry_run defaults to TRUE and returns the exact row, milestones, stage history, links and side effects without saving or notifying anyone; call again with dry_run:false after the user approves. Refuses when a deal with the same company name or alias exists (returns the matches) unless allow_duplicate:true. Pass idempotency_key so retries return the first result instead of creating twice. Option fields are validated against list_field_options (deals.*) with closest-match suggestions; allow_new_options:true saves an unlisted value for workspace-configurable lists without changing the list. Workspace and owner come from the signed-in user. Client contacts must already exist (create_contact first). Use update_deal for existing deals. Requires user approval.",
+        "description": "Create a NEW deal exactly as the app's Create Deal form does: same defaults (Active pipeline, the workspace default stage or the pipeline's first stage), the same default milestones, Outstanding Items and data-room checklists (Distressed Debt deals instead get no milestones, need no deal_type and always start with the Distressed Debt Needs List + Q&A items), workflows, HubSpot sync, notifications and webhooks. dry_run defaults to TRUE and returns the exact row, milestones, stage history, links and side effects without saving or notifying anyone; call again with dry_run:false after the user approves. Refuses when a deal with the same company name or alias exists (returns the matches) unless allow_duplicate:true. Pass idempotency_key so retries return the first result instead of creating twice. Option fields are validated against list_field_options (deals.*) with closest-match suggestions; allow_new_options:true saves an unlisted value for workspace-configurable lists without changing the list. Workspace and owner come from the signed-in user. Client contacts must already exist (create_contact first). Use update_deal for existing deals. Requires user approval.",
         "annotations": {
           "readOnlyHint": false,
           "destructiveHint": false,
@@ -3326,7 +3326,7 @@
       {
         "name": "update_deal",
         "title": "Update deal",
-        "description": "Update a deal's stage and/or high-level fields (value, closing_date, deal_owner, manager, narrative, is_flagged, flag_notes, notes = the Status Note box, replaced). Optional crm_company_id links an accessible CRM company in the same workspace, with atomic MCP deal activity and no-op identical retries. Optional pipeline_id requires stage (id or display label) from the accessible target pipeline in the same workspace; pipeline and stage update atomically with history and activity. Only fields you pass are changed; omitted new fields retain existing behavior. Distressed Debt deals also accept dd_sale_type, dd_total_debt, dd_default_status, dd_asking_price, dd_arr, dd_net_retention, dd_ebitda and dd_months_of_cash (null clears; rejected on other deals). Returns the updated deal with crm_company_id, pipeline_id, pipeline_name, stage and stage_label. Requires user approval.",
+        "description": "Update a deal's stage and/or high-level fields (value, closing_date, deal_owner, manager, narrative, is_flagged, flag_notes, notes = the Status Note box, replaced). Optional crm_company_id links an accessible CRM company in the same workspace, with atomic MCP deal activity and no-op identical retries. Optional pipeline_id requires stage (id or display label) from the accessible target pipeline in the same workspace; pipeline and stage update atomically with history and activity. Only fields you pass are changed; omitted new fields retain existing behavior. Distressed Debt deals also accept dd_sale_type, dd_total_debt, dd_default_status, dd_asking_price, dd_arr, dd_net_retention, dd_ebitda, dd_months_of_cash and success_fee_percent (Our Fee; null clears; all rejected on deals outside that pipeline; each change is written to the deal audit log). Returns the updated deal with crm_company_id, pipeline_id, pipeline_name, stage and stage_label. Requires user approval.",
         "annotations": {
           "readOnlyHint": false,
           "destructiveHint": false,
@@ -3499,6 +3499,19 @@
                 }
               ],
               "description": "Months of Cash."
+            },
+            "success_fee_percent": {
+              "anyOf": [
+                {
+                  "type": "number",
+                  "minimum": 0,
+                  "maximum": 100
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Our Fee in percentage points (3 = 3%). Distressed Debt deals only; null clears; logged in the deal audit log."
             }
           },
           "required": [

@@ -130,6 +130,19 @@ describe("create_deal tool", () => {
     const bad = parse(await invoke({ company: "Acme", pipeline_id: ACTIVE, deal_class: "distressed" }));
     expect(bad.field_errors[0].field).toBe("deal_class");
   });
+  it("gives Distressed Debt deals no default milestones and no Deal Type warning; other pipelines keep both", async () => {
+    const dd = (await invoke({ company: "Acme", pipeline_id: DISTRESSED, dd_sale_type: "Note Sale", dd_ebitda: -250000 }) as { data: { warnings: string[] } }).data;
+    expect(rpc.mock.calls[0][1].p_milestones).toEqual([]);
+    expect(rpc.mock.calls[0][1].p_row).toMatchObject({ dd_sale_type: "Note Sale", dd_ebitda: -250000 });
+    expect(JSON.stringify(dd.warnings)).not.toContain("No deal_type");
+    const std = (await invoke({ company: "Acme", pipeline_id: ACTIVE }) as { data: { warnings: string[] } }).data;
+    expect(rpc.mock.calls[1][1].p_milestones).toHaveLength(1);
+    expect(JSON.stringify(std.warnings)).toContain("No deal_type");
+  });
+  it("ignores deal_type for the Distressed Debt checklists", async () => {
+    await invoke({ company: "Acme", pipeline_id: DISTRESSED, deal_type: ["abl"], dry_run: false, allow_new_options: true });
+    expect(vi.mocked(runPostCreateEffects).mock.calls[0][4]).toEqual([]);
+  });
   it("surfaces duplicates as an error and does not create", async () => {
     rpc.mockResolvedValueOnce({ data: { created: false, error: "duplicate_deal", duplicates: [{ id: "d1", company: "Acme" }] }, error: null });
     const res = await invoke({ company: "Acme", dry_run: false });

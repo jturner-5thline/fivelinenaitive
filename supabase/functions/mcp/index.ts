@@ -8045,7 +8045,7 @@ function applyArrayMode(current, mode, values) {
 var update_deal_default = defineTool56({
   name: "update_deal",
   title: "Update deal",
-  description: "Update a deal's stage and/or high-level fields (value, closing_date, deal_owner, manager, narrative, is_flagged, flag_notes, notes = the Status Note box, replaced). Optional crm_company_id links an accessible CRM company in the same workspace, with atomic MCP deal activity and no-op identical retries. Optional pipeline_id requires stage (id or display label) from the accessible target pipeline in the same workspace; pipeline and stage update atomically with history and activity. Only fields you pass are changed; omitted new fields retain existing behavior. Distressed Debt deals also accept dd_sale_type, dd_total_debt, dd_default_status, dd_asking_price, dd_arr, dd_net_retention, dd_ebitda and dd_months_of_cash (null clears; rejected on other deals). Returns the updated deal with crm_company_id, pipeline_id, pipeline_name, stage and stage_label. Requires user approval.",
+  description: "Update a deal's stage and/or high-level fields (value, closing_date, deal_owner, manager, narrative, is_flagged, flag_notes, notes = the Status Note box, replaced). Optional crm_company_id links an accessible CRM company in the same workspace, with atomic MCP deal activity and no-op identical retries. Optional pipeline_id requires stage (id or display label) from the accessible target pipeline in the same workspace; pipeline and stage update atomically with history and activity. Only fields you pass are changed; omitted new fields retain existing behavior. Distressed Debt deals also accept dd_sale_type, dd_total_debt, dd_default_status, dd_asking_price, dd_arr, dd_net_retention, dd_ebitda, dd_months_of_cash and success_fee_percent (Our Fee; null clears; all rejected on deals outside that pipeline; each change is written to the deal audit log). Returns the updated deal with crm_company_id, pipeline_id, pipeline_name, stage and stage_label. Requires user approval.",
   inputSchema: {
     deal_id: z61.string().uuid(),
     crm_company_id: z61.string().uuid().optional().describe("Accessible CRM company UUID in this deal's workspace; only sets deals.crm_company_id."),
@@ -8067,7 +8067,8 @@ var update_deal_default = defineTool56({
     dd_arr: z61.number().nonnegative().nullable().optional().describe("Revenue / ARR in dollars."),
     dd_net_retention: z61.number().min(0).max(1e3).nullable().optional().describe("Net Retention in percentage points (105 = 105%)."),
     dd_ebitda: z61.number().min(-1e12).max(1e12).nullable().optional().describe("EBITDA / Burn in dollars; negative = cash burn."),
-    dd_months_of_cash: z61.number().min(0).max(1e3).nullable().optional().describe("Months of Cash.")
+    dd_months_of_cash: z61.number().min(0).max(1e3).nullable().optional().describe("Months of Cash."),
+    success_fee_percent: z61.number().min(0).max(100).nullable().optional().describe("Our Fee in percentage points (3 = 3%). Distressed Debt deals only; null clears; logged in the deal audit log.")
   },
   annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false },
   handler: async (input, ctx) => {
@@ -8079,7 +8080,7 @@ var update_deal_default = defineTool56({
     for (const [k, v] of Object.entries(rest)) if (v !== void 0) patch[k] = v;
     if (Object.keys(patch).length === 0 && notes === void 0 && crm_company_id === void 0) return errorResult("No fields to update.");
     const sb = supabaseForUser(ctx);
-    const ddKeys = distressedFieldsIn(patch);
+    const ddKeys = [...distressedFieldsIn(patch), ...patch.success_fee_percent !== void 0 ? ["success_fee_percent"] : []];
     if (ddKeys.length) {
       const { data: current, error: error2 } = await sb.from("deals").select("deal_class").eq("id", deal_id).maybeSingle();
       if (error2) return errorResult(error2.message);
@@ -8999,13 +9000,14 @@ async function prepareCreateDeal(sb, userId, input, companyId) {
   }
   if (typeof row.notes === "string") row.notes = toHtml(row.notes);
   if (!row.value) warnings.push("value is 0; the Create Deal form requires an amount.");
-  if (!dealTypes.length) warnings.push("No deal_type; the form requires at least one Deal Type (it also selects the Outstanding Items checklist).");
+  if (!dealTypes.length && !isDistressed) warnings.push("No deal_type; the form requires at least one Deal Type (it also selects the Outstanding Items checklist).");
+  if (dealTypes.length && isDistressed) warnings.push("deal_type is saved but not used for Distressed Debt deals: they always start with the Distressed Debt Needs List + Q&A items and no deal-type checklists.");
   if (!contacts.length && !row.contact) warnings.push("No client contact; the form requires at least one.");
   if (!row.notes) warnings.push("No Status Note (notes); the form requires one.");
   if (!row.sourced_via) warnings.push("No sourced_via; the form requires a source.");
   if (companyId === FIFTH_LINE_COMPANY_ID && (!row.deal_owner || !row.manager)) warnings.push("Blank Deal Owner / Deal Manager default to James Turner for 5th Line deals (database rule).");
   if (errors.length || optionErrors.length) return { errors, optionErrors };
-  const defaults = await loadDefaultMilestones(sb, companyId);
+  const defaults = isDistressed ? [] : await loadDefaultMilestones(sb, companyId);
   const milestones = buildDefaultMilestoneRows(defaults, "pending", userId, /* @__PURE__ */ new Date()).map((m) => ({ title: m.title, due_date: m.due_date, position: m.position }));
   return {
     prepared: {
@@ -9013,7 +9015,7 @@ async function prepareCreateDeal(sb, userId, input, companyId) {
       pipeline: { id: pipeline.id, name: pipeline.name },
       stage,
       row,
-      dealTypes,
+      dealTypes: isDistressed ? [] : dealTypes,
       milestones,
       contacts,
       aliases: input.aliases ?? [],
@@ -9098,7 +9100,7 @@ var money = z62.number().nonnegative().max(1e12);
 var create_deal_default = defineTool57({
   name: "create_deal",
   title: "Create deal",
-  description: "Create a NEW deal exactly as the app's Create Deal form does: same defaults (Active pipeline, the workspace default stage or the pipeline's first stage), the same default milestones, Outstanding Items and data-room checklists, workflows, HubSpot sync, notifications and webhooks. dry_run defaults to TRUE and returns the exact row, milestones, stage history, links and side effects without saving or notifying anyone; call again with dry_run:false after the user approves. Refuses when a deal with the same company name or alias exists (returns the matches) unless allow_duplicate:true. Pass idempotency_key so retries return the first result instead of creating twice. Option fields are validated against list_field_options (deals.*) with closest-match suggestions; allow_new_options:true saves an unlisted value for workspace-configurable lists without changing the list. Workspace and owner come from the signed-in user. Client contacts must already exist (create_contact first). Use update_deal for existing deals. Requires user approval.",
+  description: "Create a NEW deal exactly as the app's Create Deal form does: same defaults (Active pipeline, the workspace default stage or the pipeline's first stage), the same default milestones, Outstanding Items and data-room checklists (Distressed Debt deals instead get no milestones, need no deal_type and always start with the Distressed Debt Needs List + Q&A items), workflows, HubSpot sync, notifications and webhooks. dry_run defaults to TRUE and returns the exact row, milestones, stage history, links and side effects without saving or notifying anyone; call again with dry_run:false after the user approves. Refuses when a deal with the same company name or alias exists (returns the matches) unless allow_duplicate:true. Pass idempotency_key so retries return the first result instead of creating twice. Option fields are validated against list_field_options (deals.*) with closest-match suggestions; allow_new_options:true saves an unlisted value for workspace-configurable lists without changing the list. Workspace and owner come from the signed-in user. Client contacts must already exist (create_contact first). Use update_deal for existing deals. Requires user approval.",
   inputSchema: {
     company: z62.string().trim().min(1).max(300).describe("Deal / client company name (the deal title)."),
     pipeline_id: uuid.optional().describe("Pipeline UUID (list_pipelines). Default: the workspace default (Active) pipeline."),

@@ -596,7 +596,10 @@ export function useDealsDatabase() {
       setDeals(prev => [newDeal, ...prev]);
       
       // Create default milestones for the new deal
-      await createDefaultMilestones(newDeal.id, userId, memberData?.company_id || undefined);
+      // Distressed Debt deals start with no milestones (none are defined for that pipeline yet).
+      if (newDeal.dealClass !== 'distressed') {
+        await createDefaultMilestones(newDeal.id, userId, memberData?.company_id || undefined);
+      }
       
       // Trigger new_deal workflow
       triggerWorkflow('new_deal', {
@@ -1085,7 +1088,7 @@ export function useDealsDatabase() {
       // Generic mechanism — any company can configure default_milestones with
       // timing_type='from_stage_entry' and a trigger_stage. Dedupe by case-insensitive title
       // within the deal so re-entering a stage does not create duplicates.
-      if (updates.stage && previousDeal && updates.stage !== previousDeal.stage) {
+      if (updates.stage && previousDeal && updates.stage !== previousDeal.stage && previousDeal.dealClass !== 'distressed') {
         try {
           const { data: membership } = await supabase
             .from('company_members')

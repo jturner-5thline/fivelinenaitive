@@ -224,7 +224,9 @@ export async function prepareCreateDeal(sb: SupabaseClient, userId: string, inpu
 
   // Fields the form requires but the tool does not.
   if (!row.value) warnings.push("value is 0; the Create Deal form requires an amount.");
-  if (!dealTypes.length) warnings.push("No deal_type; the form requires at least one Deal Type (it also selects the Outstanding Items checklist).");
+  // Distressed Debt deals have no Deal Type: their Needs List + Q&A items are always used.
+  if (!dealTypes.length && !isDistressed) warnings.push("No deal_type; the form requires at least one Deal Type (it also selects the Outstanding Items checklist).");
+  if (dealTypes.length && isDistressed) warnings.push("deal_type is saved but not used for Distressed Debt deals: they always start with the Distressed Debt Needs List + Q&A items and no deal-type checklists.");
   if (!contacts.length && !row.contact) warnings.push("No client contact; the form requires at least one.");
   if (!row.notes) warnings.push("No Status Note (notes); the form requires one.");
   if (!row.sourced_via) warnings.push("No sourced_via; the form requires a source.");
@@ -232,7 +234,8 @@ export async function prepareCreateDeal(sb: SupabaseClient, userId: string, inpu
 
   if (errors.length || optionErrors.length) return { errors, optionErrors };
 
-  const defaults = await loadDefaultMilestones(sb, companyId);
+  // Distressed Debt deals start with no milestones (none are defined for that pipeline yet).
+  const defaults = isDistressed ? [] : await loadDefaultMilestones(sb, companyId);
   const milestones = buildDefaultMilestoneRows(defaults, "pending", userId, new Date()).map((m) => ({ title: m.title, due_date: m.due_date, position: m.position }));
 
   return {
@@ -241,7 +244,7 @@ export async function prepareCreateDeal(sb: SupabaseClient, userId: string, inpu
       pipeline: { id: pipeline!.id, name: pipeline!.name },
       stage: stage!,
       row,
-      dealTypes,
+      dealTypes: isDistressed ? [] : dealTypes,
       milestones,
       contacts,
       aliases: input.aliases ?? [],

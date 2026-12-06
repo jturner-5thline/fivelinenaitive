@@ -22,6 +22,24 @@ beforeEach(() => {
   vi.clearAllMocks();
   vi.mocked(supabaseForUser).mockReturnValue({ rpc, from } as unknown as ReturnType<typeof supabaseForUser>);
 });
+describe("update_deal Distressed Debt fields", () => {
+  const dealRow = (deal_class: string) => ({ select: () => ({ eq: () => ({ maybeSingle: async () => ({ data: { deal_class, pipeline_id: "current" }, error: null }) }) }) });
+  it("rejects Our Fee and dd_ fields on a deal outside the Distressed Debt pipeline without writing", async () => {
+    from.mockReturnValue(dealRow("standard"));
+    const res = (await invoke({ deal_id, success_fee_percent: 4, dd_arr: 100 })) as { isError: boolean; message: string };
+    expect(res.isError).toBe(true);
+    expect(res.message).toContain("Distressed Debt pipeline: dd_arr, success_fee_percent");
+    expect(from).toHaveBeenCalledTimes(1);
+    expect(rpc).not.toHaveBeenCalled();
+  });
+  it("writes only the passed fields on a Distressed Debt deal, with null clearing a value", async () => {
+    const update = vi.fn(() => ({ eq: () => ({ select: () => ({ maybeSingle: async () => ({ data: { id: deal_id }, error: null }) }) }) }));
+    from.mockReturnValueOnce(dealRow("distressed")).mockReturnValue({ update });
+    vi.mocked(withStageLabels).mockImplementation(async (_sb, rows) => rows as never);
+    await invoke({ deal_id, success_fee_percent: 4, dd_ebitda: -5000, dd_sale_type: null });
+    expect(update).toHaveBeenCalledWith({ success_fee_percent: 4, dd_ebitda: -5000, dd_sale_type: null });
+  });
+});
 describe("update_deal target pipeline", () => {
   it("requires stage before any write, including notes", async () => {
     expect(await invoke({ deal_id, pipeline_id, notes: "not written" })).toEqual({ isError: true, message: "stage is required when pipeline_id is passed." });
