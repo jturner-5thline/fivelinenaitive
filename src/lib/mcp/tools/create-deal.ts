@@ -88,6 +88,15 @@ export default defineTool({
     competitors_mentioned: z.string().max(2000).optional(),
     key_signal: z.string().max(2000).optional(),
     product_gap_flagged: z.string().max(2000).optional(),
+    // Distressed Debt pipeline fields (only accepted for deals in that pipeline)
+    dd_sale_type: text(60).nullable().optional().describe("Sale Type (list_field_options deals.dd_sale_type)."),
+    dd_total_debt: money.nullable().optional().describe("Total Debt in dollars."),
+    dd_default_status: text(60).nullable().optional().describe("Default Status (list_field_options deals.dd_default_status)."),
+    dd_asking_price: money.nullable().optional().describe("Asking Price / Expected Recovery in dollars."),
+    dd_arr: money.nullable().optional().describe("Revenue / ARR in dollars."),
+    dd_net_retention: z.number().min(0).max(1000).nullable().optional().describe("Net Retention in percentage points (105 = 105%)."),
+    dd_ebitda: z.number().min(-1e12).max(1e12).nullable().optional().describe("EBITDA / Burn in dollars; negative = cash burn."),
+    dd_months_of_cash: z.number().min(0).max(1000).nullable().optional().describe("Months of Cash."),
     // controls
     allow_new_options: z.boolean().optional().describe("Save values outside workspace-configurable option lists (list unchanged)."),
     allow_duplicate: z.boolean().optional().describe("Create even when a deal with the same name or alias exists."),

@@ -2,12 +2,14 @@ import { defineTool } from "@lovable.dev/mcp-js";
 import { z } from "zod";
 import { supabaseForUser, requireAuth, textResult, errorResult, withStageLabels, resolveStageInput } from "../supabase";
 import { writeDealStatusNote } from "../statusNotes";
+import { dealOptionList, distressedFieldsIn, validateDealOption } from "../dealFieldOptions";
+import { closestMatches } from "../fieldOptions";
 
 export default defineTool({
   name: "update_deal",
   title: "Update deal",
   description:
-    "Update a deal's stage and/or high-level fields (value, closing_date, deal_owner, manager, narrative, is_flagged, flag_notes, notes = the Status Note box, replaced). Optional crm_company_id links an accessible CRM company in the same workspace, with atomic MCP deal activity and no-op identical retries. Optional pipeline_id requires stage (id or display label) from the accessible target pipeline in the same workspace; pipeline and stage update atomically with history and activity. Only fields you pass are changed; omitted new fields retain existing behavior. Returns the updated deal with crm_company_id, pipeline_id, pipeline_name, stage and stage_label. Requires user approval.",
+    "Update a deal's stage and/or high-level fields (value, closing_date, deal_owner, manager, narrative, is_flagged, flag_notes, notes = the Status Note box, replaced). Optional crm_company_id links an accessible CRM company in the same workspace, with atomic MCP deal activity and no-op identical retries. Optional pipeline_id requires stage (id or display label) from the accessible target pipeline in the same workspace; pipeline and stage update atomically with history and activity. Only fields you pass are changed; omitted new fields retain existing behavior. Distressed Debt deals also accept dd_sale_type, dd_total_debt, dd_default_status, dd_asking_price, dd_arr, dd_net_retention, dd_ebitda and dd_months_of_cash (null clears; rejected on other deals). Returns the updated deal with crm_company_id, pipeline_id, pipeline_name, stage and stage_label. Requires user approval.",
   inputSchema: {
     deal_id: z.string().uuid(),
     crm_company_id: z.string().uuid().optional().describe("Accessible CRM company UUID in this deal's workspace; only sets deals.crm_company_id."),
@@ -21,6 +23,15 @@ export default defineTool({
     is_flagged: z.boolean().optional(),
     flag_notes: z.string().max(2000).nullable().optional(),
     notes: z.string().trim().min(1).max(2000).optional().describe("Replaces the Status Note text; previous note is archived and the change is logged. Use add_deal_status_note to prepend."),
+    // Distressed Debt pipeline fields: only for deals in that pipeline; null clears; each change is written to the deal audit log.
+    dd_sale_type: z.string().trim().min(1).max(60).nullable().optional().describe("Sale Type (list_field_options deals.dd_sale_type)."),
+    dd_total_debt: z.number().nonnegative().nullable().optional().describe("Total Debt in dollars."),
+    dd_default_status: z.string().trim().min(1).max(60).nullable().optional().describe("Default Status (list_field_options deals.dd_default_status)."),
+    dd_asking_price: z.number().nonnegative().nullable().optional().describe("Asking Price / Expected Recovery in dollars."),
+    dd_arr: z.number().nonnegative().nullable().optional().describe("Revenue / ARR in dollars."),
+    dd_net_retention: z.number().min(0).max(1000).nullable().optional().describe("Net Retention in percentage points (105 = 105%)."),
+    dd_ebitda: z.number().min(-1e12).max(1e12).nullable().optional().describe("EBITDA / Burn in dollars; negative = cash burn."),
+    dd_months_of_cash: z.number().min(0).max(1000).nullable().optional().describe("Months of Cash."),
   },
   annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false },
   handler: async (input, ctx) => {
@@ -32,6 +43,31 @@ export default defineTool({
     for (const [k, v] of Object.entries(rest)) if (v !== undefined) patch[k] = v;
     if (Object.keys(patch).length === 0 && notes === undefined && crm_company_id === undefined) return errorResult("No fields to update.");
     const sb = supabaseForUser(ctx);
+    // Distressed Debt fields: validated against the deal's class and the option lists, then
+    // written with a plain caller-scoped update (the audit trigger logs each change).
+    const ddKeys = distressedFieldsIn(patch);
+    if (ddKeys.length) {
+      const { data: current, error } = await sb.from("deals").select("deal_class").eq("id", deal_id).maybeSingle();
+      if (error) return errorResult(error.message);
+      if (!current) return errorResult("Deal not found or you do not have permission to update it.");
+      if ((current as { deal_class?: string | null }).deal_class !== "distressed") {
+        return errorResult(`These fields are only available for deals in the Distressed Debt pipeline: ${ddKeys.join(", ")}.`);
+      }
+      for (const field of ["dd_sale_type", "dd_default_status"] as const) {
+        if (patch[field] === undefined || patch[field] === null) continue;
+        const res = validateDealOption(field, patch[field], dealOptionList(field, null), false, closestMatches);
+        if (res.error) return errorResult(`${field}: "${res.error.invalid.join(", ")}" is not an allowed value. Allowed: ${dealOptionList(field, null).values.join(", ")}.`);
+        patch[field] = res.value;
+      }
+      // The pipeline / company routines accept a fixed field list, so these go in their own update first.
+      if (crm_company_id !== undefined || pipeline_id !== undefined) {
+        const ddPatch: Record<string, unknown> = {};
+        for (const k of ddKeys) { ddPatch[k] = patch[k]; delete patch[k]; }
+        const { data: saved, error: ddErr } = await sb.from("deals").update(ddPatch).eq("id", deal_id).select("id").maybeSingle();
+        if (ddErr) return errorResult(ddErr.message);
+        if (!saved) return errorResult("Deal not found or you do not have permission to update it.");
+      }
+    }
     if (crm_company_id !== undefined) {
       if (pipeline_id === undefined && typeof patch.stage === "string") {
         const { data: current, error } = await sb.from("deals").select("pipeline_id").eq("id", deal_id).maybeSingle();

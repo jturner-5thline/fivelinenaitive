@@ -10,6 +10,21 @@ import { FIFTH_LINE_COMPANY_ID } from '@/hooks/useNaitivePipelineAccess';
 import { parseAmountToNumber, formatAmountWithCommas } from '@/utils/currencyFormat';
 import { CurrentLenderPicker } from './CurrentLenderPicker';
 import { DISTRESSED_DEAL_CLASS, DISTRESSED_DEFAULT_STAGE_ID } from '@/lib/distressedDebtPipeline';
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
+import {
+  DISTRESSED_DEAL_SIZE_LABEL, DISTRESSED_DEFAULT_FEE_PERCENT, DISTRESSED_FEE_LABEL, DISTRESSED_FIELDS, type DistressedFieldDef,
+} from '@/config/pipelineFieldSchemas';
+
+/** Turns what was typed into the value saved for a Distressed Debt field; blank or unreadable = not set. */
+export function parseDistressedFieldInput(field: DistressedFieldDef, raw: string): string | number | null {
+  const t = raw.trim();
+  if (!t) return null;
+  if (field.type === 'select') return t;
+  const n = Number(t.replace(/[$,%\s]/g, ''));
+  if (!Number.isFinite(n)) return null;
+  if (n < 0 && !field.allowNegative) return null;
+  return n;
+}
 
 interface Props { pipelineId: string | null; onCreated: () => void; trigger: React.ReactNode }
 
@@ -20,13 +35,19 @@ export function DistressedCreateDealDialog({ pipelineId, onCreated, trigger }: P
   const [owner, setOwner] = useState('');
   const [narrative, setNarrative] = useState('');
   const [lender, setLender] = useState<{ id: string; name: string } | null>(null);
+  const [fee, setFee] = useState(String(DISTRESSED_DEFAULT_FEE_PERCENT));
+  const [extra, setExtra] = useState<Record<string, string>>({});
   const [saving, setSaving] = useState(false);
 
-  const reset = () => { setCompany(''); setAmount(''); setOwner(''); setNarrative(''); setLender(null); };
+  const reset = () => { setCompany(''); setAmount(''); setOwner(''); setNarrative(''); setLender(null); setFee(String(DISTRESSED_DEFAULT_FEE_PERCENT)); setExtra({}); };
 
   const submit = async () => {
     if (!company.trim()) { toast.error('Company name is required'); return; }
     if (!pipelineId) { toast.error('Pipeline is still loading'); return; }
+    const feeNumber = fee.trim() === '' ? DISTRESSED_DEFAULT_FEE_PERCENT : Number(fee);
+    if (!Number.isFinite(feeNumber) || feeNumber < 0 || feeNumber > 100) { toast.error('Our Fee must be between 0 and 100%'); return; }
+    const extraColumns: Record<string, string | number | null> = {};
+    for (const f of DISTRESSED_FIELDS) extraColumns[f.dbColumn] = parseDistressedFieldInput(f, extra[f.key] ?? '');
     setSaving(true);
     const { data: { user } } = await supabase.auth.getUser();
     const { error } = await supabase.from('deals').insert({
@@ -41,6 +62,8 @@ export function DistressedCreateDealDialog({ pipelineId, onCreated, trigger }: P
       deal_class: DISTRESSED_DEAL_CLASS,
       current_lender_id: lender?.id ?? null,
       current_lender_name: lender?.name ?? null,
+      success_fee_percent: feeNumber,
+      ...extraColumns,
       user_id: user?.id,
     } as any);
     setSaving(false);
@@ -54,13 +77,42 @@ export function DistressedCreateDealDialog({ pipelineId, onCreated, trigger }: P
   return (
     <Dialog open={open} onOpenChange={setOpen}>
       <DialogTrigger asChild>{trigger}</DialogTrigger>
-      <DialogContent className="max-w-lg">
+      <DialogContent className="max-w-lg max-h-[90vh] overflow-y-auto">
         <DialogHeader><DialogTitle>New Distressed Debt Deal</DialogTitle></DialogHeader>
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
           <div className="sm:col-span-2 space-y-1"><Label>Company *</Label><Input value={company} onChange={(e) => setCompany(e.target.value)} /></div>
-          <div className="space-y-1"><Label>Deal Amount</Label><Input value={amount} inputMode="decimal" placeholder="$0" onChange={(e) => setAmount(formatAmountWithCommas(e.target.value))} /></div>
+          <div className="space-y-1"><Label>{DISTRESSED_DEAL_SIZE_LABEL}</Label><Input value={amount} inputMode="decimal" placeholder="$0" onChange={(e) => setAmount(formatAmountWithCommas(e.target.value))} /></div>
           <div className="space-y-1"><Label>Deal Owner</Label><Input value={owner} onChange={(e) => setOwner(e.target.value)} /></div>
           <div className="sm:col-span-2 space-y-1"><Label>Current Lender</Label><CurrentLenderPicker lenderId={lender?.id} lenderName={lender?.name} onChange={setLender} /></div>
+          <div className="space-y-1">
+            <Label htmlFor="dd-fee">{DISTRESSED_FEE_LABEL} (%)</Label>
+            <Input id="dd-fee" value={fee} inputMode="decimal" onChange={(e) => setFee(e.target.value.replace(/[^0-9.]/g, ''))} />
+          </div>
+          {DISTRESSED_FIELDS.map((f) => (
+            <div key={f.key} className="space-y-1">
+              <Label htmlFor={`dd-${f.key}`}>{f.label}{f.type === 'percent' ? ' (%)' : ''}</Label>
+              {f.type === 'select' ? (
+                <Select value={extra[f.key] ?? ''} onValueChange={(v) => setExtra((prev) => ({ ...prev, [f.key]: v }))}>
+                  <SelectTrigger id={`dd-${f.key}`}><SelectValue placeholder="Select..." /></SelectTrigger>
+                  <SelectContent>
+                    {(f.options ?? []).map((o) => <SelectItem key={o} value={o}>{o}</SelectItem>)}
+                  </SelectContent>
+                </Select>
+              ) : (
+                <Input
+                  id={`dd-${f.key}`}
+                  value={extra[f.key] ?? ''}
+                  inputMode="decimal"
+                  placeholder={f.type === 'currency' ? '$0' : '0'}
+                  onChange={(e) => {
+                    const raw = e.target.value.replace(f.allowNegative ? /[^0-9.,\-]/g : /[^0-9.,]/g, '');
+                    setExtra((prev) => ({ ...prev, [f.key]: raw }));
+                  }}
+                />
+              )}
+              {f.helperText && <p className="text-[11px] text-muted-foreground">{f.helperText}</p>}
+            </div>
+          ))}
           <div className="sm:col-span-2 space-y-1"><Label>Narrative</Label><Textarea rows={3} value={narrative} onChange={(e) => setNarrative(e.target.value)} placeholder="What is this deal?" /></div>
         </div>
         <p className="text-[11px] text-muted-foreground">Related parties can be added from the deal once it's created.</p>

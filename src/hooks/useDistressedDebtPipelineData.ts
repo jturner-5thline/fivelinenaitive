@@ -3,6 +3,7 @@ import { supabase } from '@/integrations/supabase/client';
 import type { Deal } from '@/types/deal';
 import type { DealStageOption } from '@/contexts/DealStagesContext';
 import { FIFTH_LINE_COMPANY_ID } from '@/hooks/useNaitivePipelineAccess';
+import { mapDistressedFieldsFromRow } from '@/config/pipelineFieldSchemas';
 import { DISTRESSED_DEBT_PIPELINE_NAME, DISTRESSED_DEBT_STAGES, DISTRESSED_DEFAULT_STAGE_ID } from '@/lib/distressedDebtPipeline';
 
 export function useDistressedDebtPipelineData() {
@@ -67,6 +68,8 @@ export function useDistressedDebtPipelineData() {
       pipelineId: d.pipeline_id || undefined,
       dealClass: 'distressed' as const,
       currentLenderId: d.current_lender_id || undefined,
+      successFeePercent: Number(d.success_fee_percent || 0),
+      ...mapDistressedFieldsFromRow(d),
       currentLenderName: d.current_lender_name || undefined,
       lenders: [],
       milestones: [],

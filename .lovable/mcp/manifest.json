@@ -419,6 +419,102 @@
               "type": "string",
               "maxLength": 2000
             },
+            "dd_sale_type": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "maxLength": 60
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Sale Type (list_field_options deals.dd_sale_type)."
+            },
+            "dd_total_debt": {
+              "anyOf": [
+                {
+                  "$ref": "#/properties/value"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Total Debt in dollars."
+            },
+            "dd_default_status": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "maxLength": 60
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Default Status (list_field_options deals.dd_default_status)."
+            },
+            "dd_asking_price": {
+              "anyOf": [
+                {
+                  "$ref": "#/properties/value"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Asking Price / Expected Recovery in dollars."
+            },
+            "dd_arr": {
+              "anyOf": [
+                {
+                  "$ref": "#/properties/value"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Revenue / ARR in dollars."
+            },
+            "dd_net_retention": {
+              "anyOf": [
+                {
+                  "type": "number",
+                  "minimum": 0,
+                  "maximum": 1000
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Net Retention in percentage points (105 = 105%)."
+            },
+            "dd_ebitda": {
+              "anyOf": [
+                {
+                  "type": "number",
+                  "minimum": -1000000000000,
+                  "maximum": 1000000000000
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "EBITDA / Burn in dollars; negative = cash burn."
+            },
+            "dd_months_of_cash": {
+              "anyOf": [
+                {
+                  "type": "number",
+                  "minimum": 0,
+                  "maximum": 1000
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Months of Cash."
+            },
             "allow_new_options": {
               "type": "boolean",
               "description": "Save values outside workspace-configurable option lists (list unchanged)."
@@ -3230,7 +3326,7 @@
       {
         "name": "update_deal",
         "title": "Update deal",
-        "description": "Update a deal's stage and/or high-level fields (value, closing_date, deal_owner, manager, narrative, is_flagged, flag_notes, notes = the Status Note box, replaced). Optional crm_company_id links an accessible CRM company in the same workspace, with atomic MCP deal activity and no-op identical retries. Optional pipeline_id requires stage (id or display label) from the accessible target pipeline in the same workspace; pipeline and stage update atomically with history and activity. Only fields you pass are changed; omitted new fields retain existing behavior. Returns the updated deal with crm_company_id, pipeline_id, pipeline_name, stage and stage_label. Requires user approval.",
+        "description": "Update a deal's stage and/or high-level fields (value, closing_date, deal_owner, manager, narrative, is_flagged, flag_notes, notes = the Status Note box, replaced). Optional crm_company_id links an accessible CRM company in the same workspace, with atomic MCP deal activity and no-op identical retries. Optional pipeline_id requires stage (id or display label) from the accessible target pipeline in the same workspace; pipeline and stage update atomically with history and activity. Only fields you pass are changed; omitted new fields retain existing behavior. Distressed Debt deals also accept dd_sale_type, dd_total_debt, dd_default_status, dd_asking_price, dd_arr, dd_net_retention, dd_ebitda and dd_months_of_cash (null clears; rejected on other deals). Returns the updated deal with crm_company_id, pipeline_id, pipeline_name, stage and stage_label. Requires user approval.",
         "annotations": {
           "readOnlyHint": false,
           "destructiveHint": false,
@@ -3302,6 +3398,107 @@
               "minLength": 1,
               "maxLength": 2000,
               "description": "Replaces the Status Note text; previous note is archived and the change is logged. Use add_deal_status_note to prepend."
+            },
+            "dd_sale_type": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 60
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Sale Type (list_field_options deals.dd_sale_type)."
+            },
+            "dd_total_debt": {
+              "anyOf": [
+                {
+                  "type": "number",
+                  "minimum": 0
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Total Debt in dollars."
+            },
+            "dd_default_status": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 60
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Default Status (list_field_options deals.dd_default_status)."
+            },
+            "dd_asking_price": {
+              "anyOf": [
+                {
+                  "type": "number",
+                  "minimum": 0
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Asking Price / Expected Recovery in dollars."
+            },
+            "dd_arr": {
+              "anyOf": [
+                {
+                  "type": "number",
+                  "minimum": 0
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Revenue / ARR in dollars."
+            },
+            "dd_net_retention": {
+              "anyOf": [
+                {
+                  "type": "number",
+                  "minimum": 0,
+                  "maximum": 1000
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Net Retention in percentage points (105 = 105%)."
+            },
+            "dd_ebitda": {
+              "anyOf": [
+                {
+                  "type": "number",
+                  "minimum": -1000000000000,
+                  "maximum": 1000000000000
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "EBITDA / Burn in dollars; negative = cash burn."
+            },
+            "dd_months_of_cash": {
+              "anyOf": [
+                {
+                  "type": "number",
+                  "minimum": 0,
+                  "maximum": 1000
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Months of Cash."
             }
           },
           "required": [
@@ -13836,7 +14033,7 @@
       {
         "name": "list_field_options",
         "title": "List allowed field values",
-        "description": "Read-only. Return the option list the app's dropdowns and filters use for a field, so writes use valid values. Supported table.column keys: master_lenders.lender_type, master_lenders.loan_types, master_lenders.industries, master_lenders.industries_to_avoid, master_lenders.geographies, master_lenders.geographies_excluded, master_lenders.cash_burn, master_lenders.sponsorship, master_lenders.refinancing, master_lenders.sub_debt, master_lenders.appetite_status, master_lenders.tier, contacts.contact_type, contacts.lifecycle_stage, contacts.status, lender_attachments.category, channel_partners.stage, deals.stage, deals.deal_type, deals.engagement_type, deals.sourced_via, deals.business_model, deals.exclusivity, deals.status, deals.deal_class, deals.client_type, deals.opportunity_type, deals.fee_type, deals.services_offered, deals.lead_source, deals.icp_category, deals.prospect_type, deals.owned_by, deals.dm_present, deals.outcome, deals.why_not_moving_forward, deal_lenders.pass_reason. Pass one or more as fields, or table + column. create_lender/update_lender and create_deal reject values outside these lists unless allow_new_options: true. deals.* keys (deal_type, engagement_type, sourced_via, business_model, exclusivity, status, deal_class and pipeline-specific fields) are the lists create_deal validates against; coded lists return ids with labels. deal_lenders.pass_reason returns the funding-source Pass Reason pick list (value/label pairs in dropdown order, multi-select stored comma-separated) that update_deal_lender validates against.",
+        "description": "Read-only. Return the option list the app's dropdowns and filters use for a field, so writes use valid values. Supported table.column keys: master_lenders.lender_type, master_lenders.loan_types, master_lenders.industries, master_lenders.industries_to_avoid, master_lenders.geographies, master_lenders.geographies_excluded, master_lenders.cash_burn, master_lenders.sponsorship, master_lenders.refinancing, master_lenders.sub_debt, master_lenders.appetite_status, master_lenders.tier, contacts.contact_type, contacts.lifecycle_stage, contacts.status, lender_attachments.category, channel_partners.stage, deals.stage, deals.deal_type, deals.engagement_type, deals.sourced_via, deals.business_model, deals.exclusivity, deals.status, deals.deal_class, deals.client_type, deals.opportunity_type, deals.fee_type, deals.services_offered, deals.lead_source, deals.icp_category, deals.prospect_type, deals.owned_by, deals.dm_present, deals.outcome, deals.why_not_moving_forward, deals.dd_sale_type, deals.dd_default_status, deal_lenders.pass_reason. Pass one or more as fields, or table + column. create_lender/update_lender and create_deal reject values outside these lists unless allow_new_options: true. deals.* keys (deal_type, engagement_type, sourced_via, business_model, exclusivity, status, deal_class and pipeline-specific fields) are the lists create_deal validates against; coded lists return ids with labels. deal_lenders.pass_reason returns the funding-source Pass Reason pick list (value/label pairs in dropdown order, multi-select stored comma-separated) that update_deal_lender validates against.",
         "annotations": {
           "readOnlyHint": true,
           "idempotentHint": true,
@@ -13886,11 +14083,13 @@
                   "deals.dm_present",
                   "deals.outcome",
                   "deals.why_not_moving_forward",
+                  "deals.dd_sale_type",
+                  "deals.dd_default_status",
                   "deal_lenders.pass_reason"
                 ]
               },
               "minItems": 1,
-              "maxItems": 37
+              "maxItems": 39
             },
             "table": {
               "type": "string",

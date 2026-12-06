@@ -7165,119 +7165,43 @@ async function writeDealStatusNote(sb, ctx, deal_id, note, mode, source) {
   return { deal_id, notes: r.notes ?? updated, notes_updated_at: r.notes_updated_at ?? now };
 }
 
-// src/lib/mcp/tools/update-deal.ts
-var update_deal_default = defineTool56({
-  name: "update_deal",
-  title: "Update deal",
-  description: "Update a deal's stage and/or high-level fields (value, closing_date, deal_owner, manager, narrative, is_flagged, flag_notes, notes = the Status Note box, replaced). Optional crm_company_id links an accessible CRM company in the same workspace, with atomic MCP deal activity and no-op identical retries. Optional pipeline_id requires stage (id or display label) from the accessible target pipeline in the same workspace; pipeline and stage update atomically with history and activity. Only fields you pass are changed; omitted new fields retain existing behavior. Returns the updated deal with crm_company_id, pipeline_id, pipeline_name, stage and stage_label. Requires user approval.",
-  inputSchema: {
-    deal_id: z61.string().uuid(),
-    crm_company_id: z61.string().uuid().optional().describe("Accessible CRM company UUID in this deal's workspace; only sets deals.crm_company_id."),
-    pipeline_id: z61.string().uuid().optional().describe("Target pipeline UUID. Requires stage in the same call, resolved only against this pipeline's stages."),
-    stage: z61.string().trim().min(1).max(100).optional().describe("Stage id or the stage display label from the deal's pipeline; labels are resolved to the correct id."),
-    value: z61.number().nonnegative().optional(),
-    closing_date: z61.string().nullable().optional().describe("ISO date, or null to clear."),
-    deal_owner: z61.string().trim().max(200).optional(),
-    manager: z61.string().trim().max(200).optional(),
-    narrative: z61.string().max(2e4).optional(),
-    is_flagged: z61.boolean().optional(),
-    flag_notes: z61.string().max(2e3).nullable().optional(),
-    notes: z61.string().trim().min(1).max(2e3).optional().describe("Replaces the Status Note text; previous note is archived and the change is logged. Use add_deal_status_note to prepend.")
-  },
-  annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false },
-  handler: async (input, ctx) => {
-    const authErr = requireAuth(ctx);
-    if (authErr) return authErr;
-    const { deal_id, pipeline_id, crm_company_id, notes, ...rest } = input;
-    if (pipeline_id !== void 0 && input.stage === void 0) return errorResult("stage is required when pipeline_id is passed.");
-    const patch = {};
-    for (const [k, v] of Object.entries(rest)) if (v !== void 0) patch[k] = v;
-    if (Object.keys(patch).length === 0 && notes === void 0 && crm_company_id === void 0) return errorResult("No fields to update.");
-    const sb = supabaseForUser(ctx);
-    if (crm_company_id !== void 0) {
-      if (pipeline_id === void 0 && typeof patch.stage === "string") {
-        const { data: current, error: error3 } = await sb.from("deals").select("pipeline_id").eq("id", deal_id).maybeSingle();
-        if (error3) return errorResult(error3.message);
-        if (!current) return errorResult("Deal not found or you do not have permission to update it.");
-        patch.stage = await resolveStageInput(sb, current.pipeline_id, patch.stage);
-      }
-      const { data: data2, error: error2 } = await sb.rpc("mcp_update_deal_company", {
-        p_deal_id: deal_id,
-        p_crm_company_id: crm_company_id,
-        p_pipeline_id: pipeline_id ?? null,
-        p_patch: patch
-      });
-      if (error2) return errorResult(error2.message);
-      if (!data2) return errorResult("Deal not found or you do not have permission to update it.");
-      let result = data2;
-      if (notes !== void 0 && data2.notes !== notes) {
-        const res = await writeDealStatusNote(sb, ctx, deal_id, notes, "replace", "mcp update_deal");
-        if ("error" in res) return errorResult(`Deal updated, but Status Note update failed: ${res.error}`);
-        result = { ...data2, notes: res.notes, notes_updated_at: res.notes_updated_at };
-      }
-      const [updated2] = await withStageLabels(sb, [result]);
-      return textResult(updated2, { deal_id });
-    }
-    if (pipeline_id !== void 0) {
-      const { data: data2, error: error2 } = await sb.rpc("mcp_update_deal_pipeline", {
-        p_deal_id: deal_id,
-        p_pipeline_id: pipeline_id,
-        p_patch: patch
-      });
-      if (error2) return errorResult(error2.message);
-      if (!data2) return errorResult("Deal not found or you do not have permission to update it.");
-      if (notes !== void 0) {
-        const res = await writeDealStatusNote(sb, ctx, deal_id, notes, "replace", "mcp update_deal");
-        if ("error" in res) return errorResult(`Pipeline/stage updated, but Status Note update failed: ${res.error}`);
-        return textResult({ ...data2, notes: res.notes, notes_updated_at: res.notes_updated_at }, { deal_id });
-      }
-      return textResult(data2, { deal_id });
-    }
-    if (notes !== void 0) {
-      const res = await writeDealStatusNote(sb, ctx, deal_id, notes, "replace", "mcp update_deal");
-      if ("error" in res) return errorResult(res.error);
-    }
-    if (typeof patch.stage === "string") {
-      const { data: current } = await sb.from("deals").select("pipeline_id").eq("id", deal_id).maybeSingle();
-      patch.stage = await resolveStageInput(sb, current?.pipeline_id, patch.stage);
-    }
-    const q = Object.keys(patch).length ? sb.from("deals").update(patch).eq("id", deal_id).select().maybeSingle() : sb.from("deals").select().eq("id", deal_id).maybeSingle();
-    const { data, error } = await q;
-    if (error) return errorResult(error.message);
-    if (!data) return errorResult("Deal not found or you do not have permission to update it.");
-    const [updated] = await withStageLabels(sb, [data]);
-    return textResult(updated, { deal_id });
-  }
-});
-
-// src/lib/mcp/tools/create-deal.ts
-init_define_import_meta_env();
-import { defineTool as defineTool57 } from "npm:@lovable.dev/mcp-js@3.0.0";
-import { z as z62 } from "npm:zod@^3.23.0";
-
-// src/lib/mcp/channelPartners.ts
+// src/lib/mcp/dealFieldOptions.ts
 init_define_import_meta_env();
 
-// src/lib/mcp/fieldOptions.ts
+// src/types/deal.ts
+init_define_import_meta_env();
+var STATUS_CONFIG = {
+  "on-track": { label: "On Track", dotColor: "bg-green-500", badgeColor: "bg-green-500" },
+  "at-risk": { label: "At Risk", dotColor: "bg-yellow-500", badgeColor: "bg-yellow-500" },
+  "off-track": { label: "Off Track", dotColor: "bg-red-500", badgeColor: "bg-red-500" },
+  "on-hold": { label: "On Hold", dotColor: "bg-blue-500", badgeColor: "bg-blue-500" },
+  "archived": { label: "Archived", dotColor: "bg-orange-500", badgeColor: "bg-orange-500" }
+};
+var ENGAGEMENT_TYPE_CONFIG = {
+  "advisory": { label: "Advisory" },
+  "managed-process": { label: "Managed Process" }
+};
+var EXCLUSIVITY_CONFIG = {
+  "exclusive": { label: "Exclusive" },
+  "non-exclusive": { label: "Non-Exclusive" },
+  "modified-exclusive": { label: "Modified Excl." }
+};
+
+// src/lib/deals/dealOptions.ts
 init_define_import_meta_env();
 
-// src/constants/loanTypes.ts
+// src/constants/dealSourcedVia.ts
 init_define_import_meta_env();
-var LOAN_TYPE_OPTIONS = [
-  "ABL",
-  "AR",
-  "Bridge Financing",
-  "CAPEX",
-  "Convertible Note",
-  "Factoring",
-  "Inventory",
-  "MCA",
-  "PO",
-  "Revenue-Based Financing",
-  "SBA Loan",
-  "Sale Leaseback",
-  "Sub Debt",
-  "Term Loan"
+var DEFAULT_DEAL_SOURCED_VIA_OPTIONS = [
+  "Email Campaign",
+  "LinkedIn Campaign",
+  "Inbound",
+  "Paid",
+  "Outsourced Sales Group",
+  "Internal",
+  "Event",
+  "Channel Partner",
+  "Referral"
 ];
 
 // src/constants/industries.ts
@@ -7311,6 +7235,336 @@ var INDUSTRY_OPTIONS = [
   "Biotech & Life Science",
   "Medical Device",
   "Education"
+];
+
+// src/lib/deals/dealOptions.ts
+var DEFAULT_DEAL_TYPES = [
+  { id: "growth-capital", label: "Growth Capital" },
+  { id: "capex-financing", label: "CapEx Financing" },
+  { id: "abl", label: "ABL" },
+  { id: "acquisition-financing", label: "Acquisition Financing" },
+  { id: "refinancing", label: "Refinancing" },
+  { id: "micro-debt", label: "Micro Debt" }
+];
+function parseDealTypesFromJson(json) {
+  if (!json || !Array.isArray(json)) return null;
+  const valid = json.filter((item2) => {
+    return typeof item2 === "object" && item2 !== null && typeof item2.id === "string" && typeof item2.label === "string";
+  });
+  return valid.length > 0 ? valid : null;
+}
+function sanitizeSourcedViaOptions(list) {
+  if (!Array.isArray(list)) return [];
+  return Array.from(
+    new Set(
+      list.map((v) => typeof v === "string" ? v.trim() : "").filter((v) => v.length > 0)
+    )
+  );
+}
+function resolveSourcedViaOptions(stored) {
+  const sanitized = sanitizeSourcedViaOptions(stored);
+  return sanitized.length > 0 ? sanitized : [...DEFAULT_DEAL_SOURCED_VIA_OPTIONS];
+}
+var DEFAULT_ENGAGEMENT_OPTIONS = Object.entries(ENGAGEMENT_TYPE_CONFIG).map(([id, c]) => ({ id, label: c.label }));
+function slugifyEngagement(label) {
+  return label.trim().toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "");
+}
+function sanitizeEngagementOptions(list) {
+  if (!Array.isArray(list)) return [];
+  const seen = /* @__PURE__ */ new Set();
+  const out = [];
+  for (const item2 of list) {
+    if (!item2 || typeof item2 !== "object") continue;
+    const label = String(item2.label ?? "").trim();
+    const id = String(item2.id ?? "").trim() || slugifyEngagement(label);
+    if (!label || !id || seen.has(id)) continue;
+    seen.add(id);
+    out.push({ id, label });
+  }
+  return out;
+}
+function resolveEngagementOptions(dealInfoLayout) {
+  const raw = dealInfoLayout && typeof dealInfoLayout === "object" ? dealInfoLayout.engagement_options : void 0;
+  const list = sanitizeEngagementOptions(raw);
+  return list.length > 0 ? list : DEFAULT_ENGAGEMENT_OPTIONS;
+}
+function cleanIndustryOptions(values) {
+  if (!Array.isArray(values)) return [];
+  const seen = /* @__PURE__ */ new Set();
+  return values.map((v) => String(v ?? "").trim()).filter((v) => {
+    if (!v) return false;
+    const k = v.toLowerCase();
+    if (seen.has(k)) return false;
+    seen.add(k);
+    return true;
+  });
+}
+function resolveBusinessModelOptions(stored) {
+  const cleaned = cleanIndustryOptions(stored);
+  return cleaned.length > 0 ? cleaned : [...INDUSTRY_OPTIONS];
+}
+
+// src/config/pipelineFieldSchemas.ts
+init_define_import_meta_env();
+var FINSERV_LEAD_SOURCES = [
+  "Referral",
+  "Networking",
+  "Inbound",
+  "Partner",
+  "Internal",
+  "Other"
+];
+var FINSERV_OPPORTUNITY_TYPES = [
+  "New One-Time Project (e.g., cleanup, RiskReady)",
+  "New Ongoing Engagement",
+  "Expansion",
+  "Renewal",
+  "Reactivation (returning dormant client or prospect)",
+  "Agentic Support"
+];
+var FINSERV_SERVICES = [
+  "Bookkeeping",
+  "Controllership",
+  "FP&A",
+  "CFO Advisory",
+  "Transaction Advisory",
+  "HR & Compliance Advisory",
+  "RiskReady"
+];
+var FINSERV_FEE_TYPES = [
+  "Fixed Fee",
+  "Variable Billing",
+  "Hybrid (Fixed + Variable)"
+];
+var FINSERV_CLIENT_TYPES = [
+  "Type A - AINS",
+  "Type B - AINS + Advisory",
+  "Type C - Advisory + GTM"
+];
+var DISTRESSED_SALE_TYPES = ["Note Sale", "Article 9 Auction", "Recap", "Consensual Sale"];
+var DISTRESSED_DEFAULT_STATUSES = ["Current", "In Default", "Forbearance / Waiver"];
+var DISTRESSED_DEFAULT_FEE_PERCENT = 3;
+var DISTRESSED_DEAL_SIZE_LABEL = "Deal Size (Loan Balance)";
+var DISTRESSED_FEE_LABEL = "Our Fee";
+var DISTRESSED_FIELDS = [
+  { key: "ddSaleType", dbColumn: "dd_sale_type", label: "Sale Type", type: "select", options: DISTRESSED_SALE_TYPES, column: "left" },
+  { key: "ddTotalDebt", dbColumn: "dd_total_debt", label: "Total Debt", type: "currency", column: "right" },
+  { key: "ddDefaultStatus", dbColumn: "dd_default_status", label: "Default Status", type: "select", options: DISTRESSED_DEFAULT_STATUSES, column: "left" },
+  { key: "ddAskingPrice", dbColumn: "dd_asking_price", label: "Asking Price / Expected Recovery", type: "currency", column: "right" },
+  { key: "ddArr", dbColumn: "dd_arr", label: "Revenue / ARR", type: "currency", column: "left" },
+  { key: "ddNetRetention", dbColumn: "dd_net_retention", label: "Net Retention", type: "percent", column: "right" },
+  { key: "ddEbitda", dbColumn: "dd_ebitda", label: "EBITDA / Burn", type: "currency", allowNegative: true, helperText: "Negative = cash burn", column: "left" },
+  { key: "ddMonthsOfCash", dbColumn: "dd_months_of_cash", label: "Months of Cash", type: "number", column: "right" }
+];
+var DISTRESSED_DB_COLUMNS = DISTRESSED_FIELDS.map((f) => f.dbColumn);
+var PIPELINE_FIELD_SCHEMAS = {
+  distressed: {
+    sectionLabel: "Distressed Debt",
+    showSectionLabel: true,
+    fields: [
+      // Existing deal fields, relabelled for this pipeline only.
+      { key: "value", label: DISTRESSED_DEAL_SIZE_LABEL, type: "currency", emptyAsZero: true, column: "left" },
+      { key: "successFeePercent", label: DISTRESSED_FEE_LABEL, type: "percent", emptyAsZero: true, column: "right" },
+      ...DISTRESSED_FIELDS
+    ]
+  },
+  finserv: {
+    sectionLabel: "FinServ Details",
+    fields: [
+      // Contact Email, Lead Source, and Referral Source (Person) have been
+      // migrated into the shared Deal Information fields (Client Contact,
+      // Sourced Via, Referral Source) and are intentionally hidden here for
+      // FinServ deals. The underlying columns remain populated for legacy
+      // data integrity.
+      // Ordered so the 2-column grid reads as tight, balanced row pairs:
+      //   Row 1: Opportunity Type | Fee Type           (commercial)
+      //   Row 2: MRR              | One-Time Revenue   (commercial)
+      //   Row 3: Contract Start   | Projected Close    (dates)
+      //   Row 4: Contract End     | On Hold            (dates + compact status)
+      //   Row 5: Services Offered (full width)
+      { key: "clientType", label: "Client Type", type: "select", options: FINSERV_CLIENT_TYPES, column: "left" },
+      { key: "opportunityType", label: "Opportunity Type", type: "select", options: FINSERV_OPPORTUNITY_TYPES, column: "left" },
+      { key: "feeType", label: "Fee Type", type: "select", options: FINSERV_FEE_TYPES, column: "right" },
+      { key: "mrr", label: "MRR", type: "currency", placeholder: "0", column: "left" },
+      { key: "oneTimeRevenue", label: "One-Time Revenue", type: "currency", placeholder: "0", column: "right" },
+      { key: "contractStartDate", label: "Contract Start", type: "date", column: "left" },
+      { key: "projectedCloseDate", label: "Projected Close", type: "date", column: "right" },
+      { key: "contractEndDate", label: "Contract End", type: "date", column: "left" },
+      { key: "onHold", label: "On Hold", type: "switch", column: "right" },
+      { key: "servicesOffered", label: "Services Offered", type: "multi-select", options: FINSERV_SERVICES, column: "full" }
+    ]
+  }
+  // naitive / standard pipelines currently have no extra fields beyond the
+  // shared Deal Information set. Add entries here as new pipeline-specific
+  // attributes are introduced.
+};
+
+// src/config/naitivePipelineOptions.ts
+init_define_import_meta_env();
+var NAITIVE_ICP_OPTIONS = ["Debt Advisory", "M&A", "Equity", "Placement Agent", "Broker", "Other"];
+var NAITIVE_PROSPECT_TYPE_OPTIONS = ["Decision Maker", "Gatekeeper", "Connector", "Market Intelligence"];
+var NAITIVE_OWNED_BY_OPTIONS = ["Paz", "Flor", "James"];
+var NAITIVE_SOURCE_OPTIONS = ["LinkedIn Outreach", "Email Outreach", "Warm Outreach", "Referral", "Inbound", "Internal"];
+var NAITIVE_DM_PRESENT_OPTIONS = ["Yes", "Gatekeeper", "Unknown"];
+var NAITIVE_OUTCOME_OPTIONS = ["Moved forward", "Not a fit", "Tabled", "Feedback only", "Disqualified"];
+var NAITIVE_WHY_NOT_OPTIONS = [
+  "Wrong persona",
+  "Wrong segment",
+  "Built own solution",
+  "Entrenched stack",
+  "Product gap",
+  "Timing",
+  "No close attempt made"
+];
+var NAITIVE_MAX_WHY_NOT = 3;
+
+// src/lib/mcp/dealFieldOptions.ts
+var DEAL_CLASSES = ["standard", "naitive", "finserv", "distressed"];
+var DEAL_OPTION_FIELDS = {
+  deal_type: { array: true, coded: true, workspace: true },
+  engagement_type: { array: false, coded: true, workspace: true },
+  sourced_via: { array: false, coded: false, workspace: true },
+  business_model: { array: false, coded: false, workspace: true },
+  exclusivity: { array: false, coded: true, workspace: false },
+  status: { array: false, coded: true, workspace: false },
+  deal_class: { array: false, coded: false, workspace: false },
+  client_type: { array: false, coded: false, workspace: true },
+  opportunity_type: { array: false, coded: false, workspace: true },
+  fee_type: { array: false, coded: false, workspace: true },
+  services_offered: { array: true, coded: false, workspace: true },
+  lead_source: { array: false, coded: false, workspace: true },
+  icp_category: { array: false, coded: false, workspace: true },
+  prospect_type: { array: false, coded: false, workspace: true },
+  owned_by: { array: false, coded: false, workspace: true },
+  dm_present: { array: false, coded: false, workspace: true },
+  outcome: { array: false, coded: false, workspace: true },
+  why_not_moving_forward: { array: true, coded: false, workspace: true },
+  dd_sale_type: { array: false, coded: false, workspace: false },
+  dd_default_status: { array: false, coded: false, workspace: false }
+};
+async function loadDealSettings(sb, companyId) {
+  if (!companyId) return null;
+  const { data, error } = await sb.from("company_settings").select("deal_types, deal_sourced_via_options, deal_info_layout, industry_options, default_deal_stage_id").eq("company_id", companyId).maybeSingle();
+  if (error) throw new Error(error.message);
+  return data ?? null;
+}
+var coded = (entries) => ({
+  values: entries.map((e) => e.id),
+  labels: Object.fromEntries(entries.map((e) => [e.id, e.label]))
+});
+function dealOptionList(field, settings) {
+  switch (field) {
+    case "deal_type":
+      return { ...coded(parseDealTypesFromJson(settings?.deal_types) ?? DEFAULT_DEAL_TYPES), source: "Workspace Deal Types (Settings \u2192 Deal Types); values are stored as ids, labels are accepted." };
+    case "engagement_type":
+      return { ...coded(resolveEngagementOptions(settings?.deal_info_layout)), source: "Workspace Engagement options; stored as ids, labels are accepted." };
+    case "sourced_via":
+      return { values: resolveSourcedViaOptions(settings?.deal_sourced_via_options), source: "Workspace Sourced Via options." };
+    case "business_model":
+      return { values: resolveBusinessModelOptions(settings?.industry_options), source: "Workspace Business Model list (shared with funding-source Industries)." };
+    case "exclusivity":
+      return { ...coded(Object.entries(EXCLUSIVITY_CONFIG).map(([id, c]) => ({ id, label: c.label }))), source: "Exclusivity dropdown; null = not set." };
+    case "status":
+      return { ...coded(Object.entries(STATUS_CONFIG).map(([id, c]) => ({ id, label: c.label }))), source: "Deal status dropdown; null = No status (the Create Deal form's default)." };
+    case "deal_class":
+      return { values: [...DEAL_CLASSES], source: "Deal class; 'distressed' only in the Distressed Debt pipeline (and required there)." };
+    case "client_type":
+      return { values: [...FINSERV_CLIENT_TYPES], source: "FinServ Client Type dropdown." };
+    case "opportunity_type":
+      return { values: [...FINSERV_OPPORTUNITY_TYPES], source: "FinServ Opportunity Type dropdown." };
+    case "fee_type":
+      return { values: [...FINSERV_FEE_TYPES], source: "FinServ Fee Type dropdown." };
+    case "services_offered":
+      return { values: [...FINSERV_SERVICES], source: "FinServ Services Offered multi-select." };
+    case "lead_source": {
+      const seen = /* @__PURE__ */ new Set();
+      const values = [...FINSERV_LEAD_SOURCES, ...NAITIVE_SOURCE_OPTIONS].filter((v) => !seen.has(v.toLowerCase()) && seen.add(v.toLowerCase()));
+      return { values, source: "Lead Source options from the FinServ and naitive Pipeline forms." };
+    }
+    case "icp_category":
+      return { values: [...NAITIVE_ICP_OPTIONS], source: "naitive Pipeline ICP Category dropdown." };
+    case "prospect_type":
+      return { values: [...NAITIVE_PROSPECT_TYPE_OPTIONS], source: "naitive Pipeline Prospect Type dropdown." };
+    case "owned_by":
+      return { values: [...NAITIVE_OWNED_BY_OPTIONS], source: "naitive Pipeline Owned By dropdown." };
+    case "dm_present":
+      return { values: [...NAITIVE_DM_PRESENT_OPTIONS], source: "naitive Pipeline DM Present dropdown." };
+    case "outcome":
+      return { values: [...NAITIVE_OUTCOME_OPTIONS], source: "naitive Pipeline Outcome dropdown." };
+    case "why_not_moving_forward":
+      return { values: [...NAITIVE_WHY_NOT_OPTIONS], source: "naitive Pipeline Why Not Moving Forward (up to 3)." };
+    case "dd_sale_type":
+      return { values: [...DISTRESSED_SALE_TYPES], source: "Distressed Debt pipeline Sale Type dropdown." };
+    case "dd_default_status":
+      return { values: [...DISTRESSED_DEFAULT_STATUSES], source: "Distressed Debt pipeline Default Status dropdown." };
+  }
+}
+function validateDealOption(field, value, list, allowNew, closest) {
+  if (value === null || value === void 0) return { value };
+  const spec = DEAL_OPTION_FIELDS[field];
+  const byKey = /* @__PURE__ */ new Map();
+  for (const v of list.values) byKey.set(v.toLowerCase(), v);
+  if (list.labels) {
+    for (const [id, label] of Object.entries(list.labels)) if (!byKey.has(label.toLowerCase())) byKey.set(label.toLowerCase(), id);
+  }
+  const parts = spec.array ? value : [String(value)];
+  const out = [];
+  const invalid = [];
+  for (const raw of parts) {
+    const t = String(raw ?? "").trim();
+    if (!t) continue;
+    const hit = byKey.get(t.toLowerCase());
+    if (hit) {
+      if (!out.includes(hit)) out.push(hit);
+    } else invalid.push(t);
+  }
+  if (invalid.length && !(allowNew && spec.workspace)) {
+    const display = list.labels ? list.values.map((v) => `${v} (${list.labels[v]})`) : list.values;
+    return {
+      value,
+      error: {
+        field,
+        invalid,
+        suggestions: Object.fromEntries(invalid.map((v) => {
+          const near = closest(v, [...list.values, ...Object.values(list.labels ?? {})]);
+          const ids = near.map((n2) => byKey.get(n2.toLowerCase()) ?? n2);
+          return [v, [...new Set(ids)].map((id) => display[list.values.indexOf(id)] ?? id).slice(0, 3)];
+        }))
+      }
+    };
+  }
+  const added = invalid;
+  const all = [...out, ...added];
+  return { value: spec.array ? all : all[0] ?? null, added: added.length ? added : void 0 };
+}
+function distressedFieldsIn(row) {
+  return DISTRESSED_DB_COLUMNS.filter((c) => row[c] !== void 0);
+}
+function distressedFieldErrors(row, isDistressed) {
+  if (isDistressed) return [];
+  return distressedFieldsIn(row).map((field) => ({ field, value: row[field], message: "Only available for deals in the Distressed Debt pipeline." }));
+}
+
+// src/lib/mcp/fieldOptions.ts
+init_define_import_meta_env();
+
+// src/constants/loanTypes.ts
+init_define_import_meta_env();
+var LOAN_TYPE_OPTIONS = [
+  "ABL",
+  "AR",
+  "Bridge Financing",
+  "CAPEX",
+  "Convertible Note",
+  "Factoring",
+  "Inventory",
+  "MCA",
+  "PO",
+  "Revenue-Based Financing",
+  "SBA Loan",
+  "Sale Leaseback",
+  "Sub Debt",
+  "Term Loan"
 ];
 
 // src/constants/geoOptions.ts
@@ -7563,283 +7817,6 @@ function checkPassReasonWrite(raw, options, allowNewOptions) {
   return { value };
 }
 
-// src/lib/mcp/dealFieldOptions.ts
-init_define_import_meta_env();
-
-// src/types/deal.ts
-init_define_import_meta_env();
-var STATUS_CONFIG = {
-  "on-track": { label: "On Track", dotColor: "bg-green-500", badgeColor: "bg-green-500" },
-  "at-risk": { label: "At Risk", dotColor: "bg-yellow-500", badgeColor: "bg-yellow-500" },
-  "off-track": { label: "Off Track", dotColor: "bg-red-500", badgeColor: "bg-red-500" },
-  "on-hold": { label: "On Hold", dotColor: "bg-blue-500", badgeColor: "bg-blue-500" },
-  "archived": { label: "Archived", dotColor: "bg-orange-500", badgeColor: "bg-orange-500" }
-};
-var ENGAGEMENT_TYPE_CONFIG = {
-  "advisory": { label: "Advisory" },
-  "managed-process": { label: "Managed Process" }
-};
-var EXCLUSIVITY_CONFIG = {
-  "exclusive": { label: "Exclusive" },
-  "non-exclusive": { label: "Non-Exclusive" },
-  "modified-exclusive": { label: "Modified Excl." }
-};
-
-// src/lib/deals/dealOptions.ts
-init_define_import_meta_env();
-
-// src/constants/dealSourcedVia.ts
-init_define_import_meta_env();
-var DEFAULT_DEAL_SOURCED_VIA_OPTIONS = [
-  "Email Campaign",
-  "LinkedIn Campaign",
-  "Inbound",
-  "Paid",
-  "Outsourced Sales Group",
-  "Internal",
-  "Event",
-  "Channel Partner",
-  "Referral"
-];
-
-// src/lib/deals/dealOptions.ts
-var DEFAULT_DEAL_TYPES = [
-  { id: "growth-capital", label: "Growth Capital" },
-  { id: "capex-financing", label: "CapEx Financing" },
-  { id: "abl", label: "ABL" },
-  { id: "acquisition-financing", label: "Acquisition Financing" },
-  { id: "refinancing", label: "Refinancing" },
-  { id: "micro-debt", label: "Micro Debt" }
-];
-function parseDealTypesFromJson(json) {
-  if (!json || !Array.isArray(json)) return null;
-  const valid = json.filter((item2) => {
-    return typeof item2 === "object" && item2 !== null && typeof item2.id === "string" && typeof item2.label === "string";
-  });
-  return valid.length > 0 ? valid : null;
-}
-function sanitizeSourcedViaOptions(list) {
-  if (!Array.isArray(list)) return [];
-  return Array.from(
-    new Set(
-      list.map((v) => typeof v === "string" ? v.trim() : "").filter((v) => v.length > 0)
-    )
-  );
-}
-function resolveSourcedViaOptions(stored) {
-  const sanitized = sanitizeSourcedViaOptions(stored);
-  return sanitized.length > 0 ? sanitized : [...DEFAULT_DEAL_SOURCED_VIA_OPTIONS];
-}
-var DEFAULT_ENGAGEMENT_OPTIONS = Object.entries(ENGAGEMENT_TYPE_CONFIG).map(([id, c]) => ({ id, label: c.label }));
-function slugifyEngagement(label) {
-  return label.trim().toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "");
-}
-function sanitizeEngagementOptions(list) {
-  if (!Array.isArray(list)) return [];
-  const seen = /* @__PURE__ */ new Set();
-  const out = [];
-  for (const item2 of list) {
-    if (!item2 || typeof item2 !== "object") continue;
-    const label = String(item2.label ?? "").trim();
-    const id = String(item2.id ?? "").trim() || slugifyEngagement(label);
-    if (!label || !id || seen.has(id)) continue;
-    seen.add(id);
-    out.push({ id, label });
-  }
-  return out;
-}
-function resolveEngagementOptions(dealInfoLayout) {
-  const raw = dealInfoLayout && typeof dealInfoLayout === "object" ? dealInfoLayout.engagement_options : void 0;
-  const list = sanitizeEngagementOptions(raw);
-  return list.length > 0 ? list : DEFAULT_ENGAGEMENT_OPTIONS;
-}
-function cleanIndustryOptions(values) {
-  if (!Array.isArray(values)) return [];
-  const seen = /* @__PURE__ */ new Set();
-  return values.map((v) => String(v ?? "").trim()).filter((v) => {
-    if (!v) return false;
-    const k = v.toLowerCase();
-    if (seen.has(k)) return false;
-    seen.add(k);
-    return true;
-  });
-}
-function resolveBusinessModelOptions(stored) {
-  const cleaned = cleanIndustryOptions(stored);
-  return cleaned.length > 0 ? cleaned : [...INDUSTRY_OPTIONS];
-}
-
-// src/config/pipelineFieldSchemas.ts
-init_define_import_meta_env();
-var FINSERV_LEAD_SOURCES = [
-  "Referral",
-  "Networking",
-  "Inbound",
-  "Partner",
-  "Internal",
-  "Other"
-];
-var FINSERV_OPPORTUNITY_TYPES = [
-  "New One-Time Project (e.g., cleanup, RiskReady)",
-  "New Ongoing Engagement",
-  "Expansion",
-  "Renewal",
-  "Reactivation (returning dormant client or prospect)",
-  "Agentic Support"
-];
-var FINSERV_SERVICES = [
-  "Bookkeeping",
-  "Controllership",
-  "FP&A",
-  "CFO Advisory",
-  "Transaction Advisory",
-  "HR & Compliance Advisory",
-  "RiskReady"
-];
-var FINSERV_FEE_TYPES = [
-  "Fixed Fee",
-  "Variable Billing",
-  "Hybrid (Fixed + Variable)"
-];
-var FINSERV_CLIENT_TYPES = [
-  "Type A - AINS",
-  "Type B - AINS + Advisory",
-  "Type C - Advisory + GTM"
-];
-
-// src/config/naitivePipelineOptions.ts
-init_define_import_meta_env();
-var NAITIVE_ICP_OPTIONS = ["Debt Advisory", "M&A", "Equity", "Placement Agent", "Broker", "Other"];
-var NAITIVE_PROSPECT_TYPE_OPTIONS = ["Decision Maker", "Gatekeeper", "Connector", "Market Intelligence"];
-var NAITIVE_OWNED_BY_OPTIONS = ["Paz", "Flor", "James"];
-var NAITIVE_SOURCE_OPTIONS = ["LinkedIn Outreach", "Email Outreach", "Warm Outreach", "Referral", "Inbound", "Internal"];
-var NAITIVE_DM_PRESENT_OPTIONS = ["Yes", "Gatekeeper", "Unknown"];
-var NAITIVE_OUTCOME_OPTIONS = ["Moved forward", "Not a fit", "Tabled", "Feedback only", "Disqualified"];
-var NAITIVE_WHY_NOT_OPTIONS = [
-  "Wrong persona",
-  "Wrong segment",
-  "Built own solution",
-  "Entrenched stack",
-  "Product gap",
-  "Timing",
-  "No close attempt made"
-];
-var NAITIVE_MAX_WHY_NOT = 3;
-
-// src/lib/mcp/dealFieldOptions.ts
-var DEAL_CLASSES = ["standard", "naitive", "finserv", "distressed"];
-var DEAL_OPTION_FIELDS = {
-  deal_type: { array: true, coded: true, workspace: true },
-  engagement_type: { array: false, coded: true, workspace: true },
-  sourced_via: { array: false, coded: false, workspace: true },
-  business_model: { array: false, coded: false, workspace: true },
-  exclusivity: { array: false, coded: true, workspace: false },
-  status: { array: false, coded: true, workspace: false },
-  deal_class: { array: false, coded: false, workspace: false },
-  client_type: { array: false, coded: false, workspace: true },
-  opportunity_type: { array: false, coded: false, workspace: true },
-  fee_type: { array: false, coded: false, workspace: true },
-  services_offered: { array: true, coded: false, workspace: true },
-  lead_source: { array: false, coded: false, workspace: true },
-  icp_category: { array: false, coded: false, workspace: true },
-  prospect_type: { array: false, coded: false, workspace: true },
-  owned_by: { array: false, coded: false, workspace: true },
-  dm_present: { array: false, coded: false, workspace: true },
-  outcome: { array: false, coded: false, workspace: true },
-  why_not_moving_forward: { array: true, coded: false, workspace: true }
-};
-async function loadDealSettings(sb, companyId) {
-  if (!companyId) return null;
-  const { data, error } = await sb.from("company_settings").select("deal_types, deal_sourced_via_options, deal_info_layout, industry_options, default_deal_stage_id").eq("company_id", companyId).maybeSingle();
-  if (error) throw new Error(error.message);
-  return data ?? null;
-}
-var coded = (entries) => ({
-  values: entries.map((e) => e.id),
-  labels: Object.fromEntries(entries.map((e) => [e.id, e.label]))
-});
-function dealOptionList(field, settings) {
-  switch (field) {
-    case "deal_type":
-      return { ...coded(parseDealTypesFromJson(settings?.deal_types) ?? DEFAULT_DEAL_TYPES), source: "Workspace Deal Types (Settings \u2192 Deal Types); values are stored as ids, labels are accepted." };
-    case "engagement_type":
-      return { ...coded(resolveEngagementOptions(settings?.deal_info_layout)), source: "Workspace Engagement options; stored as ids, labels are accepted." };
-    case "sourced_via":
-      return { values: resolveSourcedViaOptions(settings?.deal_sourced_via_options), source: "Workspace Sourced Via options." };
-    case "business_model":
-      return { values: resolveBusinessModelOptions(settings?.industry_options), source: "Workspace Business Model list (shared with funding-source Industries)." };
-    case "exclusivity":
-      return { ...coded(Object.entries(EXCLUSIVITY_CONFIG).map(([id, c]) => ({ id, label: c.label }))), source: "Exclusivity dropdown; null = not set." };
-    case "status":
-      return { ...coded(Object.entries(STATUS_CONFIG).map(([id, c]) => ({ id, label: c.label }))), source: "Deal status dropdown; null = No status (the Create Deal form's default)." };
-    case "deal_class":
-      return { values: [...DEAL_CLASSES], source: "Deal class; 'distressed' only in the Distressed Debt pipeline (and required there)." };
-    case "client_type":
-      return { values: [...FINSERV_CLIENT_TYPES], source: "FinServ Client Type dropdown." };
-    case "opportunity_type":
-      return { values: [...FINSERV_OPPORTUNITY_TYPES], source: "FinServ Opportunity Type dropdown." };
-    case "fee_type":
-      return { values: [...FINSERV_FEE_TYPES], source: "FinServ Fee Type dropdown." };
-    case "services_offered":
-      return { values: [...FINSERV_SERVICES], source: "FinServ Services Offered multi-select." };
-    case "lead_source": {
-      const seen = /* @__PURE__ */ new Set();
-      const values = [...FINSERV_LEAD_SOURCES, ...NAITIVE_SOURCE_OPTIONS].filter((v) => !seen.has(v.toLowerCase()) && seen.add(v.toLowerCase()));
-      return { values, source: "Lead Source options from the FinServ and naitive Pipeline forms." };
-    }
-    case "icp_category":
-      return { values: [...NAITIVE_ICP_OPTIONS], source: "naitive Pipeline ICP Category dropdown." };
-    case "prospect_type":
-      return { values: [...NAITIVE_PROSPECT_TYPE_OPTIONS], source: "naitive Pipeline Prospect Type dropdown." };
-    case "owned_by":
-      return { values: [...NAITIVE_OWNED_BY_OPTIONS], source: "naitive Pipeline Owned By dropdown." };
-    case "dm_present":
-      return { values: [...NAITIVE_DM_PRESENT_OPTIONS], source: "naitive Pipeline DM Present dropdown." };
-    case "outcome":
-      return { values: [...NAITIVE_OUTCOME_OPTIONS], source: "naitive Pipeline Outcome dropdown." };
-    case "why_not_moving_forward":
-      return { values: [...NAITIVE_WHY_NOT_OPTIONS], source: "naitive Pipeline Why Not Moving Forward (up to 3)." };
-  }
-}
-function validateDealOption(field, value, list, allowNew, closest) {
-  if (value === null || value === void 0) return { value };
-  const spec = DEAL_OPTION_FIELDS[field];
-  const byKey = /* @__PURE__ */ new Map();
-  for (const v of list.values) byKey.set(v.toLowerCase(), v);
-  if (list.labels) {
-    for (const [id, label] of Object.entries(list.labels)) if (!byKey.has(label.toLowerCase())) byKey.set(label.toLowerCase(), id);
-  }
-  const parts = spec.array ? value : [String(value)];
-  const out = [];
-  const invalid = [];
-  for (const raw of parts) {
-    const t = String(raw ?? "").trim();
-    if (!t) continue;
-    const hit = byKey.get(t.toLowerCase());
-    if (hit) {
-      if (!out.includes(hit)) out.push(hit);
-    } else invalid.push(t);
-  }
-  if (invalid.length && !(allowNew && spec.workspace)) {
-    const display = list.labels ? list.values.map((v) => `${v} (${list.labels[v]})`) : list.values;
-    return {
-      value,
-      error: {
-        field,
-        invalid,
-        suggestions: Object.fromEntries(invalid.map((v) => {
-          const near = closest(v, [...list.values, ...Object.values(list.labels ?? {})]);
-          const ids = near.map((n2) => byKey.get(n2.toLowerCase()) ?? n2);
-          return [v, [...new Set(ids)].map((id) => display[list.values.indexOf(id)] ?? id).slice(0, 3)];
-        }))
-      }
-    };
-  }
-  const added = invalid;
-  const all = [...out, ...added];
-  return { value: spec.array ? all : all[0] ?? null, added: added.length ? added : void 0 };
-}
-
 // src/lib/mcp/fieldOptions.ts
 var WORKSPACE_OPTION_KEYS = ["contacts.contact_type", "deals.deal_type", "deals.engagement_type", "deals.sourced_via", "deals.business_model", "deal_lenders.pass_reason"];
 var DEFAULT_LENDER_TYPES = ["Bank", "Family Office", "Private Credit", "Revenue-Based", "Asset-Based", "SBA", "Buyer"];
@@ -7885,6 +7862,8 @@ var FIELD_OPTION_KEYS = [
   "deals.dm_present",
   "deals.outcome",
   "deals.why_not_moving_forward",
+  "deals.dd_sale_type",
+  "deals.dd_default_status",
   "deal_lenders.pass_reason"
 ];
 var VALIDATED_LENDER_FIELDS = {
@@ -8062,7 +8041,132 @@ function applyArrayMode(current, mode, values) {
   return base.filter((v) => !drop.has(v.toLowerCase()));
 }
 
+// src/lib/mcp/tools/update-deal.ts
+var update_deal_default = defineTool56({
+  name: "update_deal",
+  title: "Update deal",
+  description: "Update a deal's stage and/or high-level fields (value, closing_date, deal_owner, manager, narrative, is_flagged, flag_notes, notes = the Status Note box, replaced). Optional crm_company_id links an accessible CRM company in the same workspace, with atomic MCP deal activity and no-op identical retries. Optional pipeline_id requires stage (id or display label) from the accessible target pipeline in the same workspace; pipeline and stage update atomically with history and activity. Only fields you pass are changed; omitted new fields retain existing behavior. Distressed Debt deals also accept dd_sale_type, dd_total_debt, dd_default_status, dd_asking_price, dd_arr, dd_net_retention, dd_ebitda and dd_months_of_cash (null clears; rejected on other deals). Returns the updated deal with crm_company_id, pipeline_id, pipeline_name, stage and stage_label. Requires user approval.",
+  inputSchema: {
+    deal_id: z61.string().uuid(),
+    crm_company_id: z61.string().uuid().optional().describe("Accessible CRM company UUID in this deal's workspace; only sets deals.crm_company_id."),
+    pipeline_id: z61.string().uuid().optional().describe("Target pipeline UUID. Requires stage in the same call, resolved only against this pipeline's stages."),
+    stage: z61.string().trim().min(1).max(100).optional().describe("Stage id or the stage display label from the deal's pipeline; labels are resolved to the correct id."),
+    value: z61.number().nonnegative().optional(),
+    closing_date: z61.string().nullable().optional().describe("ISO date, or null to clear."),
+    deal_owner: z61.string().trim().max(200).optional(),
+    manager: z61.string().trim().max(200).optional(),
+    narrative: z61.string().max(2e4).optional(),
+    is_flagged: z61.boolean().optional(),
+    flag_notes: z61.string().max(2e3).nullable().optional(),
+    notes: z61.string().trim().min(1).max(2e3).optional().describe("Replaces the Status Note text; previous note is archived and the change is logged. Use add_deal_status_note to prepend."),
+    // Distressed Debt pipeline fields: only for deals in that pipeline; null clears; each change is written to the deal audit log.
+    dd_sale_type: z61.string().trim().min(1).max(60).nullable().optional().describe("Sale Type (list_field_options deals.dd_sale_type)."),
+    dd_total_debt: z61.number().nonnegative().nullable().optional().describe("Total Debt in dollars."),
+    dd_default_status: z61.string().trim().min(1).max(60).nullable().optional().describe("Default Status (list_field_options deals.dd_default_status)."),
+    dd_asking_price: z61.number().nonnegative().nullable().optional().describe("Asking Price / Expected Recovery in dollars."),
+    dd_arr: z61.number().nonnegative().nullable().optional().describe("Revenue / ARR in dollars."),
+    dd_net_retention: z61.number().min(0).max(1e3).nullable().optional().describe("Net Retention in percentage points (105 = 105%)."),
+    dd_ebitda: z61.number().min(-1e12).max(1e12).nullable().optional().describe("EBITDA / Burn in dollars; negative = cash burn."),
+    dd_months_of_cash: z61.number().min(0).max(1e3).nullable().optional().describe("Months of Cash.")
+  },
+  annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false },
+  handler: async (input, ctx) => {
+    const authErr = requireAuth(ctx);
+    if (authErr) return authErr;
+    const { deal_id, pipeline_id, crm_company_id, notes, ...rest } = input;
+    if (pipeline_id !== void 0 && input.stage === void 0) return errorResult("stage is required when pipeline_id is passed.");
+    const patch = {};
+    for (const [k, v] of Object.entries(rest)) if (v !== void 0) patch[k] = v;
+    if (Object.keys(patch).length === 0 && notes === void 0 && crm_company_id === void 0) return errorResult("No fields to update.");
+    const sb = supabaseForUser(ctx);
+    const ddKeys = distressedFieldsIn(patch);
+    if (ddKeys.length) {
+      const { data: current, error: error2 } = await sb.from("deals").select("deal_class").eq("id", deal_id).maybeSingle();
+      if (error2) return errorResult(error2.message);
+      if (!current) return errorResult("Deal not found or you do not have permission to update it.");
+      if (current.deal_class !== "distressed") {
+        return errorResult(`These fields are only available for deals in the Distressed Debt pipeline: ${ddKeys.join(", ")}.`);
+      }
+      for (const field of ["dd_sale_type", "dd_default_status"]) {
+        if (patch[field] === void 0 || patch[field] === null) continue;
+        const res = validateDealOption(field, patch[field], dealOptionList(field, null), false, closestMatches);
+        if (res.error) return errorResult(`${field}: "${res.error.invalid.join(", ")}" is not an allowed value. Allowed: ${dealOptionList(field, null).values.join(", ")}.`);
+        patch[field] = res.value;
+      }
+      if (crm_company_id !== void 0 || pipeline_id !== void 0) {
+        const ddPatch = {};
+        for (const k of ddKeys) {
+          ddPatch[k] = patch[k];
+          delete patch[k];
+        }
+        const { data: saved, error: ddErr } = await sb.from("deals").update(ddPatch).eq("id", deal_id).select("id").maybeSingle();
+        if (ddErr) return errorResult(ddErr.message);
+        if (!saved) return errorResult("Deal not found or you do not have permission to update it.");
+      }
+    }
+    if (crm_company_id !== void 0) {
+      if (pipeline_id === void 0 && typeof patch.stage === "string") {
+        const { data: current, error: error3 } = await sb.from("deals").select("pipeline_id").eq("id", deal_id).maybeSingle();
+        if (error3) return errorResult(error3.message);
+        if (!current) return errorResult("Deal not found or you do not have permission to update it.");
+        patch.stage = await resolveStageInput(sb, current.pipeline_id, patch.stage);
+      }
+      const { data: data2, error: error2 } = await sb.rpc("mcp_update_deal_company", {
+        p_deal_id: deal_id,
+        p_crm_company_id: crm_company_id,
+        p_pipeline_id: pipeline_id ?? null,
+        p_patch: patch
+      });
+      if (error2) return errorResult(error2.message);
+      if (!data2) return errorResult("Deal not found or you do not have permission to update it.");
+      let result = data2;
+      if (notes !== void 0 && data2.notes !== notes) {
+        const res = await writeDealStatusNote(sb, ctx, deal_id, notes, "replace", "mcp update_deal");
+        if ("error" in res) return errorResult(`Deal updated, but Status Note update failed: ${res.error}`);
+        result = { ...data2, notes: res.notes, notes_updated_at: res.notes_updated_at };
+      }
+      const [updated2] = await withStageLabels(sb, [result]);
+      return textResult(updated2, { deal_id });
+    }
+    if (pipeline_id !== void 0) {
+      const { data: data2, error: error2 } = await sb.rpc("mcp_update_deal_pipeline", {
+        p_deal_id: deal_id,
+        p_pipeline_id: pipeline_id,
+        p_patch: patch
+      });
+      if (error2) return errorResult(error2.message);
+      if (!data2) return errorResult("Deal not found or you do not have permission to update it.");
+      if (notes !== void 0) {
+        const res = await writeDealStatusNote(sb, ctx, deal_id, notes, "replace", "mcp update_deal");
+        if ("error" in res) return errorResult(`Pipeline/stage updated, but Status Note update failed: ${res.error}`);
+        return textResult({ ...data2, notes: res.notes, notes_updated_at: res.notes_updated_at }, { deal_id });
+      }
+      return textResult(data2, { deal_id });
+    }
+    if (notes !== void 0) {
+      const res = await writeDealStatusNote(sb, ctx, deal_id, notes, "replace", "mcp update_deal");
+      if ("error" in res) return errorResult(res.error);
+    }
+    if (typeof patch.stage === "string") {
+      const { data: current } = await sb.from("deals").select("pipeline_id").eq("id", deal_id).maybeSingle();
+      patch.stage = await resolveStageInput(sb, current?.pipeline_id, patch.stage);
+    }
+    const q = Object.keys(patch).length ? sb.from("deals").update(patch).eq("id", deal_id).select().maybeSingle() : sb.from("deals").select().eq("id", deal_id).maybeSingle();
+    const { data, error } = await q;
+    if (error) return errorResult(error.message);
+    if (!data) return errorResult("Deal not found or you do not have permission to update it.");
+    const [updated] = await withStageLabels(sb, [data]);
+    return textResult(updated, { deal_id });
+  }
+});
+
+// src/lib/mcp/tools/create-deal.ts
+init_define_import_meta_env();
+import { defineTool as defineTool57 } from "npm:@lovable.dev/mcp-js@3.0.0";
+import { z as z62 } from "npm:zod@^3.23.0";
+
 // src/lib/mcp/channelPartners.ts
+init_define_import_meta_env();
 var STAGE_LABELS = { prospect: "Prospect", nurturing: "Nurturing", trial: "Trial", engaged: "Engaged" };
 async function callerCompanyId(sb, userId) {
   const { data, error } = await sb.from("company_members").select("company_id").eq("user_id", userId ?? "").limit(1).maybeSingle();
@@ -8727,6 +8831,11 @@ async function prepareCreateDeal(sb, userId, input, companyId) {
   if (isDistressed !== (row.deal_class === "distressed")) {
     errors.push({ field: "deal_class", value: row.deal_class, message: "deal_class 'distressed' is required in, and only allowed in, the Distressed Debt pipeline." });
   }
+  errors.push(...distressedFieldErrors(row, isDistressed));
+  if (isDistressed && row.success_fee_percent === void 0) {
+    row.success_fee_percent = DISTRESSED_DEFAULT_FEE_PERCENT;
+    warnings.push(`success_fee_percent defaulted to ${DISTRESSED_DEFAULT_FEE_PERCENT}% (Our Fee default for Distressed Debt deals).`);
+  }
   const optionErrors = [];
   for (const field of Object.keys(DEAL_OPTION_FIELDS)) {
     if (!(field in row) || row[field] === null) continue;
@@ -8984,6 +9093,15 @@ var create_deal_default = defineTool57({
     competitors_mentioned: z62.string().max(2e3).optional(),
     key_signal: z62.string().max(2e3).optional(),
     product_gap_flagged: z62.string().max(2e3).optional(),
+    // Distressed Debt pipeline fields (only accepted for deals in that pipeline)
+    dd_sale_type: text(60).nullable().optional().describe("Sale Type (list_field_options deals.dd_sale_type)."),
+    dd_total_debt: money.nullable().optional().describe("Total Debt in dollars."),
+    dd_default_status: text(60).nullable().optional().describe("Default Status (list_field_options deals.dd_default_status)."),
+    dd_asking_price: money.nullable().optional().describe("Asking Price / Expected Recovery in dollars."),
+    dd_arr: money.nullable().optional().describe("Revenue / ARR in dollars."),
+    dd_net_retention: z62.number().min(0).max(1e3).nullable().optional().describe("Net Retention in percentage points (105 = 105%)."),
+    dd_ebitda: z62.number().min(-1e12).max(1e12).nullable().optional().describe("EBITDA / Burn in dollars; negative = cash burn."),
+    dd_months_of_cash: z62.number().min(0).max(1e3).nullable().optional().describe("Months of Cash."),
     // controls
     allow_new_options: z62.boolean().optional().describe("Save values outside workspace-configurable option lists (list unchanged)."),
     allow_duplicate: z62.boolean().optional().describe("Create even when a deal with the same name or alias exists."),

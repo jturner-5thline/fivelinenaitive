@@ -11,8 +11,9 @@ import { DEMO_COMPANY_ID } from "../demoAccount";
 import { seedDemoDealFundingSourcesWith } from "../deals/demoDealFundingSources";
 import { insertUserActivity } from "../activityLogInsert";
 import { closestMatches } from "./fieldOptions";
-import { DEAL_OPTION_FIELDS, dealOptionList, loadDealSettings, validateDealOption, type DealOptionField, type DealSettings, type OptionFieldError } from "./dealFieldOptions";
+import { distressedFieldErrors, DEAL_OPTION_FIELDS, dealOptionList, loadDealSettings, validateDealOption, type DealOptionField, type DealSettings, type OptionFieldError } from "./dealFieldOptions";
 import { NAITIVE_MAX_WHY_NOT } from "../../config/naitivePipelineOptions";
+import { DISTRESSED_DEFAULT_FEE_PERCENT } from "../../config/pipelineFieldSchemas";
 import { toHtml } from "./statusNotes";
 import { DISTRESSED_ON_HOLD_STAGE_ID, isDistressedDebtPipeline } from "../distressedDebtPipeline";
 
@@ -130,6 +131,12 @@ export async function prepareCreateDeal(sb: SupabaseClient, userId: string, inpu
   if (row.deal_class === undefined) row.deal_class = isDistressed ? "distressed" : "standard";
   if (isDistressed !== (row.deal_class === "distressed")) {
     errors.push({ field: "deal_class", value: row.deal_class, message: "deal_class 'distressed' is required in, and only allowed in, the Distressed Debt pipeline." });
+  }
+  errors.push(...distressedFieldErrors(row, isDistressed));
+  // Our Fee starts at the Distressed Debt default, as in that pipeline's create form.
+  if (isDistressed && row.success_fee_percent === undefined) {
+    row.success_fee_percent = DISTRESSED_DEFAULT_FEE_PERCENT;
+    warnings.push(`success_fee_percent defaulted to ${DISTRESSED_DEFAULT_FEE_PERCENT}% (Our Fee default for Distressed Debt deals).`);
   }
 
   // Option-backed fields

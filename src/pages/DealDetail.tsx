@@ -73,7 +73,8 @@ import { DebouncedInput } from '@/components/ui/debounced-input';
 import { PipelineSpecificFields, PipelineFieldRow, PipelineFullFieldRow } from '@/components/deal/PipelineSpecificFields';
 import { CurrentLenderPicker } from '@/components/distressed/CurrentLenderPicker';
 import { RelatedPartiesField } from '@/components/distressed/RelatedPartiesField';
-import { allowedMoveTargets } from '@/lib/distressedDebtPipeline';
+import { allowedMoveTargets, DISTRESSED_ON_HOLD_STAGE_ID, genericStageId } from '@/lib/distressedDebtPipeline';
+import { mapDistressedFieldsFromRow } from '@/config/pipelineFieldSchemas';
 import { Checkbox } from '@/components/ui/checkbox';
 import { useDealsContext } from '@/contexts/DealsContext';
 import { useAuth } from '@/contexts/AuthContext';
@@ -979,6 +980,7 @@ export default function DealDetail() {
           closingDate: (dbDeal as any).closing_date || null,
           dealClass: ((dbDeal as any).deal_class || 'standard') as 'standard' | 'naitive' | 'finserv' | 'distressed',
           currentLenderId: (dbDeal as any).current_lender_id || undefined,
+          ...mapDistressedFieldsFromRow(dbDeal as any),
           currentLenderName: (dbDeal as any).current_lender_name || undefined,
           onHold: (dbDeal as any).on_hold === true,
           contactEmail: (dbDeal as any).contact_email || undefined,
@@ -3741,7 +3743,7 @@ export default function DealDetail() {
             <AlertDialogAction onClick={() => {
               if (!pendingMirror || !deal) { setPendingMirror(null); return; }
               if (pendingMirror.direction === 'status->stage') {
-                updateDeal('stage', 'on-hold');
+                updateDeal('stage', isDistressedDeal ? DISTRESSED_ON_HOLD_STAGE_ID : 'on-hold');
                 logActivity('deal_updated', 'Deal Stage mirrored to On Hold (user confirmed)', {
                   field: 'stage',
                   newValue: 'on-hold',
@@ -4186,7 +4188,7 @@ export default function DealDetail() {
                         committed &&
                         is5thLineUser &&
                         value === 'on-hold' &&
-                        deal.stage !== 'on-hold'
+                        genericStageId(deal.stage) !== 'on-hold'
                       ) {
                         setPendingMirror({ direction: 'status->stage' });
                       }
@@ -4247,7 +4249,7 @@ export default function DealDetail() {
                           key={stage.id}
                           onClick={() => {
                             updateDeal('stage', stage.id);
-                            if (is5thLineUser && stage.id === 'on-hold' && deal.status !== 'on-hold') {
+                            if (is5thLineUser && genericStageId(stage.id) === 'on-hold' && deal.status !== 'on-hold') {
                               setPendingMirror({ direction: 'stage->status' });
                             }
                           }}

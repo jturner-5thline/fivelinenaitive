@@ -1,1 +1,2 @@
 - Distressed Debt closed/on-hold stage ids map to generic ones via `genericStageId` (src/lib/distressedDebtPipeline.ts; same ids in the suppression DB functions and stale-alert functions) — why: checks compare generic ids.
+- Distressed Debt-only deal fields are defined once in `DISTRESSED_FIELDS` (src/config/pipelineFieldSchemas.ts) and reused by the deal page, create form and connector; edits are audited by the `trg_deals_audit_distressed_fields` DB trigger — why: every write path must log the same way and no other pipeline may show them.

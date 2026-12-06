@@ -32,6 +32,7 @@ export const FIELD_OPTION_KEYS = [
   "deals.status", "deals.deal_class", "deals.client_type", "deals.opportunity_type", "deals.fee_type",
   "deals.services_offered", "deals.lead_source", "deals.icp_category", "deals.prospect_type", "deals.owned_by",
   "deals.dm_present", "deals.outcome", "deals.why_not_moving_forward",
+  "deals.dd_sale_type", "deals.dd_default_status",
   "deal_lenders.pass_reason",
 ] as const;
 export type FieldOptionKey = (typeof FIELD_OPTION_KEYS)[number];

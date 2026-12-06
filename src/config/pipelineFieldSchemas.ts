@@ -20,6 +20,8 @@ export type PipelineFieldType =
   | 'text'
   | 'email'
   | 'currency'
+  | 'percent'
+  | 'number'
   | 'date'
   | 'select'
   | 'multi-select'
@@ -32,6 +34,12 @@ export interface PipelineFieldDef {
   type: PipelineFieldType;
   options?: readonly string[];
   placeholder?: string;
+  /** Small hint shown under the control. */
+  helperText?: string;
+  /** Currency fields only: accept a leading minus sign. */
+  allowNegative?: boolean;
+  /** Numeric fields only: an emptied field saves 0 instead of "not set". */
+  emptyAsZero?: boolean;
   /** When `full`, the field spans both columns. Defaults to a single column slot. */
   column?: 'left' | 'right' | 'full';
 }
@@ -39,6 +47,8 @@ export interface PipelineFieldDef {
 export interface PipelineSchema {
   /** Display label for the section card. */
   sectionLabel: string;
+  /** Show sectionLabel as a heading above the fields. */
+  showSectionLabel?: boolean;
   fields: PipelineFieldDef[];
 }
 
@@ -84,7 +94,57 @@ export const FINSERV_CLIENT_TYPES = [
   'Type C - Advisory + GTM',
 ] as const;
 
+/* ── Distressed Debt field set ─────────────────────────────────────────── */
+
+export const DISTRESSED_SALE_TYPES = ['Note Sale', 'Article 9 Auction', 'Recap', 'Consensual Sale'] as const;
+export const DISTRESSED_DEFAULT_STATUSES = ['Current', 'In Default', 'Forbearance / Waiver'] as const;
+/** Our Fee (success fee %) a new Distressed Debt deal starts with. */
+export const DISTRESSED_DEFAULT_FEE_PERCENT = 3;
+export const DISTRESSED_DEAL_SIZE_LABEL = 'Deal Size (Loan Balance)';
+export const DISTRESSED_FEE_LABEL = 'Our Fee';
+
+export interface DistressedFieldDef extends PipelineFieldDef {
+  /** Column on `deals`. */
+  dbColumn: string;
+}
+
+/**
+ * The Distressed Debt-only deal fields, in display order. Single source for
+ * the deal page, create form, list columns and the connector.
+ */
+export const DISTRESSED_FIELDS: readonly DistressedFieldDef[] = [
+  { key: 'ddSaleType', dbColumn: 'dd_sale_type', label: 'Sale Type', type: 'select', options: DISTRESSED_SALE_TYPES, column: 'left' },
+  { key: 'ddTotalDebt', dbColumn: 'dd_total_debt', label: 'Total Debt', type: 'currency', column: 'right' },
+  { key: 'ddDefaultStatus', dbColumn: 'dd_default_status', label: 'Default Status', type: 'select', options: DISTRESSED_DEFAULT_STATUSES, column: 'left' },
+  { key: 'ddAskingPrice', dbColumn: 'dd_asking_price', label: 'Asking Price / Expected Recovery', type: 'currency', column: 'right' },
+  { key: 'ddArr', dbColumn: 'dd_arr', label: 'Revenue / ARR', type: 'currency', column: 'left' },
+  { key: 'ddNetRetention', dbColumn: 'dd_net_retention', label: 'Net Retention', type: 'percent', column: 'right' },
+  { key: 'ddEbitda', dbColumn: 'dd_ebitda', label: 'EBITDA / Burn', type: 'currency', allowNegative: true, helperText: 'Negative = cash burn', column: 'left' },
+  { key: 'ddMonthsOfCash', dbColumn: 'dd_months_of_cash', label: 'Months of Cash', type: 'number', column: 'right' },
+];
+/** Reads the Distressed Debt fields from a `deals` row into Deal (camelCase) keys. */
+export function mapDistressedFieldsFromRow(row: Record<string, unknown> | null | undefined): Record<string, string | number | null> {
+  const out: Record<string, string | number | null> = {};
+  for (const f of DISTRESSED_FIELDS) {
+    const v = row?.[f.dbColumn];
+    if (v === null || v === undefined || v === '') out[f.key] = null;
+    else out[f.key] = f.type === 'select' ? String(v) : Number(v);
+  }
+  return out;
+}
+export const DISTRESSED_DB_COLUMNS: readonly string[] = DISTRESSED_FIELDS.map((f) => f.dbColumn);
+
 export const PIPELINE_FIELD_SCHEMAS: Record<string, PipelineSchema> = {
+  distressed: {
+    sectionLabel: 'Distressed Debt',
+    showSectionLabel: true,
+    fields: [
+      // Existing deal fields, relabelled for this pipeline only.
+      { key: 'value', label: DISTRESSED_DEAL_SIZE_LABEL, type: 'currency', emptyAsZero: true, column: 'left' },
+      { key: 'successFeePercent', label: DISTRESSED_FEE_LABEL, type: 'percent', emptyAsZero: true, column: 'right' },
+      ...DISTRESSED_FIELDS,
+    ],
+  },
   finserv: {
     sectionLabel: 'FinServ Details',
     fields: [

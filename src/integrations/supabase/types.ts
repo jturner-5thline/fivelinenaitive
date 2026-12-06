@@ -13332,6 +13332,14 @@ export type Database = {
           current_lender_id: string | null
           current_lender_name: string | null
           dashboard_closing_date: string | null
+          dd_arr: number | null
+          dd_asking_price: number | null
+          dd_default_status: string | null
+          dd_ebitda: number | null
+          dd_months_of_cash: number | null
+          dd_net_retention: number | null
+          dd_sale_type: string | null
+          dd_total_debt: number | null
           deal_class: string
           deal_owner: string | null
           deal_owner_user_id: string | null
@@ -13433,6 +13441,14 @@ export type Database = {
           current_lender_id?: string | null
           current_lender_name?: string | null
           dashboard_closing_date?: string | null
+          dd_arr?: number | null
+          dd_asking_price?: number | null
+          dd_default_status?: string | null
+          dd_ebitda?: number | null
+          dd_months_of_cash?: number | null
+          dd_net_retention?: number | null
+          dd_sale_type?: string | null
+          dd_total_debt?: number | null
           deal_class?: string
           deal_owner?: string | null
           deal_owner_user_id?: string | null
@@ -13533,6 +13549,14 @@ export type Database = {
           current_lender_id?: string | null
           current_lender_name?: string | null
           dashboard_closing_date?: string | null
+          dd_arr?: number | null
+          dd_asking_price?: number | null
+          dd_default_status?: string | null
+          dd_ebitda?: number | null
+          dd_months_of_cash?: number | null
+          dd_net_retention?: number | null
+          dd_sale_type?: string | null
+          dd_total_debt?: number | null
           deal_class?: string
           deal_owner?: string | null
           deal_owner_user_id?: string | null

@@ -1,3 +1,4 @@
+import { DISTRESSED_FIELDS, mapDistressedFieldsFromRow } from '@/config/pipelineFieldSchemas';
 import { useState, useEffect, useCallback, useRef } from 'react';
 import { supabase } from '@/integrations/supabase/client';
 import { Deal, DealLender, DealStatus, DealStage, DealClass, EngagementType, ExclusivityType, Referrer, LenderNoteHistory, LenderTrackingStatus } from '@/types/deal';
@@ -290,6 +291,7 @@ export function useDealsDatabase() {
       opportunityType: (dbDeal as any).opportunity_type || undefined,
       clientType: (dbDeal as any).client_type || undefined,
       currentLenderId: (dbDeal as any).current_lender_id || undefined,
+      ...mapDistressedFieldsFromRow(dbDeal as any),
       currentLenderName: (dbDeal as any).current_lender_name || undefined,
       servicesOffered: Array.isArray((dbDeal as any).services_offered) ? (dbDeal as any).services_offered : undefined,
       feeType: (dbDeal as any).fee_type || undefined,
@@ -839,6 +841,12 @@ export function useDealsDatabase() {
       if ((updates as any).projectedCloseDate !== undefined) (dbUpdates as any).projected_close_date = (updates as any).projectedCloseDate;
       if ((updates as any).contractStartDate !== undefined) (dbUpdates as any).contract_start_date = (updates as any).contractStartDate;
       if ((updates as any).contractEndDate !== undefined) (dbUpdates as any).contract_end_date = (updates as any).contractEndDate;
+
+      // Pipeline-specific (Distressed Debt) fields — empty means "not set".
+      for (const f of DISTRESSED_FIELDS) {
+        const v = (updates as any)[f.key];
+        if (v !== undefined) (dbUpdates as any)[f.dbColumn] = v === '' ? null : v;
+      }
 
       // Pipeline-specific (Naitive) fields — mirrors CreateNaitiveDealDialog.
       if ((updates as any).icpCategory !== undefined) (dbUpdates as any).icp_category = (updates as any).icpCategory || null;

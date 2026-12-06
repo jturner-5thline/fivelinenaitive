@@ -132,6 +132,17 @@ export interface Deal {
   /** Distressed Debt: funding source currently lending to the company. */
   currentLenderId?: string;
   currentLenderName?: string;
+  /** Distressed Debt-only fields — see DISTRESSED_FIELDS in src/config/pipelineFieldSchemas.ts. */
+  ddSaleType?: string | null;
+  ddTotalDebt?: number | null;
+  ddDefaultStatus?: string | null;
+  ddAskingPrice?: number | null;
+  ddArr?: number | null;
+  /** Percentage points (105 = 105%). */
+  ddNetRetention?: number | null;
+  /** Negative = cash burn. */
+  ddEbitda?: number | null;
+  ddMonthsOfCash?: number | null;
   /** FinServ-only: paused without changing stage. */
   onHold?: boolean;
   /* ─── Pipeline-specific fields (FinServ) ─────────────────────────────

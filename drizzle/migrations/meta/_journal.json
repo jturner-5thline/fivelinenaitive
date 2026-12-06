@@ -869,6 +869,13 @@
       "when": 1796577074166,
       "tag": "0123_distressed_debt_closed_on_hold_stages",
       "breakpoints": true
+    },
+    {
+      "idx": 124,
+      "version": "7",
+      "when": 1796577624085,
+      "tag": "0124_distressed_debt_deal_fields",
+      "breakpoints": true
     }
   ]
 }

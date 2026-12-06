@@ -8,7 +8,7 @@ import {
   DEFAULT_DEAL_TYPES, parseDealTypesFromJson, resolveBusinessModelOptions, resolveEngagementOptions, resolveSourcedViaOptions,
 } from "../deals/dealOptions";
 import {
-  FINSERV_CLIENT_TYPES, FINSERV_FEE_TYPES, FINSERV_LEAD_SOURCES, FINSERV_OPPORTUNITY_TYPES, FINSERV_SERVICES,
+  DISTRESSED_DB_COLUMNS, DISTRESSED_DEFAULT_STATUSES, DISTRESSED_SALE_TYPES, FINSERV_CLIENT_TYPES, FINSERV_FEE_TYPES, FINSERV_LEAD_SOURCES, FINSERV_OPPORTUNITY_TYPES, FINSERV_SERVICES,
 } from "../../config/pipelineFieldSchemas";
 import {
   NAITIVE_DM_PRESENT_OPTIONS, NAITIVE_ICP_OPTIONS, NAITIVE_OUTCOME_OPTIONS, NAITIVE_OWNED_BY_OPTIONS,
@@ -40,6 +40,8 @@ export const DEAL_OPTION_FIELDS = {
   dm_present: { array: false, coded: false, workspace: true },
   outcome: { array: false, coded: false, workspace: true },
   why_not_moving_forward: { array: true, coded: false, workspace: true },
+  dd_sale_type: { array: false, coded: false, workspace: false },
+  dd_default_status: { array: false, coded: false, workspace: false },
 } as const;
 export type DealOptionField = keyof typeof DEAL_OPTION_FIELDS;
 
@@ -100,6 +102,8 @@ export function dealOptionList(field: DealOptionField, settings: DealSettings | 
     case "dm_present": return { values: [...NAITIVE_DM_PRESENT_OPTIONS], source: "naitive Pipeline DM Present dropdown." };
     case "outcome": return { values: [...NAITIVE_OUTCOME_OPTIONS], source: "naitive Pipeline Outcome dropdown." };
     case "why_not_moving_forward": return { values: [...NAITIVE_WHY_NOT_OPTIONS], source: "naitive Pipeline Why Not Moving Forward (up to 3)." };
+    case "dd_sale_type": return { values: [...DISTRESSED_SALE_TYPES], source: "Distressed Debt pipeline Sale Type dropdown." };
+    case "dd_default_status": return { values: [...DISTRESSED_DEFAULT_STATUSES], source: "Distressed Debt pipeline Default Status dropdown." };
   }
 }
 
@@ -145,4 +149,15 @@ export function validateDealOption(
   const added = invalid;
   const all = [...out, ...added];
   return { value: spec.array ? all : all[0] ?? null, added: added.length ? added : undefined };
+}
+
+/** Distressed Debt-only deal columns present in a create/update payload. */
+export function distressedFieldsIn(row: Record<string, unknown>): string[] {
+  return DISTRESSED_DB_COLUMNS.filter((c) => row[c] !== undefined);
+}
+
+/** One error per Distressed Debt field passed for a deal outside that pipeline. */
+export function distressedFieldErrors(row: Record<string, unknown>, isDistressed: boolean): Array<{ field: string; value: unknown; message: string }> {
+  if (isDistressed) return [];
+  return distressedFieldsIn(row).map((field) => ({ field, value: row[field], message: "Only available for deals in the Distressed Debt pipeline." }));
 }

@@ -55,8 +55,19 @@ function renderPipelineFieldInput(
       return (
         <DebouncedCurrencyField
           remoteValue={value as number | null | undefined}
-          onCommit={(next) => onUpdate(field.key as keyof Deal, next)}
+          onCommit={(next) => onUpdate(field.key as keyof Deal, next ?? (field.emptyAsZero ? 0 : null))}
           placeholder={field.placeholder}
+          allowNegative={field.allowNegative}
+        />
+      );
+    case 'percent':
+    case 'number':
+      return (
+        <DebouncedNumberField
+          remoteValue={value as number | null | undefined}
+          onCommit={(next) => onUpdate(field.key as keyof Deal, next ?? (field.emptyAsZero ? 0 : null))}
+          placeholder={field.placeholder}
+          suffix={field.type === 'percent' ? '%' : undefined}
         />
       );
     case 'date': {
@@ -446,10 +457,12 @@ function DebouncedCurrencyField({
   remoteValue,
   onCommit,
   placeholder,
+  allowNegative = false,
 }: {
   remoteValue: number | null | undefined;
   onCommit: (next: number | null) => void;
   placeholder?: string;
+  allowNegative?: boolean;
 }) {
   const remoteDraft = formatCurrencyInput(remoteValue);
   const { value, setValue, flush, onFocus, onBlur } = useDebouncedFieldValue<string>(
@@ -479,6 +492,9 @@ function DebouncedCurrencyField({
             // keeping the raw digits as the underlying draft.
             const display = cleaned === '' ? '' : Number(cleaned).toLocaleString();
             setValue(display);
+          } else if (allowNegative && /^-\d*$/.test(cleaned)) {
+            // A lone "-" stays as typed until digits follow.
+            setValue(cleaned === '-' ? '-' : `-${Number(cleaned.slice(1)).toLocaleString()}`);
           }
         }}
         onFocus={onFocus}
@@ -487,6 +503,51 @@ function DebouncedCurrencyField({
         placeholder={placeholder ?? '0'}
         className="pl-5 h-8 text-sm w-full"
       />
+    </div>
+  );
+}
+
+/** Plain number / percent field (decimals allowed), committed like the currency field. */
+function DebouncedNumberField({
+  remoteValue,
+  onCommit,
+  placeholder,
+  suffix,
+}: {
+  remoteValue: number | null | undefined;
+  onCommit: (next: number | null) => void;
+  placeholder?: string;
+  suffix?: string;
+}) {
+  const remoteDraft = remoteValue === null || remoteValue === undefined || Number.isNaN(remoteValue) ? '' : String(remoteValue);
+  const { value, setValue, flush, onFocus, onBlur } = useDebouncedFieldValue<string>(
+    remoteDraft,
+    {
+      equals: (a, b) => (a === '' || b === '' ? a === b : Number(a) === Number(b)),
+      commit: (draft) => {
+        const n = draft.trim() === '' ? null : Number(draft);
+        onCommit(n === null || Number.isFinite(n) ? n : null);
+      },
+      debounceMs: 500,
+    },
+  );
+  return (
+    <div className="relative w-full">
+      <Input
+        type="text"
+        inputMode="decimal"
+        value={value}
+        onChange={(e) => {
+          const raw = e.target.value.replace(/[%,\s]/g, '');
+          if (raw === '' || /^\d*\.?\d*$/.test(raw)) setValue(raw);
+        }}
+        onFocus={onFocus}
+        onBlur={onBlur}
+        onKeyDown={flushOnEnterOrTab(flush)}
+        placeholder={placeholder ?? '0'}
+        className={cn('h-8 text-sm w-full', suffix && 'pr-6')}
+      />
+      {suffix && <span className="absolute right-2 top-1/2 -translate-y-1/2 text-muted-foreground text-sm">{suffix}</span>}
     </div>
   );
 }
@@ -517,16 +578,10 @@ export function PipelineSpecificFields({ deal, onUpdate }: PipelineSpecificField
           />
         );
 
-      case 'currency': {
-        return (
-          <DebouncedCurrencyField
-            key={field.key}
-            remoteValue={value as number | null | undefined}
-            onCommit={(next) => onUpdate(field.key as keyof Deal, next)}
-            placeholder={field.placeholder}
-          />
-        );
-      }
+      case 'currency':
+      case 'percent':
+      case 'number':
+        return renderPipelineFieldInput(field, deal, onUpdate);
 
       case 'date': {
         return (
@@ -607,7 +662,10 @@ export function PipelineSpecificFields({ deal, onUpdate }: PipelineSpecificField
   const FieldRow = ({ field }: { field: PipelineFieldDef }) => (
     <div className="flex flex-col gap-1 md:grid md:grid-cols-[minmax(6rem,8.5rem)_minmax(0,1fr)] md:items-center md:gap-2 min-w-0">
       <span className="text-muted-foreground text-sm break-words">{field.label}</span>
-      <div className="min-w-0 w-full">{renderField(field)}</div>
+      <div className="min-w-0 w-full">
+        {renderField(field)}
+        {field.helperText && <p className="mt-1 text-[11px] text-muted-foreground">{field.helperText}</p>}
+      </div>
     </div>
   );
 
@@ -636,6 +694,9 @@ export function PipelineSpecificFields({ deal, onUpdate }: PipelineSpecificField
        * unified section instead of two stacked groups. Other pipelines
        * with their own schemas still get the same continuous layout.
        */}
+      {schema.showSectionLabel && (
+        <h4 className="pt-3 text-xs font-semibold uppercase tracking-wide text-muted-foreground">{schema.sectionLabel}</h4>
+      )}
       <div className="grid grid-cols-1 md:grid-cols-2 gap-x-6 gap-y-2 pt-2">
         <div className="space-y-2 min-w-0">
           {leftFields.map((f) => (
