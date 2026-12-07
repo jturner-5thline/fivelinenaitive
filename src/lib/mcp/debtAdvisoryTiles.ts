@@ -18,6 +18,7 @@ import {
 import { loadTermsConversion, summarizeTermsConversion, termsConversionTtmWindow } from "../dashboardTiles/termsConversion";
 import { zonedTime, type ResolvedPeriod } from "./dashboardPeriods";
 import { describeSourcedVia, fetchSourcedViaByDealId, filterRowsBySourcedVia, type SourcedViaFilter } from "./sourcedVia";
+import { NO_DEAL_TYPE, dealTypeBreakdownKeys, dealTypePredicate, fetchDealTypesByDealId, type DealTypeScope } from "./dealTypeFilter";
 
 /** One dashboard tile; `section` names the page section it sits in (e.g. "sales", "other-metrics"). */
 export type DashboardTile = {
@@ -69,8 +70,42 @@ export const SOURCED_VIA_UNSUPPORTED_DEBT_TILES = [
   "signed_to_terms_issued", "signed_to_terms_signed", "submission_to_terms_signed", "submission_to_closed",
 ];
 const DEAL_SPEC_KEYS = ["onBoard", "proposals", "signed", "termsIssued", "termsSigned", "closedOnly", "closedAny"];
+/** Firm-level figures (QuickBooks revenue, deal hours, live fee snapshot) cannot be split by Deal Type; every other tile can. */
+export const DEAL_TYPE_UNSUPPORTED_DEBT_TILES = [
+  "average_revenue_per_deal_signed", "average_revenue_per_deal_closed", "revenue_per_deal_hour", "total_revenue_opportunity",
+];
+const BREAKDOWN_DETAIL_FIELDS = ["dollars", "numerator", "denominator", "cohort_deals", "excluded_zero_lender_deals", "total_terms_or_later", "total_in_scope_funding_sources"];
 
-export async function debtAdvisoryTiles(sb: AnySb, periods: ResolvedPeriod[], inc: boolean, off: number, lim: number, now = new Date(), sourceFilter: SourcedViaFilter | null = null) {
+type Pred = ((dealId: string) => boolean) | null;
+type StageMetric = ReturnType<typeof computeStageEntryMetric>;
+type MetricFn = (k: string, startDate: string, endDate: string) => StageMetric;
+
+/** The tile's deals narrowed to those matching the Deal Type (applied after the tile's own company collapse, so types reconcile to the tile). */
+function restrictMetric(m: StageMetric, pred: Pred): StageMetric {
+  if (!pred) return m;
+  const deals = m.deals.filter((d) => pred(d.deal_id));
+  return { count: deals.length, dollarVolume: deals.reduce((s, d) => s + d.value, 0), mrr: deals.reduce((s, d) => s + (d.mrr ?? 0), 0), deals };
+}
+
+function restrictTerms(t: Awaited<ReturnType<typeof loadTermsConversion>>, pred: Pred) {
+  if (!pred) return t;
+  const dealRates = t.dealRates.filter((d) => pred(d.deal_id));
+  return {
+    ...t, dealRates, dealCount: dealRates.length,
+    numerator: dealRates.reduce((s, d) => s + d.numerator, 0), denominator: dealRates.reduce((s, d) => s + d.denominator, 0),
+  };
+}
+
+function breakdownEntry(label: string, tile: Tile | undefined) {
+  const details = tile?.details ?? {};
+  return {
+    label, value: tile?.value ?? null,
+    ...Object.fromEntries(BREAKDOWN_DETAIL_FIELDS.filter((f) => f in details).map((f) => [f, details[f]])),
+    ...(tile?.no_data_reason ? { no_data_reason: tile.no_data_reason } : {}),
+  };
+}
+
+export async function debtAdvisoryTiles(sb: AnySb, periods: ResolvedPeriod[], inc: boolean, off: number, lim: number, now = new Date(), sourceFilter: SourcedViaFilter | null = null, dealType: DealTypeScope | null = null) {
   const windows = periods.map((p) => {
     const anchor = rollingAnchor(p.end, now);
     return { p, anchor, six: rollingMonthsWindow(anchor, 6), twelve: rollingMonthsWindow(anchor, 12) };
@@ -88,38 +123,48 @@ export async function debtAdvisoryTiles(sb: AnySb, periods: ResolvedPeriod[], in
     // Filter stage-entry rows by the deal's Sourced Via before the per-company collapse, then compute exactly as the tiles do.
     const sources = await fetchSourcedViaByDealId(sb, keys.flatMap((k) => rowsBy[k].map((r) => String(r.deal_id))));
     for (const k of keys) rowsBy[k] = filterRowsBySourcedVia(rowsBy[k], sources, sourceFilter);
-    return sourcedViaDebtTiles(windows, rowsBy, sourceFilter, inc, off, lim);
   }
-  const twelveStart = minStr(windows.map((w) => w.twelve.startDate));
-  const anchorEnd = maxStr(windows.map((w) => w.anchor));
-  const [invoices, hours, lifetime, troRows] = await Promise.all([
-    fetchInvoiceRows(sb, DEBT_REALM_ID, twelveStart, anchorEnd),
-    fetchEligibleHourRows(sb, DEBT_PIPES, twelveStart, anchorEnd),
-    fetchLifetimeStageDealIds(sb, true),
-    fetchTotalRevenueOpportunityRows(sb),
-  ]);
-  const tro = computeTotalRevenueOpportunity(troRows);
-  // Trailing 12 months ending at each period's end month, like the dashboard tiles.
-  const termsWindows = periods.map((p) => termsConversionTtmWindow(p.end, now));
-  const termsByPeriod = await Promise.all(termsWindows.map((w) => loadTermsConversion(
-    sb,
-    zonedTime(w.startDate, "00:00:00", TERMS_CONVERSION_TZ).toISOString(),
-    zonedTime(w.endDate, "23:59:59", TERMS_CONVERSION_TZ).toISOString(),
-    true,
-  )));
+  // Firm-level reads are skipped when a Sourced Via filter is on (those tiles are omitted).
+  const firm = sourceFilter ? null : await (async () => {
+    const twelveStart = minStr(windows.map((w) => w.twelve.startDate));
+    const anchorEnd = maxStr(windows.map((w) => w.anchor));
+    const [invoices, hours, lifetime, troRows] = await Promise.all([
+      fetchInvoiceRows(sb, DEBT_REALM_ID, twelveStart, anchorEnd),
+      fetchEligibleHourRows(sb, DEBT_PIPES, twelveStart, anchorEnd),
+      fetchLifetimeStageDealIds(sb, true),
+      fetchTotalRevenueOpportunityRows(sb),
+    ]);
+    // Trailing 12 months ending at each period's end month, like the dashboard tiles.
+    const termsWindows = periods.map((p) => termsConversionTtmWindow(p.end, now));
+    const termsByPeriod = await Promise.all(termsWindows.map((w) => loadTermsConversion(
+      sb,
+      zonedTime(w.startDate, "00:00:00", TERMS_CONVERSION_TZ).toISOString(),
+      zonedTime(w.endDate, "23:59:59", TERMS_CONVERSION_TZ).toISOString(),
+      true,
+    )));
+    return { invoices, hours, lifetime, tro: computeTotalRevenueOpportunity(troRows), termsWindows, termsByPeriod };
+  })();
 
-  const metric = (k: string, startDate: string, endDate: string) => {
-    const spec = SPECS[k];
-    return computeStageEntryMetric(rowsBy[k], spec.stages, { startDate, endDate }, spec.pipes, spec.opts,
-      stageEntryFetchWindow(startDate, endDate, spec.opts));
+  // Each metric window is computed once, then narrowed per Deal Type in memory.
+  const metricCache = new Map<string, StageMetric>();
+  const baseMetric: MetricFn = (k, startDate, endDate) => {
+    const cacheKey = `${k}|${startDate}|${endDate}`;
+    let m = metricCache.get(cacheKey);
+    if (!m) {
+      const spec = SPECS[k];
+      m = computeStageEntryMetric(rowsBy[k], spec.stages, { startDate, endDate }, spec.pipes, spec.opts, stageEntryFetchWindow(startDate, endDate, spec.opts));
+      metricCache.set(cacheKey, m);
+    }
+    return m;
   };
-  const drill = (deals: ReturnType<typeof metric>["deals"]) => {
-    const rows = deals.map((d) => ({ deal_id: d.deal_id, company: d.company, value: d.value, stage_entered: d.to_stage, entered_at: d.entered_at, current_stage: d.current_stage }));
-    return inc ? { rows: rows.slice(off, off + lim), rows_total: rows.length } : {};
-  };
+  const metricFor = (pred: Pred): MetricFn => (k, s, e) => restrictMetric(baseMetric(k, s, e), pred);
   const avg = (num: number, den: number) => (den > 0 ? num / den : null);
 
-  return windows.map(({ p, anchor, six, twelve }, periodIndex) => {
+  const mainTiles = ({ p, anchor, six, twelve }: DebtWindow, periodIndex: number, pred: Pred, inc: boolean): Tile[] => {
+    if (!firm) throw new Error("Firm-level Debt Advisory data was not loaded.");
+    const { invoices, hours, lifetime, tro, termsWindows, termsByPeriod } = firm;
+    const metric = metricFor(pred);
+    const drill = (deals: StageMetric["deals"]) => drillRows(deals, inc, off, lim);
     const onBoard = metric("onBoard", p.start, p.end);
     const proposals = metric("proposals", p.start, p.end);
     const signed = metric("signed", p.start, p.end);
@@ -213,7 +258,7 @@ export async function debtAdvisoryTiles(sb: AnySb, periods: ResolvedPeriod[], in
         rows_total: tro.deals.length,
       } : {}),
     });
-    const terms = termsByPeriod[periodIndex];
+    const terms = restrictTerms(termsByPeriod[periodIndex], pred);
     const ts = summarizeTermsConversion(terms);
     const tw = termsWindows[periodIndex];
     const termsTz = `Trailing-12-month cohort window ${tw.startDate} 00:00:00 → ${tw.endDate} 23:59:59 ${TERMS_CONVERSION_TZ}, ending at the period's end month and capped at the current month (the dashboard uses the viewer's browser time zone).`;
@@ -235,26 +280,66 @@ export async function debtAdvisoryTiles(sb: AnySb, periods: ResolvedPeriod[], in
       details: { aggregation: "unweighted_deal_average", ...termsWindow, numerator: ts.termSheetSum, denominator: ts.eligibleDealCount, cohort_deals: terms.dealCount, excluded_zero_lender_deals: ts.excludedDealCount, exact_value: ts.avgTermSheetsPerDeal, display: ts.avgValue },
       ...(inc ? { rows: terms.dealRates.slice(off, off + lim).map(d => ({ deal_id: d.deal_id, company: d.company, terms_or_later: d.numerator, in_scope_funding_sources: d.denominator, included_in_average: d.denominator > 0 })), rows_total: terms.dealRates.length } : {}),
     });
-    return { period: p.period, start: p.start, end: p.end, tiles };
+    return tiles;
+  };
+
+  const build = (w: DebtWindow, i: number, pred: Pred, incRows: boolean): Tile[] =>
+    sourceFilter ? sourcedViaDebtTiles(w, metricFor(pred), sourceFilter, incRows, off, lim) : mainTiles(w, i, pred, incRows);
+  const scope = dealType && (dealType.filter || dealType.breakdown) ? dealType : null;
+  if (!scope) return windows.map((w, i) => ({ period: w.p.period, start: w.p.start, end: w.p.end, tiles: build(w, i, null, inc) }));
+
+  // ---- Deal Type filter / breakdown: same tiles, narrowed to matching deals ----
+  const typesByDeal = await fetchDealTypesByDealId(sb, [
+    ...Object.values(rowsBy).flatMap((rows) => rows.map((r) => String(r.deal_id))),
+    ...(firm ? [...firm.termsByPeriod.flatMap((t) => t.dealRates.map((d) => d.deal_id)), ...firm.tro.deals.map((d) => String(d.deal_id))] : []),
+  ], scope.types);
+  const unsupported = new Set(DEAL_TYPE_UNSUPPORTED_DEBT_TILES);
+  const basePred = scope.filter ? dealTypePredicate(typesByDeal, scope.filter, scope.match) : null;
+  const breakdownKeys = dealTypeBreakdownKeys(scope.types);
+  const filterNote = scope.filter
+    ? `Only deals whose ${scope.match === "primary" ? "first (primary) Deal Type" : "Deal Types include"} ${scope.filter.map((v) => `"${v}"`).join(" or ")}${scope.filter.includes(NO_DEAL_TYPE) ? ' ("(none)" = no valid workspace Deal Type)' : ""}; the deal's current Deal Type is used and applied to the tile's deals after its usual de-duplication.`
+    : "";
+  return windows.map((w, i) => {
+    let tiles = build(w, i, basePred, inc);
+    if (basePred) {
+      tiles = tiles.filter((t) => !unsupported.has(t.tile_key)).map((t) => ({
+        ...t, definition: `${t.definition} ${filterNote}`, details: { ...t.details, deal_type_filter: { values: scope.filter, match: scope.match } },
+      }));
+    }
+    if (scope.breakdown) {
+      const perType = breakdownKeys.map((k) => ({
+        k, byKey: new Map(build(w, i, dealTypePredicate(typesByDeal, [k.key], scope.match), false).map((t) => [t.tile_key, t])),
+      }));
+      tiles = tiles.map((t) => (unsupported.has(t.tile_key) ? t : {
+        ...t, details: { ...t.details, by_deal_type: Object.fromEntries(perType.map(({ k, byKey }) => [k.key, breakdownEntry(k.label, byKey.get(t.tile_key))])) },
+      }));
+    }
+    if (inc) {
+      tiles = tiles.map((t) => (t.rows ? {
+        ...t, rows: t.rows.map((r) => {
+          const id = (r as { deal_id?: string } | null)?.deal_id;
+          return id ? { ...(r as Record<string, unknown>), deal_type: typesByDeal.get(String(id)) ?? [] } : r;
+        }),
+      } : t));
+    }
+    return { period: w.p.period, start: w.p.start, end: w.p.end, tiles };
   });
+}
+
+function drillRows(deals: StageMetric["deals"], inc: boolean, off: number, lim: number) {
+  const rows = deals.map((d) => ({ deal_id: d.deal_id, company: d.company, value: d.value, stage_entered: d.to_stage, entered_at: d.entered_at, current_stage: d.current_stage }));
+  return inc ? { rows: rows.slice(off, off + lim), rows_total: rows.length } : {};
 }
 
 type DebtWindow = { p: ResolvedPeriod; anchor: string; six: { startDate: string; endDate: string }; twelve: { startDate: string; endDate: string } };
 
-/** Debt Advisory deal tiles restricted to deals with the requested Sourced Via tag. */
-function sourcedViaDebtTiles(windows: DebtWindow[], rowsBy: Record<string, StageRow[]>, filter: SourcedViaFilter, inc: boolean, off: number, lim: number) {
+/** Debt Advisory deal tiles for one period, restricted to deals with the requested Sourced Via tag (rows already filtered). */
+function sourcedViaDebtTiles({ p, anchor, six }: DebtWindow, metric: MetricFn, filter: SourcedViaFilter, inc: boolean, off: number, lim: number): Tile[] {
   const label = filter.values.join(" / ");
   const note = `Only deals whose Sourced Via is ${filter.match === "starts_with" ? "or starts with " : ""}${filter.values.map((v) => `"${v}"`).join(" or ")} (case-insensitive); the deal's current tag is used.`;
-  const metric = (k: string, startDate: string, endDate: string) => {
-    const spec = SPECS[k];
-    return computeStageEntryMetric(rowsBy[k], spec.stages, { startDate, endDate }, spec.pipes, spec.opts, stageEntryFetchWindow(startDate, endDate, spec.opts));
-  };
-  const drill = (deals: ReturnType<typeof metric>["deals"]) => {
-    const rows = deals.map((d) => ({ deal_id: d.deal_id, company: d.company, value: d.value, stage_entered: d.to_stage, entered_at: d.entered_at, current_stage: d.current_stage }));
-    return inc ? { rows: rows.slice(off, off + lim), rows_total: rows.length } : {};
-  };
+  const drill = (deals: StageMetric["deals"]) => drillRows(deals, inc, off, lim);
   const avg = (num: number, den: number) => (den > 0 ? num / den : null);
-  return windows.map(({ p, anchor, six }) => {
+  {
     const count = (key: string, tileLabel: string, m: ReturnType<typeof metric>, subtitle: string, definition: string): Tile => ({
       section: "sales", tile_key: key, tile_label: tileLabel, value: m.count, unit: "count",
       subtitle: `${subtitle} · ${label} · $${Math.round(m.dollarVolume).toLocaleString("en-US")}`,
@@ -283,6 +368,6 @@ function sourcedViaDebtTiles(windows: DebtWindow[], rowsBy: Record<string, Stage
       average("average_deal_closed", "Average Deal Closed", metric("closedAny", six.startDate, six.endDate), "trailing 6 months",
         `Deal value ÷ deals entering Funded / Invoiced or Closed Won on the Active Pipeline over the trailing 6 calendar months. ${anchorNote}`, "no_closed_deals_in_trailing_6_months", { window: six }),
     ];
-    return { period: p.period, start: p.start, end: p.end, tiles };
-  });
+    return tiles;
+  }
 }

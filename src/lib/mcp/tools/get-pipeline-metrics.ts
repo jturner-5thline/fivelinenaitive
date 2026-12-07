@@ -2,6 +2,7 @@ import { defineTool } from "@lovable.dev/mcp-js";
 import { z } from "zod";
 import { supabaseForUser, requireAuth, textResult, errorResult } from "../supabase";
 import { groupAggregate, isExcludedDealName, monthKey, sum } from "../insights";
+import { dealTypeBreakdownKeys, dealTypeKeys, dealTypeMatchInput, loadWorkspaceDealTypes, parseStoredDealTypes } from "../dealTypeFilter";
 import { NO_SOURCE, describeSourcedVia, parseSourcedVia, sourcedViaInput, sourcedViaMatchInput, sourcedViaOrExpression } from "../sourcedVia";
 
 type Row = {
@@ -29,7 +30,7 @@ export default defineTool({
   name: "get_pipeline_metrics",
   title: "Get pipeline metrics (Insights)",
   description:
-    "Compute the deal-pipeline metrics that power the Insights dashboards: total and average deal value, fee totals (total/retainer/milestone), deal counts, and breakdowns by stage, status, deal type, manager, owner, pipeline, Sourced Via (lead source, e.g. Inbound) and month. Pass sourced_via (e.g. \"Inbound\") to restrict every figure to deals with that tag. Supports a timeframe window on created_at, updated_at, or closing date, plus optional pipeline/manager/status filters. Global test-deal exclusions (Test-Niki's Store, Example Deal, names starting with 'test ') are applied exactly as in the UI.",
+    "Compute the deal-pipeline metrics that power the Insights dashboards: total and average deal value, fee totals (total/retainer/milestone), deal counts, and breakdowns by stage, status, deal type (by_type: one row per individual workspace Deal Type plus \"(none)\", not per stored combination; with deal_type_match=\"any\" a deal tagged growth-capital and refinancing adds to both, with \"primary\" only its first type counts so rows add up to the total), manager, owner, pipeline, Sourced Via (lead source, e.g. Inbound) and month. Pass sourced_via (e.g. \"Inbound\") to restrict every figure to deals with that tag. Supports a timeframe window on created_at, updated_at, or closing date, plus optional pipeline/manager/status filters. Global test-deal exclusions (Test-Niki's Store, Example Deal, names starting with 'test ') are applied exactly as in the UI.",
   inputSchema: {
     date_field: z
       .enum(["created_at", "updated_at", "closing_date", "dashboard_closing_date"])
@@ -43,10 +44,11 @@ export default defineTool({
     stage: z.string().trim().max(100).optional(),
     sourced_via: sourcedViaInput,
     sourced_via_match: sourcedViaMatchInput,
+    deal_type_match: dealTypeMatchInput,
     include_deals: z.boolean().default(false).describe("Also return the underlying deal rows used in the aggregation."),
   },
   annotations: { readOnlyHint: true, idempotentHint: true, openWorldHint: false },
-  handler: async ({ date_field, from, to, pipeline_id, manager, status, stage, sourced_via, sourced_via_match, include_deals }, ctx) => {
+  handler: async ({ date_field, from, to, pipeline_id, manager, status, stage, sourced_via, sourced_via_match, deal_type_match, include_deals }, ctx) => {
     const authErr = requireAuth(ctx);
     if (authErr) return authErr;
     const { filter: sourceFilter, error: sourceError } = parseSourcedVia(sourced_via, sourced_via_match);
@@ -100,6 +102,17 @@ export default defineTool({
       return match?.label ?? stageId;
     };
 
+    // One row per individual workspace Deal Type (plus "(none)"), not per stored combination string.
+    let dealTypes;
+    try { dealTypes = await loadWorkspaceDealTypes(sb, ctx.getUserId()); } catch (e) { return errorResult(e instanceof Error ? e.message : String(e)); }
+    const byType = dealTypeBreakdownKeys(dealTypes).map((k) => ({ key: k.key, label: k.label, count: 0, total_value: 0 }));
+    for (const d of deals) {
+      for (const key of dealTypeKeys(parseStoredDealTypes(d.deal_type, dealTypes), deal_type_match)) {
+        const entry = byType.find((e) => e.key === key);
+        if (entry) { entry.count += 1; entry.total_value += value(d); }
+      }
+    }
+
     const byPipeline = groupAggregate(deals, (d) => d.pipeline_id ?? "none", value).map((entry) => {
       const pid = entry.key === "none" ? null : entry.key;
       const subset = deals.filter((d) => (d.pipeline_id ?? "none") === entry.key);
@@ -126,7 +139,8 @@ export default defineTool({
       by_pipeline_stage: byPipeline,
       by_status: groupAggregate(deals, (d) => d.status ?? "unknown", value),
       by_sourced_via: groupAggregate(deals, (d) => (d.sourced_via ?? "").trim() || NO_SOURCE, value),
-      by_type: groupAggregate(deals, (d) => d.deal_type ?? "unknown", value),
+      by_type: byType,
+      deal_type_match,
       by_manager: groupAggregate(deals, (d) => d.manager ?? "unassigned", value),
       by_owner: groupAggregate(deals, (d) => d.deal_owner ?? "unassigned", value),
       by_pipeline: byPipeline.map((p) => ({
