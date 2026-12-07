@@ -153,9 +153,9 @@ describe("sales-bd-page: partial results instead of a failed call", () => {
     const res = await salesBdTiles(f.sb, "u1", "c1", months2026.slice(0, 4), {
       tiles: ["meetings_with_referral_sources", "new_referral_sources_added"], includeRows: false, rowsOffset: 0, rowsLimit: 100,
     });
-    expect(res.incomplete).toEqual([{ period: "2026-03", tiles: ["meetings_with_referral_sources"], reason: "upstream 502" }]);
+    expect(res.incomplete).toEqual([{ period: "2026-03", tiles: ["meetings_with_referral_sources"], reason: "calendar-meetings-all failed: upstream 502" }]);
     const march = res.periods[2].tiles;
-    expect(march[0]).toMatchObject({ value: null, no_data_reason: "not_computed: upstream 502" });
+    expect(march[0]).toMatchObject({ value: null, no_data_reason: "not_computed: calendar-meetings-all failed: upstream 502" });
     expect(march[1].value).toBe(0);
     expect(res.periods[0].tiles[0].value).toBe(1);
   });

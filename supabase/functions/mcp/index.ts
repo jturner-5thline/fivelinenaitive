@@ -4005,6 +4005,34 @@ function isSalesCallTitleForVariant(title, variant) {
   return DEBT_FINANCING_RE.test(t);
 }
 
+// src/lib/dashboardTiles/functionError.ts
+init_define_import_meta_env();
+var MAX_DETAIL = 300;
+async function describeFunctionError(error) {
+  const message = error instanceof Error ? error.message : typeof error === "object" && error && "message" in error ? String(error.message) : String(error);
+  const context = error?.context;
+  if (!context || typeof context.status !== "number") return message;
+  let detail = "";
+  try {
+    const raw = typeof context.clone === "function" ? await context.clone().text() : await context.text?.();
+    const text2 = String(raw ?? "").trim();
+    if (text2) {
+      try {
+        const parsed = JSON.parse(text2);
+        const body = parsed;
+        const inner = body && typeof body === "object" ? body.error ?? body.message : null;
+        detail = typeof inner === "string" ? inner : inner ? JSON.stringify(inner) : text2;
+      } catch {
+        detail = text2;
+      }
+    }
+  } catch {
+  }
+  const statusText = typeof context.statusText === "string" && context.statusText ? ` ${context.statusText}` : "";
+  const status = `HTTP ${context.status}${statusText}`;
+  return detail ? `${status}: ${detail.slice(0, MAX_DETAIL)}` : `${status} (${message})`;
+}
+
 // src/lib/mcp/tools/get-dashboard-tile-values.ts
 init_finservTiles();
 
@@ -4260,7 +4288,7 @@ async function fetchReferralCalendarCandidates(sb, companyId, startIso, endIso, 
     },
     ...signal ? { signal } : {}
   });
-  if (error) throw error;
+  if (error) throw new Error(`calendar-meetings-all failed: ${await describeFunctionError(error)}`);
   const all = data?.events || [];
   return all.filter((event) => !SALES_TITLE.test(event.title || "") && !DEAL_SYNC_TITLE.test(event.title || "")).map((event) => ({
     ...event,
@@ -6746,7 +6774,7 @@ async function salesCalls(sb, p, variant) {
   const { data, error } = await sb.functions.invoke("sales-calls-count", {
     body: { time_min: `${p.start}T00:00:00.000Z`, time_max: `${p.end}T23:59:59.999Z`, variant }
   });
-  if (error) throw new Error(`Sales calls unavailable: ${error.message}`);
+  if (error) throw new Error(`Sales calls unavailable: sales-calls-count failed: ${await describeFunctionError(error)}`);
   const events = Array.isArray(data?.events) ? data.events : [];
   const months = new Set(p.months);
   return events.filter((e) => {
@@ -7138,7 +7166,7 @@ var list_calendar_meetings_default = defineTool53({
     const { data, error } = await sb.functions.invoke("calendar-meetings-all", {
       body: { company_id: companyId, time_min: `${from}T00:00:00.000Z`, time_max: `${to}T23:59:59.999Z` }
     });
-    if (error) return errorResult(`Calendar unavailable: ${error.message}`);
+    if (error) return errorResult(`Calendar unavailable: calendar-meetings-all failed: ${await describeFunctionError(error)}`);
     const { data: excl, error: eErr } = await sb.from("referral_meeting_exclusions").select("meeting_id").eq("company_id", companyId);
     if (eErr) return errorResult(eErr.message);
     const excluded = new Set((excl ?? []).map((r) => String(r.meeting_id)));
@@ -13150,7 +13178,7 @@ var get_sales_calls_weekly_default = defineTool106({
     const { data, error } = await sb.functions.invoke("sales-calls-count", {
       body: { time_min: start.toISOString(), time_max: end.toISOString(), variant }
     });
-    if (error) return errorResult(`Sales calls unavailable: ${error.message}`);
+    if (error) return errorResult(`Sales calls unavailable: sales-calls-count failed: ${await describeFunctionError(error)}`);
     const events = Array.isArray(data?.events) ? data.events : [];
     if (group_by === "month") {
       const kept = events.filter((e) => isSalesCallTitleForVariant(e.title, variant));

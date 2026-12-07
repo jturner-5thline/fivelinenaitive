@@ -9,6 +9,7 @@
 import type { AnySupabase } from "./stageQueries";
 import { normalizeEntityName, entityNameVariants, createTitleMatcher } from "../entityTitleMatch";
 import { INTERNAL_DOMAINS, domainOf } from "../internalDomains";
+import { describeFunctionError } from "./functionError";
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
 export interface MeetingRow {
@@ -95,7 +96,7 @@ export async function fetchReferralCalendarCandidates(
     },
     ...(signal ? { signal } : {}),
   });
-  if (error) throw error;
+  if (error) throw new Error(`calendar-meetings-all failed: ${await describeFunctionError(error)}`);
   const all = (data?.events || []) as any[];
   return all
     .filter((event) => !SALES_TITLE.test(event.title || '') && !DEAL_SYNC_TITLE.test(event.title || ''))

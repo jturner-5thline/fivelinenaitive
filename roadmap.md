@@ -210,3 +210,7 @@
 - [x] Include non-deal lender calls in the shared calculation and Claude count, with categorized drilldowns.
 - [x] 408 connector/meeting/drilldown tests passed. Signed-in 1280×1800 and 390×844 preview filters/counts/reopen verified with calendar and lender fixtures; no production writes. Modified utilities/tests lint clean; existing channel-file lint errors and unrelated preview read errors remain.
 - [ ] Publish and refresh Claude for hosted parity; published app and actual live meeting counts were not verified.
+
+## Connector calendar failures (401 Invalid token)
+- [x] calendar-meetings-all verifies the token signature (deployed); connector errors now carry the real status and message. Tests pass.
+- [ ] Publish and retry from Claude: confirm list_calendar_meetings and the meetings tile for 2026-08..11, then report old vs new totals for 2026-08..10 — needs a connector sign-in, not available here.

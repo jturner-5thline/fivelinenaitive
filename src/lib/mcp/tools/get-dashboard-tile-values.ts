@@ -10,6 +10,7 @@ import {
   fetchDealsOnBoardRows, fetchFirstEntryRows, yearWindow, type AnySupabase,
 } from "../../dashboardTiles/stageQueries";
 import { isSalesCallTitleForVariant } from "../../dashboardTiles/salesCallFilters";
+import { describeFunctionError } from "../../dashboardTiles/functionError";
 import { FINSERV_QBO_REALM_ID, loadFinServNewMrrAdded, loadFinServNrr, loadFinServPipelineSnapshot } from "../../dashboardTiles/finservTiles";
 import { MASTER_PLAN_KEYS, PLAN_OVERLAY_MAP, ROW_ORDER, mergeMasterPlanRows, seedPlanValue, type MetricKey } from "../../dashboardTiles/salesModelPlan";
 import { SALES_BD_TZ, resolveSalesBdTiles, salesBdTiles } from "../salesBdTiles";
@@ -45,7 +46,7 @@ async function salesCalls(sb: AnySupabase, p: ResolvedPeriod, variant: "debt" | 
   const { data, error } = await sb.functions.invoke("sales-calls-count", {
     body: { time_min: `${p.start}T00:00:00.000Z`, time_max: `${p.end}T23:59:59.999Z`, variant },
   });
-  if (error) throw new Error(`Sales calls unavailable: ${error.message}`);
+  if (error) throw new Error(`Sales calls unavailable: sales-calls-count failed: ${await describeFunctionError(error)}`);
   const events = (Array.isArray(data?.events) ? data.events : []) as Array<{ start: string | null; title: string | null; company: string | null; user_name?: string | null }>;
   const months = new Set(p.months);
   return events.filter((e) => {

@@ -1,5 +1,6 @@
 import { defineTool } from "@lovable.dev/mcp-js";
 import { z } from "zod";
+import { describeFunctionError } from "../../dashboardTiles/functionError";
 import { supabaseForUser, requireAuth, textResult, errorResult } from "../supabase";
 import type { AnySupabase } from "../../dashboardTiles/stageQueries";
 
@@ -36,7 +37,7 @@ export default defineTool({
     const { data, error } = await sb.functions.invoke("calendar-meetings-all", {
       body: { company_id: companyId, time_min: `${from}T00:00:00.000Z`, time_max: `${to}T23:59:59.999Z` },
     });
-    if (error) return errorResult(`Calendar unavailable: ${error.message}`);
+    if (error) return errorResult(`Calendar unavailable: calendar-meetings-all failed: ${await describeFunctionError(error)}`);
     const { data: excl, error: eErr } = await sb.from("referral_meeting_exclusions").select("meeting_id").eq("company_id", companyId);
     if (eErr) return errorResult(eErr.message);
     const excluded = new Set((excl ?? []).map((r: { meeting_id: string }) => String(r.meeting_id)));

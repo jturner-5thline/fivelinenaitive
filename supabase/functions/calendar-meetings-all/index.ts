@@ -1,5 +1,5 @@
 import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
-import { createClient } from "https://esm.sh/@supabase/supabase-js@2.49.4";
+import { createClient } from "https://esm.sh/@supabase/supabase-js@2.87.1";
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
@@ -245,8 +245,28 @@ serve(async (req: Request) => {
     if (!authorization) return json({ error: "No authorization header" }, 401);
     const token = authorization.replace(/^Bearer\s+/i, "");
     const admin = createClient(SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY);
-    const { data: userData, error: userError } = await admin.auth.getUser(token);
-    if (userError || !userData.user) return json({ error: "Invalid token" }, 401);
+    // Verify the token's signature rather than looking up an app session:
+    // connector (OAuth) sign-ins carry a valid signed token but no session row,
+    // so a session lookup rejects them. Fall back to the session lookup only
+    // when the signature check cannot run.
+    let callerId: string | null = null;
+    let authFailure = "token could not be verified";
+    try {
+      const { data: claimsData, error: claimsError } = await admin.auth.getClaims(token);
+      const claims = claimsData?.claims as { sub?: unknown; role?: unknown } | undefined;
+      if (claimsError) authFailure = claimsError.message;
+      else if (typeof claims?.sub === "string" && claims.sub && claims.role === "authenticated") callerId = claims.sub;
+      else authFailure = "token is not a signed-in user token";
+    } catch (error) {
+      authFailure = error instanceof Error ? error.message : String(error);
+      const { data: userData, error: userError } = await admin.auth.getUser(token);
+      if (userData?.user) callerId = userData.user.id;
+      else if (userError) authFailure = userError.message;
+    }
+    if (!callerId) {
+      console.warn("[calendar-meetings-all] rejected token:", authFailure);
+      return json({ error: `Invalid token: ${authFailure}` }, 401);
+    }
 
     const body = await req.json().catch(() => ({}));
     const start = new Date(body.time_min);
@@ -255,7 +275,7 @@ serve(async (req: Request) => {
       return json({ error: "time_min and time_max must be valid, ordered dates" }, 400);
     }
     const { data: memberships, error: membershipError } = await admin
-      .from("company_members").select("company_id").eq("user_id", userData.user.id);
+      .from("company_members").select("company_id").eq("user_id", callerId);
     if (membershipError) throw membershipError;
     const memberCompanyIds = (memberships || []).map((row: any) => row.company_id).filter(Boolean);
     const requestedCompanyId = typeof body.company_id === "string" ? body.company_id : null;

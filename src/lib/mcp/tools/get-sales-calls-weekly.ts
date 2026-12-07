@@ -1,5 +1,6 @@
 import { defineTool } from "@lovable.dev/mcp-js";
 import { z } from "zod";
+import { describeFunctionError } from "../../dashboardTiles/functionError";
 import { supabaseForUser, requireAuth, textResult, errorResult } from "../supabase";
 import { bucketSalesCallsByWeek, bucketSalesCallsByMonth } from "../salesCallsWeekly";
 import { isSalesCallTitleForVariant } from "../../dashboardTiles/salesCallFilters";
@@ -28,7 +29,7 @@ export default defineTool({
     const { data, error } = await sb.functions.invoke("sales-calls-count", {
       body: { time_min: start.toISOString(), time_max: end.toISOString(), variant },
     });
-    if (error) return errorResult(`Sales calls unavailable: ${error.message}`);
+    if (error) return errorResult(`Sales calls unavailable: sales-calls-count failed: ${await describeFunctionError(error)}`);
 
     const events = (Array.isArray(data?.events) ? data.events : []) as Array<{
       start: string | null; company: string | null; title: string | null; user_name?: string | null;
