@@ -9472,11 +9472,299 @@ var list_tasks_default = defineTool63({
 init_define_import_meta_env();
 import { defineTool as defineTool64 } from "npm:@lovable.dev/mcp-js@3.0.0";
 import { z as z67 } from "npm:zod@^3.23.0";
+
+// src/lib/mcp/asanaTaskSync.ts
+init_define_import_meta_env();
+
+// src/lib/asana/taskSyncCore.ts
+init_define_import_meta_env();
+async function logSyncAttempt(sb, entry) {
+  try {
+    const user = entry.triggered_by ? { id: entry.triggered_by } : (await sb.auth.getUser()).data.user;
+    await sb.from("asana_sync_log").insert({
+      task_id: entry.task_id || null,
+      asana_task_gid: entry.asana_task_gid || null,
+      action: entry.action,
+      success: entry.success,
+      error_message: entry.error_message || null,
+      payload: entry.payload ? entry.payload : null,
+      company_id: entry.company_id || null,
+      triggered_by: user?.id || null,
+      http_status: entry.http_status ?? null,
+      response_body: entry.response_body ? entry.response_body : null,
+      attempt_number: entry.attempt_number ?? 1
+    });
+  } catch (e) {
+    console.warn("[AsanaSync] Failed to write sync log:", e);
+  }
+}
+async function ensureAsanaWebhookForProject(sb, integrationId, projectGid, supabaseUrl) {
+  try {
+    const { data: existing } = await sb.from("asana_webhooks").select("id, is_active, asana_webhook_gid").eq("integration_id", integrationId).eq("asana_project_gid", projectGid).maybeSingle();
+    if (existing?.is_active && existing.asana_webhook_gid) {
+      const { data: verification } = await sb.functions.invoke("asana-proxy", {
+        body: {
+          action: "get_webhook",
+          integration_id: integrationId,
+          webhook_gid: existing.asana_webhook_gid
+        }
+      });
+      if (verification?.success && verification.webhook?.active !== false) return;
+      console.warn(
+        `[AsanaSync] Webhook ${existing.asana_webhook_gid} is stale; registering a replacement for project ${projectGid}`
+      );
+      await sb.from("asana_webhooks").update({ is_active: false, asana_webhook_gid: null }).eq("id", existing.id);
+    }
+    if (!supabaseUrl) {
+      console.warn("[AsanaSync] Backend URL missing; cannot auto-register webhook");
+      return;
+    }
+    const targetUrl = `${supabaseUrl}/functions/v1/asana-webhook?integration_id=${integrationId}&project_gid=${projectGid}`;
+    await sb.from("asana_webhooks").upsert(
+      {
+        integration_id: integrationId,
+        asana_project_gid: projectGid,
+        target_url: targetUrl,
+        is_active: true
+      },
+      { onConflict: "integration_id,asana_project_gid" }
+    );
+    const { data } = await sb.functions.invoke("asana-proxy", {
+      body: {
+        action: "register_webhook",
+        integration_id: integrationId,
+        project_gid: projectGid,
+        target_url: targetUrl
+      }
+    });
+    if (data?.success && data.webhook?.gid) {
+      await sb.from("asana_webhooks").update({ asana_webhook_gid: data.webhook.gid, is_active: true }).eq("integration_id", integrationId).eq("asana_project_gid", projectGid);
+      console.log(`[AsanaSync] Auto-registered webhook for project ${projectGid}`);
+    } else {
+      console.warn(`[AsanaSync] Auto-register webhook failed for project ${projectGid}`, data);
+    }
+  } catch (e) {
+    console.warn("[AsanaSync] ensureAsanaWebhookForProject error:", e);
+  }
+}
+async function getAsanaSyncContext(sb, companyId) {
+  if (!companyId) {
+    console.warn("[AsanaSync] No companyId provided, skipping sync");
+    return null;
+  }
+  const { data: integration, error: intError } = await sb.from("integrations").select("id, config").eq("type", "asana").eq("status", "connected").eq("company_id", companyId).limit(1).maybeSingle();
+  if (intError) {
+    console.error("[AsanaSync] Integration lookup error:", intError);
+    return null;
+  }
+  if (!integration) {
+    console.warn("[AsanaSync] No connected Asana integration found for company:", companyId);
+    return null;
+  }
+  console.log("[AsanaSync] Found integration:", integration.id);
+  const { data: syncConfig } = await sb.from("asana_sync_config").select("id, sync_on_task_create").eq("integration_id", integration.id).maybeSingle();
+  if (!syncConfig?.sync_on_task_create) {
+    console.warn("[AsanaSync] sync_on_task_create is disabled or no sync config found");
+    return null;
+  }
+  const config = integration.config;
+  const workspaceGid = config?.workspace_gid;
+  if (!workspaceGid) return null;
+  const { data: projectFilter } = await sb.from("asana_project_filters").select("asana_project_gid, asana_section_gid").eq("sync_config_id", syncConfig.id).eq("is_enabled", true).limit(1).maybeSingle();
+  const sectionGid = projectFilter?.asana_section_gid || null;
+  return {
+    integrationId: integration.id,
+    workspaceGid,
+    projectGid: projectFilter?.asana_project_gid || null,
+    sectionGid,
+    companyId
+  };
+}
+async function findAsanaUserByEmail(sb, integrationId, workspaceGid, email) {
+  try {
+    const { data } = await sb.functions.invoke("asana-proxy", {
+      body: {
+        action: "workspace_users",
+        integration_id: integrationId,
+        workspace_gid: workspaceGid
+      }
+    });
+    if (!data?.success || !Array.isArray(data.users)) return null;
+    const match = data.users.find(
+      (u) => u.email?.toLowerCase() === email.toLowerCase()
+    );
+    return match?.gid || null;
+  } catch (e) {
+    console.error("Asana user lookup failed:", e);
+    return null;
+  }
+}
+async function syncTaskToAsana(sb, ctx, task, options = {}) {
+  try {
+    let assigneeGid = null;
+    if (task.assignee_email) {
+      assigneeGid = await findAsanaUserByEmail(
+        sb,
+        ctx.integrationId,
+        ctx.workspaceGid,
+        task.assignee_email
+      );
+    }
+    const taskData = {
+      name: task.title,
+      notes: task.description || ""
+    };
+    if (task.due_date) {
+      taskData.due_on = task.due_date.substring(0, 10);
+    }
+    if (assigneeGid) {
+      taskData.assignee = assigneeGid;
+    }
+    taskData.workspace = ctx.workspaceGid;
+    if (ctx.projectGid && ctx.sectionGid) {
+      taskData.memberships = [{ project: ctx.projectGid, section: ctx.sectionGid }];
+    } else if (ctx.projectGid) {
+      console.warn("[AsanaSync] Warning: No section configured for project, task will be placed in default section");
+      taskData.projects = [ctx.projectGid];
+    }
+    console.log("[AsanaSync] Creating Asana task with payload:", JSON.stringify(taskData));
+    let attempt = 0;
+    let lastError = null;
+    let lastStatus = null;
+    let lastBody = null;
+    let asanaGid = null;
+    const MAX_ATTEMPTS = 3;
+    while (attempt < MAX_ATTEMPTS) {
+      attempt += 1;
+      const { data, error: invokeError } = await sb.functions.invoke("asana-proxy", {
+        body: {
+          action: "create_task",
+          triggered_by: options.userId,
+          integration_id: ctx.integrationId,
+          task_data: taskData
+        }
+      });
+      lastStatus = data?.http_status ?? null;
+      lastBody = data?.response_body ?? null;
+      if (data?.success && data.task?.gid) {
+        asanaGid = data.task.gid;
+        await logSyncAttempt(sb, {
+          task_id: task.id,
+          asana_task_gid: asanaGid,
+          action: "create_task",
+          triggered_by: options.userId,
+          success: true,
+          payload: taskData,
+          company_id: ctx.companyId || null,
+          http_status: lastStatus,
+          response_body: lastBody,
+          attempt_number: attempt
+        });
+        break;
+      }
+      lastError = data?.error || invokeError?.message || "Asana proxy returned no task gid";
+      console.error(`[AsanaSync] create_task attempt ${attempt} failed status=${lastStatus} err=${lastError}`);
+      await logSyncAttempt(sb, {
+        task_id: task.id,
+        action: "create_task",
+        triggered_by: options.userId,
+        success: false,
+        error_message: lastError,
+        payload: taskData,
+        company_id: ctx.companyId || null,
+        http_status: lastStatus,
+        response_body: lastBody,
+        attempt_number: attempt
+      });
+      const transient = lastStatus === 429 || lastStatus !== null && lastStatus >= 500;
+      if (!transient || attempt >= MAX_ATTEMPTS) break;
+      await new Promise((r) => setTimeout(r, 500 * Math.pow(2, attempt - 1)));
+    }
+    if (!asanaGid) {
+      await sb.from("tasks").update({
+        asana_sync_status: "failed",
+        asana_sync_error: lastError,
+        asana_sync_attempts: attempt
+      }).eq("id", task.id);
+      return null;
+    }
+    await sb.from("tasks").update({
+      asana_task_gid: asanaGid,
+      asana_sync_status: "synced",
+      asana_sync_error: null,
+      asana_synced_at: (/* @__PURE__ */ new Date()).toISOString(),
+      asana_sync_attempts: attempt
+    }).eq("id", task.id);
+    try {
+      const projectGids = /* @__PURE__ */ new Set();
+      if (ctx.projectGid) projectGids.add(ctx.projectGid);
+      const createdTask = lastBody?.data;
+      const memberships = createdTask?.memberships || [];
+      for (const m of memberships) {
+        if (m?.project?.gid) projectGids.add(m.project.gid);
+      }
+      const registrations = [...projectGids].map(
+        (gid) => ensureAsanaWebhookForProject(sb, ctx.integrationId, gid, options.supabaseUrl)
+      );
+      if (options.awaitWebhooks) await Promise.all(registrations);
+    } catch (e) {
+      console.warn("[AsanaSync] webhook coverage step failed:", e);
+    }
+    return asanaGid;
+  } catch (e) {
+    console.error("Asana task sync failed:", e);
+    const msg = e instanceof Error ? e.message : String(e);
+    await logSyncAttempt(sb, {
+      task_id: task.id,
+      action: "create_task",
+      triggered_by: options.userId,
+      success: false,
+      error_message: msg,
+      company_id: ctx.companyId || null
+    });
+    await sb.from("tasks").update({ asana_sync_status: "failed", asana_sync_error: msg }).eq("id", task.id);
+    return null;
+  }
+}
+
+// src/lib/mcp/asanaTaskSync.ts
+function backendUrl() {
+  const runtime = globalThis;
+  const env = (key) => runtime.Deno?.env?.get?.(key) ?? runtime.process?.env?.[key];
+  return env("SUPABASE_URL") ?? env("VITE_SUPABASE_URL") ?? null;
+}
+async function sendCreatedTaskToAsana(sb, task, userId) {
+  try {
+    const ctx = await getAsanaSyncContext(sb, task.company_id);
+    if (!ctx) {
+      await sb.from("tasks").update({ asana_sync_status: "disabled" }).eq("id", task.id);
+      return { status: "skipped", asana_task_gid: null, detail: "Asana is not connected for this workspace, or sending new tasks to Asana is turned off." };
+    }
+    let assigneeEmail = null;
+    if (task.assigned_to) {
+      const { data: profile } = await sb.from("profiles").select("email").eq("user_id", task.assigned_to).maybeSingle();
+      assigneeEmail = profile?.email ?? null;
+    }
+    const gid = await syncTaskToAsana(
+      sb,
+      ctx,
+      { id: task.id, title: task.title, description: task.description ?? null, due_date: task.due_date ?? null, assignee_email: assigneeEmail },
+      { supabaseUrl: backendUrl(), awaitWebhooks: true, userId }
+    );
+    if (gid) return { status: "synced", asana_task_gid: gid, detail: null };
+    const { data: row } = await sb.from("tasks").select("asana_sync_error").eq("id", task.id).maybeSingle();
+    return { status: "failed", asana_task_gid: null, detail: row?.asana_sync_error ?? "Asana did not accept the task." };
+  } catch (e) {
+    return { status: "failed", asana_task_gid: null, detail: e instanceof Error ? e.message : String(e) };
+  }
+}
+
+// src/lib/mcp/tools/create-task.ts
 var uuid2 = z67.string().uuid();
 var create_task_default = defineTool64({
   name: "create_task",
   title: "Create task",
-  description: "Create a task in the caller's workspace, optionally tied to a deal, contact, CRM company or channel partner. assigned_by is always the signed-in user; assigned_to defaults to the signed-in user. A task linked to a channel partner (or its company) with a due_date drives that partner's Next check-in. Sends the same in-app/email assignment notifications as the app; it does not create an Asana task. Returns the created row.",
+  description: "Create a task in the caller's workspace, optionally tied to a deal, contact, CRM company or channel partner. assigned_by is always the signed-in user; assigned_to defaults to the signed-in user. A task linked to a channel partner (or its company) with a due_date drives that partner's Next check-in. Sends the same in-app/email assignment notifications as the app and, when the workspace has Asana connected with new-task sync on, also creates the task in Asana exactly as the app does (pass send_to_asana: false to skip). Returns the created row plus `asana` ({ status: synced | skipped | failed, asana_task_gid, detail }); a failed Asana send never undoes the saved task.",
   inputSchema: {
     title: z67.string().trim().min(1).max(500),
     description: z67.string().max(1e4).optional(),
@@ -9487,9 +9775,10 @@ var create_task_default = defineTool64({
     contact_id: uuid2.optional(),
     crm_company_id: uuid2.optional().describe("CRM company (crm_companies.id) the task is about."),
     company_id: uuid2.optional().describe("Alias for crm_company_id: a CRM company id. Your own workspace id is also accepted and adds no company link."),
-    channel_partner_id: uuid2.optional().describe("Channel partner the task belongs to (list_channel_partners); also links the partner's company.")
+    channel_partner_id: uuid2.optional().describe("Channel partner the task belongs to (list_channel_partners); also links the partner's company."),
+    send_to_asana: z67.boolean().optional().describe("Default true: also create the task in Asana when the workspace syncs new tasks there. false keeps it in naitive only.")
   },
-  annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false },
+  annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: true },
   handler: async (input, ctx) => {
     const authErr = requireAuth(ctx);
     if (authErr) return authErr;
@@ -9543,7 +9832,10 @@ var create_task_default = defineTool64({
       if (crmCompanyId) row.crm_company_id = crmCompanyId;
       const { data, error } = await sb.from("tasks").insert(row).select().maybeSingle();
       if (error) return errorResult(error.message);
-      return textResult(data, { task_id: data?.id });
+      if (!data) return errorResult("The task was not saved.");
+      const asana = input.send_to_asana === false ? { status: "skipped", asana_task_gid: null, detail: "send_to_asana was false." } : await sendCreatedTaskToAsana(sb, { id: data.id, title: data.title, description: data.description, due_date: data.due_date, assigned_to: data.assigned_to, company_id: workspaceId }, userId);
+      const saved = asana.asana_task_gid ? { ...data, asana_task_gid: asana.asana_task_gid, asana_sync_status: "synced" } : data;
+      return textResult({ ...saved, asana }, { task_id: data.id });
     } catch (e) {
       return errorResult(e instanceof Error ? e.message : String(e));
     }

@@ -99,6 +99,20 @@ describe("create_task", () => {
     expect((await tool.handler({ title: "x", assigned_to: teammate }, ctx)).isError).toBe(true);
     expect(outsider.calls.some((x) => x.op === "insert")).toBe(false);
   });
+  it("reports the Asana outcome with the saved task and never looks up Asana when send_to_asana is false", async () => {
+    const answers = { company_members: member, tasks: (call: Call) => ({ data: { id: "t1", ...(call.payload as object) }, error: null }) };
+    const noAsana = fakeClient(answers);
+    use(noAsana);
+    const res = await tool.handler({ title: "Follow up" }, ctx);
+    expect(JSON.parse(res.content[0].text)).toMatchObject({ id: "t1", asana: { status: "skipped", asana_task_gid: null } });
+    expect(noAsana.calls.some((x) => x.table === "integrations")).toBe(true);
+
+    const optedOut = fakeClient(answers);
+    use(optedOut);
+    const skipped = await tool.handler({ title: "Follow up", send_to_asana: false }, ctx);
+    expect(JSON.parse(skipped.content[0].text).asana).toMatchObject({ status: "skipped", detail: "send_to_asana was false." });
+    expect(optedOut.calls.some((x) => x.table === "integrations")).toBe(false);
+  });
   it("rejects unauthenticated callers", async () => {
     expect((await tool.handler({ title: "x" }, { isAuthenticated: () => false, getUserId: () => null })).isError).toBe(true);
   });

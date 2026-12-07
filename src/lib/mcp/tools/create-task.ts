@@ -2,6 +2,7 @@ import { defineTool } from "@lovable.dev/mcp-js";
 import { z } from "zod";
 import { supabaseForUser, requireAuth, textResult, errorResult } from "../supabase";
 import { callerCompanyId } from "../channelPartners";
+import { sendCreatedTaskToAsana } from "../asanaTaskSync";
 
 const uuid = z.string().uuid();
 
@@ -9,7 +10,7 @@ export default defineTool({
   name: "create_task",
   title: "Create task",
   description:
-    "Create a task in the caller's workspace, optionally tied to a deal, contact, CRM company or channel partner. assigned_by is always the signed-in user; assigned_to defaults to the signed-in user. A task linked to a channel partner (or its company) with a due_date drives that partner's Next check-in. Sends the same in-app/email assignment notifications as the app; it does not create an Asana task. Returns the created row.",
+    "Create a task in the caller's workspace, optionally tied to a deal, contact, CRM company or channel partner. assigned_by is always the signed-in user; assigned_to defaults to the signed-in user. A task linked to a channel partner (or its company) with a due_date drives that partner's Next check-in. Sends the same in-app/email assignment notifications as the app and, when the workspace has Asana connected with new-task sync on, also creates the task in Asana exactly as the app does (pass send_to_asana: false to skip). Returns the created row plus `asana` ({ status: synced | skipped | failed, asana_task_gid, detail }); a failed Asana send never undoes the saved task.",
   inputSchema: {
     title: z.string().trim().min(1).max(500),
     description: z.string().max(10000).optional(),
@@ -21,8 +22,9 @@ export default defineTool({
     crm_company_id: uuid.optional().describe("CRM company (crm_companies.id) the task is about."),
     company_id: uuid.optional().describe("Alias for crm_company_id: a CRM company id. Your own workspace id is also accepted and adds no company link."),
     channel_partner_id: uuid.optional().describe("Channel partner the task belongs to (list_channel_partners); also links the partner's company."),
+    send_to_asana: z.boolean().optional().describe("Default true: also create the task in Asana when the workspace syncs new tasks there. false keeps it in naitive only."),
   },
-  annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false },
+  annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: true },
   handler: async (input, ctx) => {
     const authErr = requireAuth(ctx);
     if (authErr) return authErr;
@@ -75,7 +77,12 @@ export default defineTool({
       if (crmCompanyId) row.crm_company_id = crmCompanyId;
       const { data, error } = await sb.from("tasks").insert(row).select().maybeSingle();
       if (error) return errorResult(error.message);
-      return textResult(data, { task_id: data?.id });
+      if (!data) return errorResult("The task was not saved.");
+      const asana = input.send_to_asana === false
+        ? { status: "skipped" as const, asana_task_gid: null, detail: "send_to_asana was false." }
+        : await sendCreatedTaskToAsana(sb, { id: data.id, title: data.title, description: data.description, due_date: data.due_date, assigned_to: data.assigned_to, company_id: workspaceId }, userId);
+      const saved = asana.asana_task_gid ? { ...data, asana_task_gid: asana.asana_task_gid, asana_sync_status: "synced" } : data;
+      return textResult({ ...saved, asana }, { task_id: data.id });
     } catch (e) {
       return errorResult(e instanceof Error ? e.message : String(e));
     }
