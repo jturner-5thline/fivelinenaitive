@@ -201,13 +201,13 @@ export async function salesBdTiles(
       const base = {
         tile_key: "meetings_with_referral_sources", tile_label: "Meetings w/ Existing Referral Sources", unit: "count",
         subtitle: "meetings held in selected timeframe",
-        definition: `Synced calendar meetings (calendar-meetings-all, approved team calendars) in the period, excluding sales calls ("<> 5th Line"), deal syncs, blocks, attendee-less holds, internal-only meetings, meetings whose title names a client deal or funding source, meetings with client or funding-source attendee domains, and manual removals in referral_meeting_exclusions. ${TZ}`,
+        definition: `Synced calendar meetings (calendar-meetings-all, approved team calendars) in the period, excluding sales calls ("<> 5th Line"), deal syncs, blocks, attendee-less holds, internal-only meetings, meetings whose title names a client deal, meetings with client attendee domains, and manual removals in referral_meeting_exclusions. Includes lender/funding-source BD calls only when title and description/notes contain neither the whole word deal/deals nor a deal name from any workspace pipeline; details separate BD Calls and Lender BD Calls. ${TZ}`,
       };
       const m = meetingsByPeriod[i];
       if (m.ok) {
-        tiles.push({ ...base, value: m.value.visible.length, details: { removed_by_exclusion: m.value.removed },
+        tiles.push({ ...base, value: m.value.visible.length, details: { removed_by_exclusion: m.value.removed, bd_calls_count: m.value.visible.filter((v) => v.call_type === "bd").length, lender_bd_calls_count: m.value.visible.filter((v) => v.call_type === "lender_bd").length },
           ...page(m.value.visible.map((v) => ({
-            id: v.id, title: v.title, start: v.started_at, organizer: v.organizer_email ?? null, internal_attendees: v.internal_emails ?? [],
+            id: v.id, title: v.title, call_type: v.call_type, start: v.started_at, organizer: v.organizer_email ?? null, internal_attendees: v.internal_emails ?? [],
             matched_contact_id: v.matched_contact_id, matched_contact: v.matched_contact_id ? contactNames.get(v.matched_contact_id) ?? null : null,
             matched_crm_company_id: v.matched_crm_company_id,
           })), inc, off, lim) });

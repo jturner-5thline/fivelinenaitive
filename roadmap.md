@@ -205,3 +205,8 @@
 ## Connector: engagement delete + duplicate-dismissal lookup
 - [x] `delete_lender_engagement` (single or up to 50, all-or-nothing, full-row audit) and record_id-based update/delete for "not duplicate" markings; isolated database assertions and connector tests pass.
 - [ ] Publish the app and refresh the Claude connector, then delete the six Censys engagements on Collective Capital Ventures through the new tool — requires user publication.
+
+## Lender BD meeting counts
+- [x] Include non-deal lender calls in the shared calculation and Claude count, with categorized drilldowns.
+- [x] 408 connector/meeting/drilldown tests passed. Signed-in 1280×1800 and 390×844 preview filters/counts/reopen verified with calendar and lender fixtures; no production writes. Modified utilities/tests lint clean; existing channel-file lint errors and unrelated preview read errors remain.
+- [ ] Publish and refresh Claude for hosted parity; published app and actual live meeting counts were not verified.

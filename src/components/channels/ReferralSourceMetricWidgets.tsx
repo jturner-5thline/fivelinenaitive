@@ -14,7 +14,7 @@ import { CHANNEL_TYPE_OPTIONS, channelLabel } from './channelOptions';
 import { useQuery } from '@tanstack/react-query';
 import { supabase } from '@/integrations/supabase/client';
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/dialog';
-import { useNavigate } from 'react-router-dom';
+import { useNavigate, useSearchParams } from 'react-router-dom';
 import { formatSlug } from '@/utils/dealTypeLabels';
 import { formatUSDFromDollars } from '@/lib/formatters/currency';
 import {
@@ -379,7 +379,7 @@ function MetricTile({
   );
 }
 
-function DrillDialog({
+export function DrillDialog({
   open,
   onOpenChange,
   title,
@@ -400,23 +400,51 @@ function DrillDialog({
   isMutating?: boolean;
   filterBar?: ReactNode;
 }) {
+  const [searchParams, setSearchParams] = useSearchParams();
+  const category = searchParams.get('bd_call_type');
+  const hasCallTypes = [...rows, ...(removedRows || [])].some((r) => !!r.callType);
+  const selectedType = category === 'bd' || category === 'lender_bd' ? category : 'all';
+  const displayedRows = hasCallTypes && selectedType !== 'all' ? rows.filter((r) => r.callType === selectedType) : rows;
+  const displayedRemoved = hasCallTypes && selectedType !== 'all' ? removedRows?.filter((r) => r.callType === selectedType) : removedRows;
+  const categories = [
+    { value: 'all', label: 'All', count: rows.length },
+    { value: 'bd', label: 'BD Calls', count: rows.filter((r) => r.callType === 'bd').length },
+    { value: 'lender_bd', label: 'Lender BD Calls', count: rows.filter((r) => r.callType === 'lender_bd').length },
+  ];
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent className="sm:max-w-2xl max-h-[80vh] overflow-y-auto">
         <DialogHeader>
           <DialogTitle>
-            {title} · {rows.length} {rows.length === 1 ? 'record' : 'records'}
+            {title} · {displayedRows.length} {displayedRows.length === 1 ? 'record' : 'records'}
           </DialogTitle>
         </DialogHeader>
+        {hasCallTypes ? (
+          <div role="group" aria-label="Meeting call type" className="flex flex-wrap gap-2">
+            {categories.map((option) => (
+              <button key={option.value} type="button" aria-pressed={selectedType === option.value}
+                onClick={() => setSearchParams((previous) => {
+                  const next = new URLSearchParams(previous);
+                  if (option.value === 'all') next.delete('bd_call_type');
+                  else next.set('bd_call_type', option.value);
+                  return next;
+                }, { replace: true })}
+                className={`rounded-md border px-3 py-1 text-xs ${selectedType === option.value ? 'border-primary text-primary bg-primary/10' : 'border-border text-muted-foreground'}`}>
+                {option.label} · {option.count}
+              </button>
+            ))}
+          </div>
+        ) : null}
         {filterBar ? <div className="pb-2">{filterBar}</div> : null}
         <div className="flex flex-col divide-y divide-border">
-          {rows.length === 0 ? (
+          {displayedRows.length === 0 ? (
             <p className="text-sm text-muted-foreground py-6 text-center">No records.</p>
           ) : (
-            rows.map((r) => (
+            displayedRows.map((r) => (
               <div key={r.id} className="py-2.5 min-w-0 flex items-start justify-between gap-3">
                 <div className="min-w-0">
                   <p className="text-sm font-medium truncate">{r.primary}</p>
+                  {r.callType ? <span className="text-[10px] text-primary">{r.callType === 'lender_bd' ? 'Lender BD Call' : 'BD Call'}</span> : null}
                   {r.secondary ? (
                     <p className="text-xs text-muted-foreground truncate">{r.secondary}</p>
                   ) : null}
@@ -436,13 +464,13 @@ function DrillDialog({
           )}
         </div>
 
-        {onRestoreRow && (removedRows?.length ?? 0) > 0 ? (
+        {onRestoreRow && (displayedRemoved?.length ?? 0) > 0 ? (
           <div className="mt-4 border-t border-border pt-3">
             <p className="text-[10px] font-semibold uppercase tracking-[0.14em] text-muted-foreground mb-2">
-              Removed from count · {removedRows!.length}
+              Removed from count · {displayedRemoved!.length}
             </p>
             <div className="flex flex-col divide-y divide-border">
-              {removedRows!.map((r) => (
+              {displayedRemoved!.map((r) => (
                 <div key={r.id} className="py-2 min-w-0 flex items-start justify-between gap-3 opacity-70">
                   <div className="min-w-0">
                     <p className="text-sm truncate line-through">{r.primary}</p>
@@ -648,7 +676,7 @@ export function ReferralSourceMetricWidgets({ sideSlot, belowSourcesSlot, conver
         <MetricTile
           label="Meetings w/ Existing Referral Sources"
           value={String(meetingCount)}
-          subtext="meetings held in selected timeframe"
+          subtext="BD + Lender BD calls in selected timeframe"
           rows={meetingRows}
           drillTitle="Meetings with referral sources"
           isLoading={isLoading}

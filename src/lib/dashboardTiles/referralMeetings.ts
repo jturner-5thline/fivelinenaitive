@@ -2,12 +2,11 @@
  * "Meetings w/ Existing Referral Sources" candidate meetings — shared by the
  * Sales & BD tile (useReferralSourceMetrics) and the read-only MCP tool.
  * Calendar events come from the calendar-meetings-all function; sales calls,
- * deal syncs, client/deal-name meetings, funding-source meetings, internal-only
+ * deal syncs, client/deal-name meetings, internal-only
  * and attendee-less holds are removed. Manual exclusions are applied by callers.
  * Import-safe: relative imports only.
  */
 import type { AnySupabase } from "./stageQueries";
-import { isExcludedDealName } from "../../utils/excludedDeals";
 import { normalizeEntityName, entityNameVariants, createTitleMatcher } from "../entityTitleMatch";
 import { INTERNAL_DOMAINS, domainOf } from "../internalDomains";
 
@@ -18,6 +17,11 @@ export interface MeetingRow {
   started_at: string | null;
   matched_contact_id: string | null;
   matched_crm_company_id: string | null;
+  description?: string | null;
+  notes?: string | null;
+  call_type?: 'bd' | 'lender_bd';
+  attendee_domains?: string[];
+  attendees?: { email?: string | null }[];
   organizer_email?: string | null;
   /** Internal (5th Line) attendee emails — used for per-user filtering. */
   internal_emails?: string[];
@@ -61,12 +65,14 @@ export interface ReferralMeetingFilterContext {
   dealNames: string[];
   clientDomains: Set<string>;
   lenderDomains: Set<string>;
+  lenderEmails?: Set<string>;
   lenderNames: string[];
   lenderContactIds: Set<string>;
 }
 
 const SALES_TITLE = /<>\s*(5th\s*line|5thline|naitive)/i;
 const DEAL_SYNC_TITLE = /deal\s*sync/i;
+const PERSONAL_EMAIL_DOMAINS = new Set(['gmail.com', 'yahoo.com', 'hotmail.com', 'outlook.com', 'aol.com', 'icloud.com', 'me.com', 'msn.com', 'live.com', 'proton.me', 'protonmail.com', 'comcast.net']);
 
 /**
  * Calendar events for one window from calendar-meetings-all, minus sales calls
@@ -124,9 +130,8 @@ export async function loadReferralMeetingFilterContext(
         if (chunk.length < 1000) break;
       }
       const dealNames = Array.from(new Set((dealNameRows || [])
-        .filter((d: any) => !isExcludedDealName(String(d.company || '')))
         .flatMap((d: any) => entityNameVariants(String(d.company || '')))
-        .filter((n) => n.length >= 3 && !isExcludedDealName(n))));
+        .filter((n) => n.length >= 3)));
 
       const clientDomains = new Set<string>();
       const addEmailDomain = (value: unknown) => {
@@ -219,59 +224,76 @@ export async function loadReferralMeetingFilterContext(
 
       const lenderDomains = new Set<string>();
       const lenderNames = new Set<string>();
+      const lenderEmails = new Set<string>();
       const lenderContactIds = new Set<string>();
-      const { data: lenders } = await sb.from('master_lenders').select('id, name, email, website');
+      // Full directory reads: a lender beyond the first 1,000 must still classify.
+      const readAll = async (table: string, columns: string, lenderContactsOnly = false) => {
+        const rows: any[] = [];
+        for (let from = 0; ; from += 1000) {
+          let query = sb.from(table).select(columns).order('id');
+          if (lenderContactsOnly) query = query.eq('company_id', companyId).ilike('contact_type', '%lender%');
+          const { data, error } = await query.range(from, from + 999);
+          if (error) throw error;
+          rows.push(...(data || []));
+          if (!data || data.length < 1000) return rows;
+        }
+      };
+      const lenders = await readAll('master_lenders', 'id, name, email, website');
       for (const lender of (lenders || []) as any[]) {
+        if (lender.email) lenderEmails.add(lender.email.trim().toLowerCase());
         for (const raw of [lender.email, lender.website]) {
           const domain = domainOf(typeof raw === 'string' && raw.includes('@')
             ? raw
             : `x@${String(raw || '').replace(/^https?:\/\//i, '').replace(/^www\./i, '').split('/')[0]}`);
-          if (domain && !INTERNAL_DOMAINS.has(domain)) lenderDomains.add(domain);
+          if (domain && !INTERNAL_DOMAINS.has(domain) && !PERSONAL_EMAIL_DOMAINS.has(domain)) lenderDomains.add(domain);
         }
         for (const alias of fundingSourceTitleAliases(String(lender.name || ''))) lenderNames.add(alias);
       }
-      const { data: lenderPeople } = await sb.from('lender_contacts').select('email, contact_id');
+      const lenderPeople = await readAll('lender_contacts', 'id, email, contact_id');
       for (const person of (lenderPeople || []) as any[]) {
+        if (person.email) lenderEmails.add(person.email.trim().toLowerCase());
         const domain = domainOf(person.email);
-        if (domain && !INTERNAL_DOMAINS.has(domain)) lenderDomains.add(domain);
+        if (domain && !INTERNAL_DOMAINS.has(domain) && !PERSONAL_EMAIL_DOMAINS.has(domain)) lenderDomains.add(domain);
         if (person.contact_id) lenderContactIds.add(person.contact_id);
       }
-      const { data: lenderContacts } = await sb.from('contacts')
-        .select('id, email').eq('company_id', companyId).ilike('contact_type', '%lender%');
+      const lenderContacts = await readAll('contacts', 'id, email', true);
       for (const contact of (lenderContacts || []) as any[]) {
+        if (contact.email) lenderEmails.add(contact.email.trim().toLowerCase());
         lenderContactIds.add(contact.id);
         const domain = domainOf(contact.email);
-        if (domain && !INTERNAL_DOMAINS.has(domain)) lenderDomains.add(domain);
+        if (domain && !INTERNAL_DOMAINS.has(domain) && !PERSONAL_EMAIL_DOMAINS.has(domain)) lenderDomains.add(domain);
       }
 
-      return { dealNames, clientDomains, lenderDomains, lenderNames: [...lenderNames], lenderContactIds };
+      return { dealNames, clientDomains, lenderDomains, lenderEmails, lenderNames: [...lenderNames], lenderContactIds };
 }
 
-/** Applies the deal-name, client, funding-source, block and attendee rules. */
+/** Shared classification: lender identity is not itself a reason to exclude a call. */
 export function filterReferralMeetings(candidates: MeetingRow[], ctx: ReferralMeetingFilterContext): MeetingRow[] {
-  const { dealNames, clientDomains, lenderDomains, lenderNames, lenderContactIds } = ctx;
-  const matchesDeal = createTitleMatcher(dealNames);
-  const matchesLender = createTitleMatcher(lenderNames);
-  return candidates.filter((m) => {
-    if (dealNames.length > 0) {
-      const dealTitle = normalizeEntityName(m.title || '');
-      if (dealTitle && matchesDeal(dealTitle)) return false;
+  const matchesDeal = createTitleMatcher(ctx.dealNames);
+  const matchesLender = createTitleMatcher(ctx.lenderNames);
+  return candidates.flatMap((meeting) => {
+    const title = normalizeEntityName(meeting.title || '');
+    const rawTitle = String(meeting.title || '').trim().toLowerCase();
+    if (rawTitle === 'block' || rawTitle === 'blocked' || SALES_TITLE.test(rawTitle) || DEAL_SYNC_TITLE.test(rawTitle)) return [];
+    if (matchesDeal(title)) return [];
+    const domains = meeting.attendee_domains || (meeting.attendees || []).map((p) => domainOf(p.email)).filter(Boolean) as string[];
+    if ((meeting.attendees?.length || 0) === 0 && domains.length === 0) return [];
+    if (domains.length > 0 && domains.every((domain) => INTERNAL_DOMAINS.has(domain))) return [];
+    if (domains.some((domain) => ctx.clientDomains.has(domain))) return [];
+    const lender = matchesLender(title)
+      || !!(meeting.matched_contact_id && ctx.lenderContactIds.has(meeting.matched_contact_id))
+      || domains.some((domain) => ctx.lenderDomains.has(domain))
+      || ctx.lenderDomains.has(domainOf(meeting.organizer_email) || '')
+      || [meeting.organizer_email, ...(meeting.attendees || []).map((person) => person.email)]
+        .some((email) => ctx.lenderEmails?.has(String(email || '').trim().toLowerCase()));
+    if (lender) {
+      // Calendar description/notes, not a recording transcript. Strip HTML markup
+      // so its attributes cannot masquerade as words in the meeting description.
+      const texts = [meeting.title, meeting.description, meeting.notes].map((text) =>
+        String(text || '').replace(/<[^>]*>/g, ' ').replace(/&nbsp;|&#160;/gi, ' '));
+      if (texts.some((text) => /\bdeals?\b/i.test(text) || matchesDeal(normalizeEntityName(text)))) return [];
     }
-    const meeting = m;
-        const rawTitle = String(meeting.title || '').trim().toLowerCase();
-        if (rawTitle === 'block' || rawTitle === 'blocked') return false;
-        const title = normalizeEntityName(meeting.title || '');
-        if (title && matchesLender(title)) return false;
-        if (meeting.matched_contact_id && lenderContactIds.has(meeting.matched_contact_id)) return false;
-        const domains = ((meeting as any).attendee_domains || []) as string[];
-        const attendeeCount = Array.isArray((meeting as any).attendees) ? (meeting as any).attendees.length : 0;
-        // Exclude events with no attendees (personal holds/blocks)
-        if (attendeeCount === 0 && domains.length === 0) return false;
-        if (domains.length === 0) return true;
-        if (domains.every((domain) => INTERNAL_DOMAINS.has(domain))) return false;
-        if (domains.some((domain) => clientDomains.has(domain))) return false;
-        if (domains.some((domain) => lenderDomains.has(domain))) return false;
-        return true;
+    return [{ ...meeting, call_type: lender ? 'lender_bd' as const : 'bd' as const }];
   });
 }
 

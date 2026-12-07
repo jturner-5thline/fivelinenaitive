@@ -15,6 +15,7 @@ export interface DrillRow {
   id: string;
   primary: string;
   secondary?: string;
+  callType?: MeetingRow["call_type"];
 }
 
 export interface LeaderboardRow {
@@ -72,7 +73,7 @@ export function useReferralSourceMetrics() {
   // available so the meeting remains visible even when it was not recorded.
   const { data: meetings = [], isLoading: meetingsLoading } = useQuery<MeetingRow[]>({
     queryKey: [
-      'referral_source_meetings_calendar_v5',
+      'referral_source_meetings_calendar_v6',
       company?.id,
       start?.toISOString() ?? null,
       end?.toISOString() ?? null,
@@ -359,6 +360,7 @@ export function useReferralSourceMetrics() {
         .map((m) => ({
           id: m.id,
           primary: m.title || 'Untitled meeting',
+          callType: m.call_type,
           secondary: [
             m.started_at ? new Date(m.started_at).toLocaleDateString() : null,
             (m.internal_emails || [])
@@ -380,6 +382,7 @@ export function useReferralSourceMetrics() {
         .map((m) => ({
           id: m.id,
           primary: m.title || 'Untitled meeting',
+          callType: m.call_type,
           secondary: m.started_at ? new Date(m.started_at).toLocaleDateString() : undefined,
         })),
     [meetings, excludedMeetingIds],

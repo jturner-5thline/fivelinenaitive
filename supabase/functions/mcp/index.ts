@@ -4096,7 +4096,6 @@ init_dashboardPeriods();
 
 // src/lib/dashboardTiles/referralMeetings.ts
 init_define_import_meta_env();
-init_excludedDeals();
 
 // src/lib/entityTitleMatch.ts
 init_define_import_meta_env();
@@ -4251,6 +4250,7 @@ function fundingSourceTitleAliases(value) {
 }
 var SALES_TITLE = /<>\s*(5th\s*line|5thline|naitive)/i;
 var DEAL_SYNC_TITLE = /deal\s*sync/i;
+var PERSONAL_EMAIL_DOMAINS = /* @__PURE__ */ new Set(["gmail.com", "yahoo.com", "hotmail.com", "outlook.com", "aol.com", "icloud.com", "me.com", "msn.com", "live.com", "proton.me", "protonmail.com", "comcast.net"]);
 async function fetchReferralCalendarCandidates(sb, companyId, startIso, endIso, signal) {
   const { data, error } = await sb.functions.invoke("calendar-meetings-all", {
     body: {
@@ -4281,7 +4281,7 @@ async function loadReferralMeetingFilterContext(sb, companyId) {
     dealNameRows.push(...chunk2);
     if (chunk2.length < 1e3) break;
   }
-  const dealNames = Array.from(new Set((dealNameRows || []).filter((d) => !isExcludedDealName(String(d.company || ""))).flatMap((d) => entityNameVariants(String(d.company || ""))).filter((n2) => n2.length >= 3 && !isExcludedDealName(n2))));
+  const dealNames = Array.from(new Set((dealNameRows || []).flatMap((d) => entityNameVariants(String(d.company || ""))).filter((n2) => n2.length >= 3)));
   const clientDomains = /* @__PURE__ */ new Set();
   const addEmailDomain = (value) => {
     const domain = domainOf(typeof value === "string" ? value : null);
@@ -4348,52 +4348,62 @@ async function loadReferralMeetingFilterContext(sb, companyId) {
   }
   const lenderDomains = /* @__PURE__ */ new Set();
   const lenderNames = /* @__PURE__ */ new Set();
+  const lenderEmails = /* @__PURE__ */ new Set();
   const lenderContactIds = /* @__PURE__ */ new Set();
-  const { data: lenders } = await sb.from("master_lenders").select("id, name, email, website");
+  const readAll = async (table, columns, lenderContactsOnly = false) => {
+    const rows = [];
+    for (let from = 0; ; from += 1e3) {
+      let query = sb.from(table).select(columns).order("id");
+      if (lenderContactsOnly) query = query.eq("company_id", companyId).ilike("contact_type", "%lender%");
+      const { data, error } = await query.range(from, from + 999);
+      if (error) throw error;
+      rows.push(...data || []);
+      if (!data || data.length < 1e3) return rows;
+    }
+  };
+  const lenders = await readAll("master_lenders", "id, name, email, website");
   for (const lender of lenders || []) {
+    if (lender.email) lenderEmails.add(lender.email.trim().toLowerCase());
     for (const raw of [lender.email, lender.website]) {
       const domain = domainOf(typeof raw === "string" && raw.includes("@") ? raw : `x@${String(raw || "").replace(/^https?:\/\//i, "").replace(/^www\./i, "").split("/")[0]}`);
-      if (domain && !INTERNAL_DOMAINS.has(domain)) lenderDomains.add(domain);
+      if (domain && !INTERNAL_DOMAINS.has(domain) && !PERSONAL_EMAIL_DOMAINS.has(domain)) lenderDomains.add(domain);
     }
     for (const alias of fundingSourceTitleAliases(String(lender.name || ""))) lenderNames.add(alias);
   }
-  const { data: lenderPeople } = await sb.from("lender_contacts").select("email, contact_id");
+  const lenderPeople = await readAll("lender_contacts", "id, email, contact_id");
   for (const person of lenderPeople || []) {
+    if (person.email) lenderEmails.add(person.email.trim().toLowerCase());
     const domain = domainOf(person.email);
-    if (domain && !INTERNAL_DOMAINS.has(domain)) lenderDomains.add(domain);
+    if (domain && !INTERNAL_DOMAINS.has(domain) && !PERSONAL_EMAIL_DOMAINS.has(domain)) lenderDomains.add(domain);
     if (person.contact_id) lenderContactIds.add(person.contact_id);
   }
-  const { data: lenderContacts } = await sb.from("contacts").select("id, email").eq("company_id", companyId).ilike("contact_type", "%lender%");
+  const lenderContacts = await readAll("contacts", "id, email", true);
   for (const contact of lenderContacts || []) {
+    if (contact.email) lenderEmails.add(contact.email.trim().toLowerCase());
     lenderContactIds.add(contact.id);
     const domain = domainOf(contact.email);
-    if (domain && !INTERNAL_DOMAINS.has(domain)) lenderDomains.add(domain);
+    if (domain && !INTERNAL_DOMAINS.has(domain) && !PERSONAL_EMAIL_DOMAINS.has(domain)) lenderDomains.add(domain);
   }
-  return { dealNames, clientDomains, lenderDomains, lenderNames: [...lenderNames], lenderContactIds };
+  return { dealNames, clientDomains, lenderDomains, lenderEmails, lenderNames: [...lenderNames], lenderContactIds };
 }
 function filterReferralMeetings(candidates, ctx) {
-  const { dealNames, clientDomains, lenderDomains, lenderNames, lenderContactIds } = ctx;
-  const matchesDeal = createTitleMatcher(dealNames);
-  const matchesLender = createTitleMatcher(lenderNames);
-  return candidates.filter((m) => {
-    if (dealNames.length > 0) {
-      const dealTitle = normalizeEntityName(m.title || "");
-      if (dealTitle && matchesDeal(dealTitle)) return false;
-    }
-    const meeting = m;
-    const rawTitle = String(meeting.title || "").trim().toLowerCase();
-    if (rawTitle === "block" || rawTitle === "blocked") return false;
+  const matchesDeal = createTitleMatcher(ctx.dealNames);
+  const matchesLender = createTitleMatcher(ctx.lenderNames);
+  return candidates.flatMap((meeting) => {
     const title = normalizeEntityName(meeting.title || "");
-    if (title && matchesLender(title)) return false;
-    if (meeting.matched_contact_id && lenderContactIds.has(meeting.matched_contact_id)) return false;
-    const domains = meeting.attendee_domains || [];
-    const attendeeCount = Array.isArray(meeting.attendees) ? meeting.attendees.length : 0;
-    if (attendeeCount === 0 && domains.length === 0) return false;
-    if (domains.length === 0) return true;
-    if (domains.every((domain) => INTERNAL_DOMAINS.has(domain))) return false;
-    if (domains.some((domain) => clientDomains.has(domain))) return false;
-    if (domains.some((domain) => lenderDomains.has(domain))) return false;
-    return true;
+    const rawTitle = String(meeting.title || "").trim().toLowerCase();
+    if (rawTitle === "block" || rawTitle === "blocked" || SALES_TITLE.test(rawTitle) || DEAL_SYNC_TITLE.test(rawTitle)) return [];
+    if (matchesDeal(title)) return [];
+    const domains = meeting.attendee_domains || (meeting.attendees || []).map((p) => domainOf(p.email)).filter(Boolean);
+    if ((meeting.attendees?.length || 0) === 0 && domains.length === 0) return [];
+    if (domains.length > 0 && domains.every((domain) => INTERNAL_DOMAINS.has(domain))) return [];
+    if (domains.some((domain) => ctx.clientDomains.has(domain))) return [];
+    const lender = matchesLender(title) || !!(meeting.matched_contact_id && ctx.lenderContactIds.has(meeting.matched_contact_id)) || domains.some((domain) => ctx.lenderDomains.has(domain)) || ctx.lenderDomains.has(domainOf(meeting.organizer_email) || "") || [meeting.organizer_email, ...(meeting.attendees || []).map((person) => person.email)].some((email) => ctx.lenderEmails?.has(String(email || "").trim().toLowerCase()));
+    if (lender) {
+      const texts = [meeting.title, meeting.description, meeting.notes].map((text2) => String(text2 || "").replace(/<[^>]*>/g, " ").replace(/&nbsp;|&#160;/gi, " "));
+      if (texts.some((text2) => /\bdeals?\b/i.test(text2) || matchesDeal(normalizeEntityName(text2)))) return [];
+    }
+    return [{ ...meeting, call_type: lender ? "lender_bd" : "bd" }];
   });
 }
 
@@ -4978,17 +4988,18 @@ async function salesBdTiles(sb, userId, companyId, periods, opts) {
         tile_label: "Meetings w/ Existing Referral Sources",
         unit: "count",
         subtitle: "meetings held in selected timeframe",
-        definition: `Synced calendar meetings (calendar-meetings-all, approved team calendars) in the period, excluding sales calls ("<> 5th Line"), deal syncs, blocks, attendee-less holds, internal-only meetings, meetings whose title names a client deal or funding source, meetings with client or funding-source attendee domains, and manual removals in referral_meeting_exclusions. ${TZ2}`
+        definition: `Synced calendar meetings (calendar-meetings-all, approved team calendars) in the period, excluding sales calls ("<> 5th Line"), deal syncs, blocks, attendee-less holds, internal-only meetings, meetings whose title names a client deal, meetings with client attendee domains, and manual removals in referral_meeting_exclusions. Includes lender/funding-source BD calls only when title and description/notes contain neither the whole word deal/deals nor a deal name from any workspace pipeline; details separate BD Calls and Lender BD Calls. ${TZ2}`
       };
       const m = meetingsByPeriod[i];
       if (m.ok) {
         tiles.push({
           ...base,
           value: m.value.visible.length,
-          details: { removed_by_exclusion: m.value.removed },
+          details: { removed_by_exclusion: m.value.removed, bd_calls_count: m.value.visible.filter((v) => v.call_type === "bd").length, lender_bd_calls_count: m.value.visible.filter((v) => v.call_type === "lender_bd").length },
           ...page(m.value.visible.map((v) => ({
             id: v.id,
             title: v.title,
+            call_type: v.call_type,
             start: v.started_at,
             organizer: v.organizer_email ?? null,
             internal_attendees: v.internal_emails ?? [],

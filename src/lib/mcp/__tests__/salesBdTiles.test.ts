@@ -180,3 +180,33 @@ describe("createTitleMatcher", () => {
     for (const t of titles) expect(matcher(t)).toBe(names.some((n) => titleMatchesEntity(t, n)));
   });
 });
+
+
+describe("lender BD call count parity", () => {
+  it("returns the combined total and reconciled categories, preserving manual removals", async () => {
+    const tables = { ...baseTables(), master_lenders: [{ id: "l1", name: "LAGO", email: "person@lender.co" }] };
+    const f = fakeSb(tables, async () => [
+      meeting("bd", "2026-03-15T16:00:00Z"),
+      { ...meeting("lender", "2026-03-15T16:00:00Z", "LAGO relationship introduction"), description: "Discuss partnership" },
+      { ...meeting("deal", "2026-03-15T16:00:00Z", "LAGO catch up"), description: "Discuss deals" },
+      meeting("removed", "2026-03-15T16:00:00Z", "LAGO relationship"),
+    ]);
+    const res = await salesBdTiles(f.sb, "u1", "c1", [resolvePeriod("2026-03")], {
+      tiles: ["meetings_with_referral_sources"], includeRows: true, rowsOffset: 0, rowsLimit: 100,
+    });
+    const tile = res.periods[0].tiles[0];
+    expect(tile.value).toBe(2);
+    expect(tile.details).toMatchObject({ bd_calls_count: 1, lender_bd_calls_count: 1, removed_by_exclusion: 1 });
+    expect(tile.rows).toEqual(expect.arrayContaining([expect.objectContaining({ id: "lender", call_type: "lender_bd" }), expect.objectContaining({ id: "bd", call_type: "bd" })]));
+    expect(f.writes).toEqual([]);
+  });
+  it("identifies lenders beyond the first directory page", async () => {
+    const f = fakeSb({ master_lenders: [
+      ...Array.from({length: 1000}, (_, i) => ({ id: `l${i}`, name: `Source ${i}`, email: null, website: null })),
+      { id: "last", name: "Last Lender", email: "person@last-lender.co", website: null },
+    ] }, async () => [{ ...meeting("last", "2026-03-15T16:00:00Z"), attendee_domains: ["last-lender.co", "5thline.co"] }]);
+    const result = await loadReferralSourceMeetings(f.sb, "c1", "2026-03-01T00:00:00Z", "2026-04-01T00:00:00Z");
+    expect(result[0].call_type).toBe("lender_bd");
+    expect(f.reads.filter((table) => table === "master_lenders")).toHaveLength(2);
+  });
+});
