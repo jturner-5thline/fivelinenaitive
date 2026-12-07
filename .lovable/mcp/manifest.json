@@ -3799,12 +3799,12 @@
       {
         "name": "create_task",
         "title": "Create task",
-        "description": "Create a task in the caller's workspace, optionally tied to a deal, contact, CRM company or channel partner. assigned_by is always the signed-in user; assigned_to defaults to the signed-in user. A task linked to a channel partner (or its company) with a due_date drives that partner's Next check-in. Sends the same in-app/email assignment notifications as the app; it does not create an Asana task. Returns the created row.",
+        "description": "Create a task in the caller's workspace, optionally tied to a deal, contact, CRM company or channel partner. assigned_by is always the signed-in user; assigned_to defaults to the signed-in user. A task linked to a channel partner (or its company) with a due_date drives that partner's Next check-in. Sends the same in-app/email assignment notifications as the app and, when the workspace has Asana connected with new-task sync on, also creates the task in Asana exactly as the app does (pass send_to_asana: false to skip). Returns the created row plus `asana` ({ status: synced | skipped | failed, asana_task_gid, detail }); a failed Asana send never undoes the saved task.",
         "annotations": {
           "readOnlyHint": false,
           "destructiveHint": false,
           "idempotentHint": false,
-          "openWorldHint": false
+          "openWorldHint": true
         },
         "inputSchema": {
           "type": "object",
@@ -3861,6 +3861,10 @@
             "channel_partner_id": {
               "$ref": "#/properties/assigned_to",
               "description": "Channel partner the task belongs to (list_channel_partners); also links the partner's company."
+            },
+            "send_to_asana": {
+              "type": "boolean",
+              "description": "Default true: also create the task in Asana when the workspace syncs new tasks there. false keeps it in naitive only."
             }
           },
           "required": [
