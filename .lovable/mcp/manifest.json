@@ -157,6 +157,10 @@
             "referral_source_contact_id": {
               "$ref": "#/properties/pipeline_id"
             },
+            "channel_partner_id": {
+              "$ref": "#/properties/pipeline_id",
+              "description": "Channel partner that brought the deal (list_channel_partners). Defaults sourced_via to Channel Partner when sourced_via is omitted."
+            },
             "crm_company_id": {
               "$ref": "#/properties/pipeline_id",
               "description": "CRM company to link (same workspace)."
@@ -3026,6 +3030,11 @@
               "maxLength": 40,
               "description": "ISO date upper bound on closing_date (exclusive)."
             },
+            "channel_partner_id": {
+              "type": "string",
+              "format": "uuid",
+              "description": "Only deals linked to this channel partner (deals.channel_partner_id)."
+            },
             "sourced_via": {
               "anyOf": [
                 {
@@ -3326,7 +3335,7 @@
       {
         "name": "update_deal",
         "title": "Update deal",
-        "description": "Update a deal's stage and/or high-level fields (value, closing_date, deal_owner, manager, narrative, is_flagged, flag_notes, notes = the Status Note box, replaced). Optional crm_company_id links an accessible CRM company in the same workspace, with atomic MCP deal activity and no-op identical retries. Optional pipeline_id requires stage (id or display label) from the accessible target pipeline in the same workspace; pipeline and stage update atomically with history and activity. Only fields you pass are changed; omitted new fields retain existing behavior. Distressed Debt deals also accept dd_sale_type, dd_total_debt, dd_default_status, dd_asking_price, dd_arr, dd_net_retention, dd_ebitda, dd_months_of_cash and success_fee_percent (Our Fee; null clears; all rejected on deals outside that pipeline; each change is written to the deal audit log). Returns the updated deal with crm_company_id, pipeline_id, pipeline_name, stage and stage_label. Requires user approval.",
+        "description": "Update a deal's stage and/or high-level fields (value, closing_date, deal_owner, manager, narrative, is_flagged, flag_notes, notes = the Status Note box, replaced). Optional channel_partner_id links (or with null, unlinks) the channel partner that brought the deal. Optional crm_company_id links an accessible CRM company in the same workspace, with atomic MCP deal activity and no-op identical retries. Optional pipeline_id requires stage (id or display label) from the accessible target pipeline in the same workspace; pipeline and stage update atomically with history and activity. Only fields you pass are changed; omitted new fields retain existing behavior. Distressed Debt deals also accept dd_sale_type, dd_total_debt, dd_default_status, dd_asking_price, dd_arr, dd_net_retention, dd_ebitda, dd_months_of_cash and success_fee_percent (Our Fee; null clears; all rejected on deals outside that pipeline; each change is written to the deal audit log). Returns the updated deal with crm_company_id, pipeline_id, pipeline_name, stage and stage_label. Requires user approval.",
         "annotations": {
           "readOnlyHint": false,
           "destructiveHint": false,
@@ -3499,6 +3508,18 @@
                 }
               ],
               "description": "Months of Cash."
+            },
+            "channel_partner_id": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "format": "uuid"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Channel partner that brought the deal (list_channel_partners), same workspace; null clears. Does not change sourced_via."
             },
             "success_fee_percent": {
               "anyOf": [
@@ -3719,7 +3740,7 @@
       {
         "name": "list_tasks",
         "title": "List tasks",
-        "description": "List tasks the signed-in user can see, optionally filtered by deal, status, or assignee (assigned_to user id). Returns full row records.",
+        "description": "List tasks the signed-in user can see, optionally filtered by deal, CRM company, channel partner, status, or assignee (assigned_to user id). channel_partner_id returns tasks linked to that partner or to its company (the same set that drives the partner's Next check-in). open_only hides completed and archived tasks. Returns full row records.",
         "annotations": {
           "readOnlyHint": true,
           "idempotentHint": true,
@@ -3732,6 +3753,14 @@
               "type": "string",
               "format": "uuid"
             },
+            "crm_company_id": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "channel_partner_id": {
+              "type": "string",
+              "format": "uuid"
+            },
             "status": {
               "type": "string",
               "enum": [
@@ -3741,6 +3770,10 @@
                 "completed",
                 "complete"
               ]
+            },
+            "open_only": {
+              "type": "boolean",
+              "description": "Only tasks that are not completed or archived."
             },
             "assigned_to": {
               "type": "string",
@@ -3766,7 +3799,7 @@
       {
         "name": "create_task",
         "title": "Create task",
-        "description": "Create a task, optionally tied to a deal, contact, or company. Returns the created row.",
+        "description": "Create a task in the caller's workspace, optionally tied to a deal, contact, CRM company or channel partner. assigned_by is always the signed-in user; assigned_to defaults to the signed-in user. A task linked to a channel partner (or its company) with a due_date drives that partner's Next check-in. Sends the same in-app/email assignment notifications as the app; it does not create an Asana task. Returns the created row.",
         "annotations": {
           "readOnlyHint": false,
           "destructiveHint": false,
@@ -3786,9 +3819,14 @@
               "maxLength": 10000
             },
             "due_date": {
-              "type": [
-                "string",
-                "null"
+              "anyOf": [
+                {
+                  "type": "string",
+                  "pattern": "^\\d{4}-\\d{2}-\\d{2}"
+                },
+                {
+                  "type": "null"
+                }
               ],
               "description": "ISO date."
             },
@@ -3804,19 +3842,25 @@
             "assigned_to": {
               "type": "string",
               "format": "uuid",
-              "description": "User id to assign the task to."
+              "description": "Workspace user id to assign the task to (list_workspace_users). Default: the signed-in user."
             },
             "deal_id": {
-              "type": "string",
-              "format": "uuid"
+              "$ref": "#/properties/assigned_to"
             },
             "contact_id": {
-              "type": "string",
-              "format": "uuid"
+              "$ref": "#/properties/assigned_to"
+            },
+            "crm_company_id": {
+              "$ref": "#/properties/assigned_to",
+              "description": "CRM company (crm_companies.id) the task is about."
             },
             "company_id": {
-              "type": "string",
-              "format": "uuid"
+              "$ref": "#/properties/assigned_to",
+              "description": "Alias for crm_company_id: a CRM company id. Your own workspace id is also accepted and adds no company link."
+            },
+            "channel_partner_id": {
+              "$ref": "#/properties/assigned_to",
+              "description": "Channel partner the task belongs to (list_channel_partners); also links the partner's company."
             }
           },
           "required": [
@@ -13608,7 +13652,7 @@
       {
         "name": "list_channel_partners",
         "title": "List channel partners",
-        "description": "Read-only. Lists the Channel Partner pipeline on the BD page (separate from Referral Sources): id, linked CRM company, stage (prospect/nurturing/trial/engaged), owner, current status note, last contact (company's last activity) and next activity date. Filter by stage, owner or company name. Paginated.",
+        "description": "Read-only. Lists the Channel Partner pipeline on the BD page (separate from Referral Sources): id, linked CRM company, stage (prospect/nurturing/trial/engaged), owner, current status note, last_contact_at (latest company note, contact activity, email, meeting or linked recording), next_activity_at (Next check-in: earliest due date among the partner's open tasks) with next_check_in_overdue, and open_task_count. Filter by stage, owner or company name. Paginated.",
         "annotations": {
           "readOnlyHint": true,
           "idempotentHint": true,
@@ -13659,7 +13703,7 @@
       {
         "name": "get_channel_partner",
         "title": "Get channel partner",
-        "description": "Read one Channel Partner by partner id or CRM company id: stage, owner, current status note plus full status-note history, stage/activity history, last contact and next activity date.",
+        "description": "Read one Channel Partner by partner id or CRM company id: stage, owner, current status note plus full status-note history, stage/activity history, last_contact_at (latest company note, contact activity, email, meeting or linked recording), next_activity_at (Next check-in = earliest due date among open tasks linked to the partner or its company), contacts with is_primary and receives_partner_newsletter, open tasks, and deals linked by channel_partner_id with stage and amount.",
         "annotations": {
           "readOnlyHint": true,
           "idempotentHint": true,
@@ -13774,6 +13818,67 @@
           "required": [
             "partner_id"
           ],
+          "additionalProperties": false,
+          "$schema": "http://json-schema.org/draft-07/schema#"
+        },
+        "outputSchema": null
+      },
+      {
+        "name": "set_channel_partner_contact",
+        "title": "Set channel partner contact flags",
+        "description": "Set a channel partner contact's primary flag and/or partner-newsletter flag. The contact must be one of the linked company's contacts (see get_channel_partner). Marking a contact primary clears the previous primary in the same step; a partner has at most one primary. receives_partner_newsletter defaults to true for every contact until it is switched off. Omitted flags are left unchanged.",
+        "annotations": {
+          "readOnlyHint": false,
+          "destructiveHint": false,
+          "idempotentHint": true,
+          "openWorldHint": false
+        },
+        "inputSchema": {
+          "type": "object",
+          "properties": {
+            "partner_id": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "contact_id": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "is_primary": {
+              "type": "boolean"
+            },
+            "receives_partner_newsletter": {
+              "type": "boolean",
+              "description": "Whether the contact gets the bi-weekly partner newsletter."
+            }
+          },
+          "required": [
+            "partner_id",
+            "contact_id"
+          ],
+          "additionalProperties": false,
+          "$schema": "http://json-schema.org/draft-07/schema#"
+        },
+        "outputSchema": null
+      },
+      {
+        "name": "get_channel_partner_metrics",
+        "title": "Get channel partner trend metrics",
+        "description": "Read-only. Channel Partner trends for the trailing 3 months ending on as_of and the prior 3 months: partners that were in Trial at any point in the window, partners that were in Engaged at any point in the window (both from the stage history), and deals created in the window with a channel partner linked (channel_partner_id set; test and sample deals excluded). Partners removed from the pipeline no longer have history and are not counted.",
+        "annotations": {
+          "readOnlyHint": true,
+          "idempotentHint": true,
+          "openWorldHint": false
+        },
+        "inputSchema": {
+          "type": "object",
+          "properties": {
+            "as_of": {
+              "type": "string",
+              "pattern": "^\\d{4}-\\d{2}-\\d{2}$",
+              "description": "As-of date; default today (UTC)."
+            }
+          },
           "additionalProperties": false,
           "$schema": "http://json-schema.org/draft-07/schema#"
         },

@@ -1,10 +1,10 @@
 export type ChannelPartnerStageKey = 'prospect' | 'nurturing' | 'trial' | 'engaged';
 
 export const CHANNEL_PARTNER_STAGES: { key: ChannelPartnerStageKey; label: string; definition: string }[] = [
-  { key: 'prospect', label: 'Prospect', definition: 'Those who may be interested, yet to confirm.' },
-  { key: 'nurturing', label: 'Nurturing', definition: 'Those who are interested and in discussions.' },
-  { key: 'trial', label: 'Trial', definition: 'We are testing out the relationship.' },
-  { key: 'engaged', label: 'Engaged', definition: 'We have an official agreement in place.' },
+  { key: 'prospect', label: 'Prospect', definition: 'We have spoken with them, but it is not yet clear there is real mutual interest.' },
+  { key: 'nurturing', label: 'Nurturing', definition: 'We have met and they understand the Embedded Debt offer.' },
+  { key: 'trial', label: 'Trial', definition: 'A first client deal has been brought in or is being scoped together.' },
+  { key: 'engaged', label: 'Engaged', definition: 'A signed partner agreement and repeat deals.' },
 ];
 
 /**

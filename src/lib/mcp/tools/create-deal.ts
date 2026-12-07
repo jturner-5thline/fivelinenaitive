@@ -37,6 +37,7 @@ export default defineTool({
     referred_by_crm_company_id: uuid.optional(),
     referral_source_id: uuid.optional(),
     referral_source_contact_id: uuid.optional(),
+    channel_partner_id: uuid.optional().describe("Channel partner that brought the deal (list_channel_partners). Defaults sourced_via to Channel Partner when sourced_via is omitted."),
     crm_company_id: uuid.optional().describe("CRM company to link (same workspace)."),
     company_url: text(500).optional(),
     contact: text(200).optional().describe("Primary contact name (defaults to the first client contact)."),

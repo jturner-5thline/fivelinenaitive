@@ -59,6 +59,8 @@ import { useDealInfoFieldOrder } from '@/hooks/useDealInfoFieldOrder';
 import type { ContactPickerValue } from '@/components/contacts/ContactPickerField';
 import { MultiContactPickerField } from '@/components/contacts/MultiContactPickerField';
 import { supabase } from '@/integrations/supabase/client';
+import { ChannelPartnerSelect } from '@/components/partners/ChannelPartnerSelect';
+import { isChannelPartnerSource } from '@/lib/channelPartnerDisplay';
 
 export interface CreateDealInitialValues {
   dealName?: string;
@@ -204,6 +206,7 @@ export function CreateDealDialog({ trigger, open: controlledOpen, onOpenChange, 
       (initialValues?.referralName?.trim() || initialValues?.referralEmail?.trim() ? 'Referral' : ''),
   );
   const { options: sourcedViaOptions } = useDealSourcedViaOptions();
+  const [channelPartnerId, setChannelPartnerId] = useState<string | null>(null);
   const { options: engagementOpts } = useDealEngagementOptions();
   const [engagementType, setEngagementType] = useState('');
   const [isCreating, setIsCreating] = useState(false);
@@ -397,6 +400,11 @@ export function CreateDealDialog({ trigger, open: controlledOpen, onOpenChange, 
       });
 
       if (newDeal) {
+        // Link the channel partner that brought the deal (only when Sourced via is Channel Partner).
+        if (channelPartnerId && isChannelPartnerSource(sourcedVia)) {
+          const { error: partnerErr } = await supabase.from('deals').update({ channel_partner_id: channelPartnerId }).eq('id', newDeal.id);
+          if (partnerErr) toast.error('Deal created, but the channel partner could not be linked');
+        }
         // Link any additional selected contacts to the new deal via the
         // contact_deals junction so the deal carries the full multi-contact
         // list. The first contact is mirrored into the legacy contact /
@@ -474,6 +482,7 @@ export function CreateDealDialog({ trigger, open: controlledOpen, onOpenChange, 
     setReferralEmail('');
     setReferralContacts([]);
     setSourcedVia('');
+    setChannelPartnerId(null);
     setBlankFields([]);
     setDealTypesOpen(false);
   };
@@ -912,6 +921,24 @@ export function CreateDealDialog({ trigger, open: controlledOpen, onOpenChange, 
                   </div>
                 ) : <div />}
               </div>
+
+              {showSourcedVia && isChannelPartnerSource(sourcedVia) && (
+                <div className="grid grid-cols-2 gap-2">
+                  <div className="grid gap-1">
+                    <LabelWithBadge>Channel partner</LabelWithBadge>
+                    <ChannelPartnerSelect
+                      value={channelPartnerId}
+                      onChange={setChannelPartnerId}
+                      triggerClassName={createDealDropdownTriggerClass}
+                      triggerStyle={createDealDropdownTriggerStyle}
+                      contentClassName={createDealDropdownContentClass}
+                      contentStyle={createDealDropdownSurfaceStyle}
+                      inCreateDeal
+                    />
+                  </div>
+                  <div />
+                </div>
+              )}
 
               {sortedMilestones.length > 0 && (
                 <Collapsible open={showMilestonesPreview} onOpenChange={setShowMilestonesPreview}>

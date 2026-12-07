@@ -276,6 +276,7 @@ import { buildStatusTimeline, formatFullTimestamp, formatShortDate, getPrimarySt
 import { Label } from '@/components/ui/label';
 import { useLenderLabelResolver } from '@/hooks/useLenderLabelResolver';
 import { syncFinServValuePatch, warnIfFinServValueMismatch } from '@/lib/finservValue';
+import { DealChannelPartnerField } from '@/components/partners/ChannelPartnerSelect';
 
 // Editable deal tile for lender "About" tab - extracted to avoid hooks-in-map
 function EditableLenderDealTile({ 
@@ -4879,6 +4880,7 @@ export default function DealDetail() {
                                         ))}
                                       </SelectContent>
                                     </Select>
+                                    <DealChannelPartnerField dealId={deal.id} sourcedVia={deal.sourcedVia} />
                                   </div>
                                 );
                               default:

@@ -18,6 +18,7 @@ export default defineTool({
     created_to: z.string().trim().max(40).optional().describe("ISO date/timestamp upper bound on created_at (exclusive)."),
     closing_from: z.string().trim().max(40).optional().describe("ISO date lower bound on closing_date (inclusive)."),
     closing_to: z.string().trim().max(40).optional().describe("ISO date upper bound on closing_date (exclusive)."),
+    channel_partner_id: z.string().uuid().optional().describe("Only deals linked to this channel partner (deals.channel_partner_id)."),
     sourced_via: sourcedViaInput,
     sourced_via_match: sourcedViaMatchInput,
     fields: z
@@ -31,7 +32,7 @@ export default defineTool({
   },
   annotations: { readOnlyHint: true, idempotentHint: true, openWorldHint: false },
   handler: async (
-    { query, stage, pipeline_id, status, owner_email, created_from, created_to, closing_from, closing_to, sourced_via, sourced_via_match, fields, limit, offset },
+    { query, stage, pipeline_id, status, owner_email, created_from, created_to, closing_from, closing_to, sourced_via, sourced_via_match, channel_partner_id, fields, limit, offset },
     ctx,
   ) => {
     const authErr = requireAuth(ctx);
@@ -42,7 +43,7 @@ export default defineTool({
     const stageFilter = stage ? await resolveStageInput(sb, pipeline_id, stage) : undefined;
 
     const DEFAULT_FIELDS =
-      "id, company, stage, status, value, closing_date, created_at, pipeline_id, deal_owner, manager, sourced_via, updated_at";
+      "id, company, stage, status, value, closing_date, created_at, pipeline_id, deal_owner, manager, sourced_via, channel_partner_id, updated_at";
     // `fields` is a column projection, never raw SQL: allow only identifier
     // characters, and always keep the columns the stage-label resolver needs.
     let selection = DEFAULT_FIELDS;
@@ -79,6 +80,7 @@ export default defineTool({
     if (created_to) q = q.lt("created_at", created_to);
     if (closing_from) q = q.gte("closing_date", closing_from);
     if (closing_to) q = q.lt("closing_date", closing_to);
+    if (channel_partner_id) q = q.eq("channel_partner_id", channel_partner_id);
     if (sourceFilter) q = q.or(sourcedViaOrExpression(sourceFilter));
 
     const { data, error, count } = await q;

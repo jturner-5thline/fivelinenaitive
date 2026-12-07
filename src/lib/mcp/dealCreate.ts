@@ -194,6 +194,17 @@ export async function prepareCreateDeal(sb: SupabaseClient, userId: string, inpu
     if (referral) { row.sourced_via = referral; warnings.push('sourced_via defaulted to "Referral" because a referral source was given (same as the form).'); }
   }
 
+  // Channel partner: must be in the caller's workspace; defaults Sourced Via like the form's partner picker.
+  if (typeof row.channel_partner_id === "string") {
+    const { data: cp, error } = await sb.from("channel_partners").select("id").eq("id", row.channel_partner_id).eq("company_id", companyId).maybeSingle();
+    if (error) throw new Error(error.message);
+    if (!cp) errors.push({ field: "channel_partner_id", value: row.channel_partner_id, message: "Channel partner not found in your workspace (see list_channel_partners)." });
+    else if (row.sourced_via === undefined) {
+      const option = dealOptionList("sourced_via", settings).values.find((o) => o.toLowerCase() === "channel partner");
+      if (option) { row.sourced_via = option; warnings.push('sourced_via defaulted to "Channel Partner" because channel_partner_id was given.'); }
+    }
+  }
+
   // Current lender name
   if (typeof row.current_lender_id === "string" && row.current_lender_name === undefined) {
     const { data: l } = await sb.from("master_lenders").select("name").eq("id", row.current_lender_id).maybeSingle();

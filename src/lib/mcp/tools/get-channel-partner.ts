@@ -1,12 +1,12 @@
 import { defineTool } from "@lovable.dev/mcp-js";
 import { z } from "zod";
-import { supabaseForUser, requireAuth, textResult, errorResult } from "../supabase";
-import { PARTNER_SELECT, hydratePartners, type PartnerRow } from "../channelPartners";
+import { supabaseForUser, requireAuth, textResult, errorResult, withStageLabels } from "../supabase";
+import { PARTNER_SELECT, hydratePartners, loadPartnerRelated, type PartnerRow } from "../channelPartners";
 
 export default defineTool({
   name: "get_channel_partner",
   title: "Get channel partner",
-  description: "Read one Channel Partner by partner id or CRM company id: stage, owner, current status note plus full status-note history, stage/activity history, last contact and next activity date.",
+  description: "Read one Channel Partner by partner id or CRM company id: stage, owner, current status note plus full status-note history, stage/activity history, last_contact_at (latest company note, contact activity, email, meeting or linked recording), next_activity_at (Next check-in = earliest due date among open tasks linked to the partner or its company), contacts with is_primary and receives_partner_newsletter, open tasks, and deals linked by channel_partner_id with stage and amount.",
   inputSchema: { partner_id: z.string().uuid().optional(), crm_company_id: z.string().uuid().optional() },
   annotations: { readOnlyHint: true, idempotentHint: true, openWorldHint: false },
   handler: async ({ partner_id, crm_company_id }, ctx) => {
@@ -20,8 +20,10 @@ export default defineTool({
       const { data, error } = await q.maybeSingle();
       if (error) return errorResult(error.message);
       if (!data) return errorResult("Channel partner not found (or not visible to you).");
-      const [partner] = await hydratePartners(sb, [data as unknown as PartnerRow], true);
-      return textResult({ partner }, { partner_id: partner.id });
+      const row = data as unknown as PartnerRow;
+      const [[partner], related] = await Promise.all([hydratePartners(sb, [row], true), loadPartnerRelated(sb, row)]);
+      const deals = await withStageLabels(sb, related.deals);
+      return textResult({ partner: { ...partner, contacts: related.contacts, open_tasks: related.open_tasks, deals } }, { partner_id: partner.id });
     } catch (e) {
       return errorResult(e instanceof Error ? e.message : String(e));
     }

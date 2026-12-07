@@ -9,7 +9,7 @@ export default defineTool({
   name: "update_deal",
   title: "Update deal",
   description:
-    "Update a deal's stage and/or high-level fields (value, closing_date, deal_owner, manager, narrative, is_flagged, flag_notes, notes = the Status Note box, replaced). Optional crm_company_id links an accessible CRM company in the same workspace, with atomic MCP deal activity and no-op identical retries. Optional pipeline_id requires stage (id or display label) from the accessible target pipeline in the same workspace; pipeline and stage update atomically with history and activity. Only fields you pass are changed; omitted new fields retain existing behavior. Distressed Debt deals also accept dd_sale_type, dd_total_debt, dd_default_status, dd_asking_price, dd_arr, dd_net_retention, dd_ebitda, dd_months_of_cash and success_fee_percent (Our Fee; null clears; all rejected on deals outside that pipeline; each change is written to the deal audit log). Returns the updated deal with crm_company_id, pipeline_id, pipeline_name, stage and stage_label. Requires user approval.",
+    "Update a deal's stage and/or high-level fields (value, closing_date, deal_owner, manager, narrative, is_flagged, flag_notes, notes = the Status Note box, replaced). Optional channel_partner_id links (or with null, unlinks) the channel partner that brought the deal. Optional crm_company_id links an accessible CRM company in the same workspace, with atomic MCP deal activity and no-op identical retries. Optional pipeline_id requires stage (id or display label) from the accessible target pipeline in the same workspace; pipeline and stage update atomically with history and activity. Only fields you pass are changed; omitted new fields retain existing behavior. Distressed Debt deals also accept dd_sale_type, dd_total_debt, dd_default_status, dd_asking_price, dd_arr, dd_net_retention, dd_ebitda, dd_months_of_cash and success_fee_percent (Our Fee; null clears; all rejected on deals outside that pipeline; each change is written to the deal audit log). Returns the updated deal with crm_company_id, pipeline_id, pipeline_name, stage and stage_label. Requires user approval.",
   inputSchema: {
     deal_id: z.string().uuid(),
     crm_company_id: z.string().uuid().optional().describe("Accessible CRM company UUID in this deal's workspace; only sets deals.crm_company_id."),
@@ -32,6 +32,7 @@ export default defineTool({
     dd_net_retention: z.number().min(0).max(1000).nullable().optional().describe("Net Retention in percentage points (105 = 105%)."),
     dd_ebitda: z.number().min(-1e12).max(1e12).nullable().optional().describe("EBITDA / Burn in dollars; negative = cash burn."),
     dd_months_of_cash: z.number().min(0).max(1000).nullable().optional().describe("Months of Cash."),
+    channel_partner_id: z.string().uuid().nullable().optional().describe("Channel partner that brought the deal (list_channel_partners), same workspace; null clears. Does not change sourced_via."),
     success_fee_percent: z.number().min(0).max(100).nullable().optional().describe("Our Fee in percentage points (3 = 3%). Distressed Debt deals only; null clears; logged in the deal audit log."),
   },
   annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false },
@@ -68,6 +69,19 @@ export default defineTool({
         if (ddErr) return errorResult(ddErr.message);
         if (!saved) return errorResult("Deal not found or you do not have permission to update it.");
       }
+    }
+    // Channel partner link: its own caller-scoped update, because the pipeline / company routines accept a fixed field list.
+    if (patch.channel_partner_id !== undefined) {
+      const partnerId = patch.channel_partner_id as string | null;
+      delete patch.channel_partner_id;
+      if (partnerId) {
+        const { data: cp, error } = await sb.from("channel_partners").select("id").eq("id", partnerId).maybeSingle();
+        if (error) return errorResult(error.message);
+        if (!cp) return errorResult("Channel partner not found in your workspace (see list_channel_partners).");
+      }
+      const { data: saved, error } = await sb.from("deals").update({ channel_partner_id: partnerId }).eq("id", deal_id).select("id").maybeSingle();
+      if (error) return errorResult(error.message);
+      if (!saved) return errorResult("Deal not found or you do not have permission to update it.");
     }
     if (crm_company_id !== undefined) {
       if (pipeline_id === undefined && typeof patch.stage === "string") {

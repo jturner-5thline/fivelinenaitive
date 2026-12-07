@@ -6,7 +6,7 @@ import { CHANNEL_PARTNER_STAGES, PARTNER_SELECT, callerCompanyId, hydratePartner
 export default defineTool({
   name: "list_channel_partners",
   title: "List channel partners",
-  description: "Read-only. Lists the Channel Partner pipeline on the BD page (separate from Referral Sources): id, linked CRM company, stage (prospect/nurturing/trial/engaged), owner, current status note, last contact (company's last activity) and next activity date. Filter by stage, owner or company name. Paginated.",
+  description: "Read-only. Lists the Channel Partner pipeline on the BD page (separate from Referral Sources): id, linked CRM company, stage (prospect/nurturing/trial/engaged), owner, current status note, last_contact_at (latest company note, contact activity, email, meeting or linked recording), next_activity_at (Next check-in: earliest due date among the partner's open tasks) with next_check_in_overdue, and open_task_count. Filter by stage, owner or company name. Paginated.",
   inputSchema: {
     stages: z.array(z.enum(CHANNEL_PARTNER_STAGES)).max(4).optional(),
     owner_user_id: z.string().uuid().optional(),

@@ -16,6 +16,8 @@ import { liquidGlassCard, LIQUID_GLASS_SERIES } from '@/components/metrics/liqui
 import { CHANNEL_PARTNER_STAGES, type ChannelPartnerStageKey } from '@/lib/channelPartnerStages';
 import { cn } from '@/lib/utils';
 import { ChannelPartnerDetailDialog } from './ChannelPartnerDetailDialog';
+import { useChannelPartnerSignals, type ChannelPartnerSignal } from '@/hooks/useChannelPartnerSignals';
+import { lastContactLabel, nextCheckInLabel } from '@/lib/channelPartnerDisplay';
 
 const norm = (s: string) => s.trim().toLowerCase();
 const STAGE_KEYS = new Set<string>(CHANNEL_PARTNER_STAGES.map(s => s.key));
@@ -25,16 +27,27 @@ type CompanyHit = { id: string; name: string; domain: string | null };
 
 const cardClass = 'rounded-md border border-[rgba(126,184,247,0.22)] bg-[#0b1226] px-2.5 py-2';
 
-function CardBody({ r, ownerLabel }: { r: Row; ownerLabel: string }) {
+function CardBody({ r, ownerLabel, signal }: { r: Row; ownerLabel: string; signal?: ChannelPartnerSignal }) {
+  const next = nextCheckInLabel(signal?.next_check_in);
   return (
     <>
       <p className="text-xs font-medium text-foreground leading-tight truncate">{r.name}</p>
       <p className="text-[10px] text-muted-foreground truncate mt-0.5">{ownerLabel}</p>
+      <dl className="mt-1.5 space-y-0.5 text-[10px]">
+        <div className="flex items-baseline justify-between gap-2">
+          <dt className="text-muted-foreground shrink-0">Next check-in</dt>
+          <dd className={cn('truncate font-mono tabular-nums', next.overdue ? 'text-amber-400' : 'text-foreground/80')}>{next.text}</dd>
+        </div>
+        <div className="flex items-baseline justify-between gap-2">
+          <dt className="text-muted-foreground shrink-0">Last contact</dt>
+          <dd className="truncate font-mono tabular-nums text-foreground/80">{lastContactLabel(signal?.last_contact_at)}</dd>
+        </div>
+      </dl>
     </>
   );
 }
 
-function DraggableCard({ r, ownerLabel, onOpen, onRemove }: { r: Row; ownerLabel: string; onOpen: () => void; onRemove: () => void }) {
+function DraggableCard({ r, ownerLabel, signal, onOpen, onRemove }: { r: Row; ownerLabel: string; signal?: ChannelPartnerSignal; onOpen: () => void; onRemove: () => void }) {
   const { attributes, listeners, setNodeRef, isDragging } = useDraggable({ id: r.id });
   return (
     <div
@@ -47,7 +60,7 @@ function DraggableCard({ r, ownerLabel, onOpen, onRemove }: { r: Row; ownerLabel
       onKeyDown={e => { if (e.key === 'Enter') onOpen(); }}
       className={cn(cardClass, 'group relative cursor-grab active:cursor-grabbing touch-none hover:bg-[#101836] hover:border-[rgba(126,184,247,0.4)] transition-colors', isDragging && 'opacity-30')}
     >
-      <CardBody r={r} ownerLabel={ownerLabel} />
+      <CardBody r={r} ownerLabel={ownerLabel} signal={signal} />
       <button
         type="button"
         aria-label={`Remove ${r.name} from channel partners`}
@@ -192,6 +205,7 @@ export function ChannelPartnerPipelineBoard({ search = '', searchSlot, toggleSlo
       })) as Row[];
     },
   });
+  const { data: signals } = useChannelPartnerSignals();
   const team = useTeamMembers();
   const ownerName = useMemo(() => new Map(team.map(t => [t.id, t.display_name])), [team]);
   const ownerLabel = (o: string | null) => (o ? ownerName.get(o) || 'Unknown' : 'Unassigned');
@@ -278,7 +292,7 @@ export function ChannelPartnerPipelineBoard({ search = '', searchSlot, toggleSlo
                   <div className="p-1.5 space-y-1.5 min-h-[23rem]">
                     {stage.items.length === 0 && <p className="text-[10px] text-muted-foreground/70 px-1.5 py-3 text-center">No partners</p>}
                     {stage.items.map(r => (
-                      <DraggableCard key={r.id} r={r} ownerLabel={ownerLabel(r.owner_user_id)} onOpen={() => setDetail(r)} onRemove={() => remove(r)} />
+                      <DraggableCard key={r.id} r={r} ownerLabel={ownerLabel(r.owner_user_id)} signal={signals?.get(r.id)} onOpen={() => setDetail(r)} onRemove={() => remove(r)} />
                     ))}
                   </div>
                 </ScrollArea>
@@ -286,7 +300,7 @@ export function ChannelPartnerPipelineBoard({ search = '', searchSlot, toggleSlo
             ))}
           </div>
           <DragOverlay>
-            {active ? <div className={cn(cardClass, 'shadow-lg cursor-grabbing')}><CardBody r={active} ownerLabel={ownerLabel(active.owner_user_id)} /></div> : null}
+            {active ? <div className={cn(cardClass, 'shadow-lg cursor-grabbing')}><CardBody r={active} ownerLabel={ownerLabel(active.owner_user_id)} signal={signals?.get(active.id)} /></div> : null}
           </DragOverlay>
         </DndContext>
       </TooltipProvider>

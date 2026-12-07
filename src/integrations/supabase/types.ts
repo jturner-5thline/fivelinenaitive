@@ -3419,6 +3419,68 @@ export type Database = {
           },
         ]
       }
+      channel_partner_contacts: {
+        Row: {
+          channel_partner_id: string
+          company_id: string
+          contact_id: string
+          created_at: string
+          created_by: string | null
+          id: string
+          is_primary: boolean
+          receives_partner_newsletter: boolean
+          updated_at: string
+          updated_by: string | null
+        }
+        ComputedFields: never
+        Insert: {
+          channel_partner_id: string
+          company_id: string
+          contact_id: string
+          created_at?: string
+          created_by?: string | null
+          id?: string
+          is_primary?: boolean
+          receives_partner_newsletter?: boolean
+          updated_at?: string
+          updated_by?: string | null
+        }
+        Update: {
+          channel_partner_id?: string
+          company_id?: string
+          contact_id?: string
+          created_at?: string
+          created_by?: string | null
+          id?: string
+          is_primary?: boolean
+          receives_partner_newsletter?: boolean
+          updated_at?: string
+          updated_by?: string | null
+        }
+        Relationships: [
+          {
+            foreignKeyName: "channel_partner_contacts_channel_partner_id_fkey"
+            columns: ["channel_partner_id"]
+            isOneToOne: false
+            referencedRelation: "channel_partners"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "channel_partner_contacts_company_id_fkey"
+            columns: ["company_id"]
+            isOneToOne: false
+            referencedRelation: "companies"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "channel_partner_contacts_contact_id_fkey"
+            columns: ["contact_id"]
+            isOneToOne: false
+            referencedRelation: "contacts"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       channel_partner_history: {
         Row: {
           actor_user_id: string | null
@@ -13314,6 +13376,7 @@ export type Database = {
           ai_status_snapshot: Json | null
           analyst: string | null
           business_model: string | null
+          channel_partner_id: string | null
           client_type: string | null
           closed_at: string | null
           closing_date: string | null
@@ -13423,6 +13486,7 @@ export type Database = {
           ai_status_snapshot?: Json | null
           analyst?: string | null
           business_model?: string | null
+          channel_partner_id?: string | null
           client_type?: string | null
           closed_at?: string | null
           closing_date?: string | null
@@ -13531,6 +13595,7 @@ export type Database = {
           ai_status_snapshot?: Json | null
           analyst?: string | null
           business_model?: string | null
+          channel_partner_id?: string | null
           client_type?: string | null
           closed_at?: string | null
           closing_date?: string | null
@@ -13634,6 +13699,13 @@ export type Database = {
           why_not_moving_forward?: string[] | null
         }
         Relationships: [
+          {
+            foreignKeyName: "deals_channel_partner_id_fkey"
+            columns: ["channel_partner_id"]
+            isOneToOne: false
+            referencedRelation: "channel_partners"
+            referencedColumns: ["id"]
+          },
           {
             foreignKeyName: "deals_company_id_fkey"
             columns: ["company_id"]
@@ -27865,6 +27937,7 @@ export type Database = {
           assigned_by: string
           assigned_to: string
           blocker_note: string | null
+          channel_partner_id: string | null
           company_id: string | null
           completed_at: string | null
           completed_by: string | null
@@ -27920,6 +27993,7 @@ export type Database = {
           assigned_by: string
           assigned_to: string
           blocker_note?: string | null
+          channel_partner_id?: string | null
           company_id?: string | null
           completed_at?: string | null
           completed_by?: string | null
@@ -27974,6 +28048,7 @@ export type Database = {
           assigned_by?: string
           assigned_to?: string
           blocker_note?: string | null
+          channel_partner_id?: string | null
           company_id?: string | null
           completed_at?: string | null
           completed_by?: string | null
@@ -28016,6 +28091,13 @@ export type Database = {
           updated_at?: string
         }
         Relationships: [
+          {
+            foreignKeyName: "tasks_channel_partner_id_fkey"
+            columns: ["channel_partner_id"]
+            isOneToOne: false
+            referencedRelation: "channel_partners"
+            referencedColumns: ["id"]
+          },
           {
             foreignKeyName: "tasks_company_id_fkey"
             columns: ["company_id"]
@@ -32009,6 +32091,16 @@ export type Database = {
         Args: { _company_id: string }
         Returns: boolean
       }
+      channel_partner_signals: {
+        Args: { p_partner_ids?: string[] }
+        Returns: {
+          last_contact_at: string
+          last_contact_source: string
+          next_check_in: string
+          open_task_count: number
+          partner_id: string
+        }[]
+      }
       claap_accept_suggestion: {
         Args: { p_candidate_id: string; p_link_role: string }
         Returns: {
@@ -33291,6 +33383,15 @@ export type Database = {
       seed_new_company_defaults: {
         Args: { _company_id: string }
         Returns: undefined
+      }
+      set_channel_partner_contact: {
+        Args: {
+          p_contact_id: string
+          p_is_primary?: boolean
+          p_partner_id: string
+          p_receives_newsletter?: boolean
+        }
+        Returns: Json
       }
       show_limit: { Args: Record<PropertyKey, never>; Returns: number }
       show_trgm: { Args: { "": string }; Returns: string[] }
