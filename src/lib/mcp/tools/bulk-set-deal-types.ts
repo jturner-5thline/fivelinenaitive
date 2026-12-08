@@ -16,7 +16,7 @@ export default defineTool({
   name: "bulk_set_deal_types",
   title: "Bulk set deal types",
   description:
-    'Set the Deal Type (deals.deal_type) on up to 200 existing deals in one call. Each update is { deal_id, deal_type (ids or labels from list_field_options deals.deal_type, case-insensitive), mode ("replace" default | "add") }. dry_run defaults to TRUE and changes nothing: each item returns deal_id, company, pipeline, current_deal_type (shown as stored, including legacy free text), new_deal_type and status would_change | no_change | error (deal not found or not accessible, invalid deal type). With dry_run:false every valid item is applied and invalid ones are skipped (status changed | no_change | error); one bad item never blocks the rest. Same validation, storage format, permissions and deal activity / audit logging as update_deal deal_type. Only the Deal Type changes: stage, pipeline, value, dates, owner and history are untouched and no new deal types are created. Requires user approval.',
+    'Set the Deal Type (deals.deal_type) on up to 200 existing deals in one call. Each update is { deal_id, deal_type (ids or labels from list_field_options deals.deal_type, case-insensitive), mode ("replace" default | "add") }. dry_run defaults to TRUE and changes nothing: each item returns deal_id, company, pipeline, old_deal_type (the value before this call, shown as stored, including legacy free text; current_deal_type is the same value under its earlier name), new_deal_type and status would_change | no_change | error (deal not found or not accessible, invalid deal type). With dry_run:false every valid item is applied and invalid ones are skipped (status changed | no_change | error); one bad item never blocks the rest. Same validation, storage format, permissions and deal activity / audit logging as update_deal deal_type. Only the Deal Type changes: stage, pipeline, value, dates, owner and history are untouched and no new deal types are created. Requires user approval.',
   inputSchema: {
     updates: z.preprocess(coerceUpdatesInput, z.array(updateSchema).min(1).max(200)).describe("1 to 200 items, each { deal_id, deal_type, mode }."),
     dry_run: z.boolean().default(true).describe("true (default) previews only; false saves."),
@@ -46,7 +46,7 @@ export default defineTool({
         const deal = deals.get(u.deal_id);
         const base = { index, deal_id: u.deal_id, mode: u.mode };
         if (!deal) return { ...base, status: "error", error: "Deal not found or not accessible." };
-        const info = { ...base, company: deal.company, pipeline: pipelineName(deal.pipeline_id), current_deal_type: deal.deal_type };
+        const info = { ...base, company: deal.company, pipeline: pipelineName(deal.pipeline_id), old_deal_type: deal.deal_type, current_deal_type: deal.deal_type };
         if (seen.has(u.deal_id)) return { ...info, status: "error", error: "This deal appears more than once in the call; only the first entry is used." };
         seen.add(u.deal_id);
         const resolved = resolveDealTypeList(u.deal_type, types);

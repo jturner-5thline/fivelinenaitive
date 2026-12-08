@@ -91,7 +91,7 @@ describe("bulk_set_deal_types", () => {
     const fake = fakeSb(deals); use(fake);
     const res = (await bulkTool.handler({ updates: updates.slice(0, 3), dry_run: true } as never, ctx)) as { data: { summary: Record<string, unknown>; results: Array<Record<string, unknown>> } };
     expect(res.data.results.map((r) => r.status)).toEqual(["would_change", "no_change", "error"]);
-    expect(res.data.results[0]).toMatchObject({ company: "Alpha", pipeline: "Active Deals", current_deal_type: null, new_deal_type: ["abl"] });
+    expect(res.data.results[0]).toMatchObject({ company: "Alpha", pipeline: "Active Deals", old_deal_type: null, current_deal_type: null, new_deal_type: ["abl"] });
     expect(res.data.summary).toMatchObject({ would_change: 1, no_change: 1, errors: 1 });
     expect(fake.rpc).not.toHaveBeenCalled();
     expect(fake.updates).toEqual([]);
