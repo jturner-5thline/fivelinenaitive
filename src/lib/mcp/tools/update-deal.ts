@@ -4,12 +4,14 @@ import { supabaseForUser, requireAuth, textResult, errorResult, withStageLabels,
 import { writeDealStatusNote } from "../statusNotes";
 import { dealOptionList, distressedFieldsIn, validateDealOption } from "../dealFieldOptions";
 import { closestMatches } from "../fieldOptions";
+import { loadWorkspaceDealTypes } from "../dealTypeFilter";
+import { applyDealTypeChanges, planDealTypeChange, resolveDealTypeList } from "../dealTypeWrites";
 
 export default defineTool({
   name: "update_deal",
   title: "Update deal",
   description:
-    "Update a deal's stage and/or high-level fields (value, closing_date, deal_owner, manager, narrative, is_flagged, flag_notes, notes = the Status Note box, replaced). Optional channel_partner_id links (or with null, unlinks) the channel partner that brought the deal. Optional crm_company_id links an accessible CRM company in the same workspace, with atomic MCP deal activity and no-op identical retries. Optional pipeline_id requires stage (id or display label) from the accessible target pipeline in the same workspace; pipeline and stage update atomically with history and activity. Only fields you pass are changed; omitted new fields retain existing behavior. Distressed Debt deals also accept dd_sale_type, dd_total_debt, dd_default_status, dd_asking_price, dd_arr, dd_net_retention, dd_ebitda, dd_months_of_cash and success_fee_percent (Our Fee; null clears; all rejected on deals outside that pipeline; each change is written to the deal audit log). Returns the updated deal with crm_company_id, pipeline_id, pipeline_name, stage and stage_label. Requires user approval.",
+    "Update a deal's stage and/or high-level fields (value, closing_date, deal_owner, manager, narrative, is_flagged, flag_notes, notes = the Status Note box, replaced). Optional deal_type sets the Deal Type (array of ids or labels from list_field_options deals.deal_type, case-insensitive; unknown values are rejected with the valid list); deal_type_mode replace (default) stores exactly that list ([] clears), add merges into the current types; the old and new values are written to the deal activity and audit log and the response returns deal_type as an array of ids (use bulk_set_deal_types for many deals). Optional channel_partner_id links (or with null, unlinks) the channel partner that brought the deal. Optional crm_company_id links an accessible CRM company in the same workspace, with atomic MCP deal activity and no-op identical retries. Optional pipeline_id requires stage (id or display label) from the accessible target pipeline in the same workspace; pipeline and stage update atomically with history and activity. Only fields you pass are changed; omitted new fields retain existing behavior. Distressed Debt deals also accept dd_sale_type, dd_total_debt, dd_default_status, dd_asking_price, dd_arr, dd_net_retention, dd_ebitda, dd_months_of_cash and success_fee_percent (Our Fee; null clears; all rejected on deals outside that pipeline; each change is written to the deal audit log). Returns the updated deal with crm_company_id, pipeline_id, pipeline_name, stage and stage_label. Requires user approval.",
   inputSchema: {
     deal_id: z.string().uuid(),
     crm_company_id: z.string().uuid().optional().describe("Accessible CRM company UUID in this deal's workspace; only sets deals.crm_company_id."),
@@ -33,18 +35,48 @@ export default defineTool({
     dd_ebitda: z.number().min(-1e12).max(1e12).nullable().optional().describe("EBITDA / Burn in dollars; negative = cash burn."),
     dd_months_of_cash: z.number().min(0).max(1000).nullable().optional().describe("Months of Cash."),
     channel_partner_id: z.string().uuid().nullable().optional().describe("Channel partner that brought the deal (list_channel_partners), same workspace; null clears. Does not change sourced_via."),
+    deal_type: z.array(z.string().trim().min(1).max(100)).max(20).optional().describe('Deal Type ids or labels, e.g. ["abl","Growth Capital"]. Replaces the deal\'s types unless deal_type_mode is "add"; [] with "replace" clears. Omit to leave unchanged.'),
+    deal_type_mode: z.enum(["replace", "add"]).optional().describe('"replace" (default) or "add" (merge without duplicates). Only with deal_type.'),
     success_fee_percent: z.number().min(0).max(100).nullable().optional().describe("Our Fee in percentage points (3 = 3%). Distressed Debt deals only; null clears; logged in the deal audit log."),
   },
   annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false },
   handler: async (input, ctx) => {
     const authErr = requireAuth(ctx);
     if (authErr) return authErr;
-    const { deal_id, pipeline_id, crm_company_id, notes, ...rest } = input;
+    const { deal_id, pipeline_id, crm_company_id, notes, deal_type, deal_type_mode, ...rest } = input;
+    if (deal_type_mode !== undefined && deal_type === undefined) return errorResult("deal_type_mode requires deal_type.");
     if (pipeline_id !== undefined && input.stage === undefined) return errorResult("stage is required when pipeline_id is passed.");
     const patch: Record<string, unknown> = {};
     for (const [k, v] of Object.entries(rest)) if (v !== undefined) patch[k] = v;
-    if (Object.keys(patch).length === 0 && notes === undefined && crm_company_id === undefined) return errorResult("No fields to update.");
+    if (Object.keys(patch).length === 0 && notes === undefined && crm_company_id === undefined && deal_type === undefined) return errorResult("No fields to update.");
     const sb = supabaseForUser(ctx);
+    // Deal Type: validated against the workspace list before anything is written, saved after the other checks pass.
+    let typeChange: { ids: string[]; changed: boolean; note?: string } | null = null;
+    let typeWrite: { expected: string | null; stored: string | null } | null = null;
+    if (deal_type !== undefined) {
+      let types;
+      try { types = await loadWorkspaceDealTypes(sb, ctx.getUserId()); } catch (e) { return errorResult(e instanceof Error ? e.message : String(e)); }
+      const resolved = resolveDealTypeList(deal_type, types);
+      if ("error" in resolved) return errorResult(resolved.error);
+      const { data: current, error } = await sb.from("deals").select("deal_type").eq("id", deal_id).maybeSingle();
+      if (error) return errorResult(error.message);
+      if (!current) return errorResult("Deal not found or you do not have permission to update it.");
+      const raw = (current as { deal_type?: string | null }).deal_type ?? null;
+      const plan = planDealTypeChange(raw, resolved.ids, deal_type_mode ?? "replace", types);
+      typeChange = { ids: plan.next, changed: plan.changed, note: plan.note };
+      if (plan.changed) typeWrite = { expected: raw, stored: plan.stored };
+    }
+    const saveDealType = async (): Promise<string | null> => {
+      if (!typeWrite) return null;
+      try {
+        const res = (await applyDealTypeChanges(sb, [{ deal_id, expected: typeWrite.expected, deal_type: typeWrite.stored }], "mcp update_deal")).get(deal_id);
+        if (!res || res.status === "error") return res?.error ?? "Deal Type was not saved.";
+        return null;
+      } catch (e) { return e instanceof Error ? e.message : String(e); }
+    };
+    // Adds the resulting Deal Type (array of ids) to the returned deal when deal_type was passed.
+    const withDealType = <T extends Record<string, unknown>>(row: T): T =>
+      typeChange ? { ...row, deal_type: typeChange.ids, deal_type_change: { status: typeChange.changed ? "changed" : "no_change", ...(typeChange.note ? { note: typeChange.note } : {}) } } : row;
     // Distressed Debt fields: validated against the deal's class and the option lists, then
     // written with a plain caller-scoped update (the audit trigger logs each change).
     const ddKeys = [...distressedFieldsIn(patch), ...(patch.success_fee_percent !== undefined ? ["success_fee_percent"] : [])];
@@ -70,6 +102,8 @@ export default defineTool({
         if (!saved) return errorResult("Deal not found or you do not have permission to update it.");
       }
     }
+    const typeErr = await saveDealType();
+    if (typeErr) return errorResult(`Deal Type was not saved, and nothing else was changed: ${typeErr}`);
     // Channel partner link: its own caller-scoped update, because the pipeline / company routines accept a fixed field list.
     if (patch.channel_partner_id !== undefined) {
       const partnerId = patch.channel_partner_id as string | null;
@@ -102,7 +136,7 @@ export default defineTool({
         result = { ...data, notes: res.notes, notes_updated_at: res.notes_updated_at };
       }
       const [updated] = await withStageLabels(sb, [result]);
-      return textResult(updated, { deal_id });
+      return textResult(withDealType(updated), { deal_id });
     }
     if (pipeline_id !== undefined) {
       const { data, error } = await sb.rpc("mcp_update_deal_pipeline", {
@@ -115,9 +149,9 @@ export default defineTool({
       if (notes !== undefined) {
         const res = await writeDealStatusNote(sb, ctx, deal_id, notes, "replace", "mcp update_deal");
         if ("error" in res) return errorResult(`Pipeline/stage updated, but Status Note update failed: ${res.error}`);
-        return textResult({ ...data, notes: res.notes, notes_updated_at: res.notes_updated_at }, { deal_id });
+        return textResult(withDealType({ ...data, notes: res.notes, notes_updated_at: res.notes_updated_at }), { deal_id });
       }
-      return textResult(data, { deal_id });
+      return textResult(withDealType(data), { deal_id });
     }
     if (notes !== undefined) {
       const res = await writeDealStatusNote(sb, ctx, deal_id, notes, "replace", "mcp update_deal");
@@ -134,6 +168,6 @@ export default defineTool({
     if (error) return errorResult(error.message);
     if (!data) return errorResult("Deal not found or you do not have permission to update it.");
     const [updated] = await withStageLabels(sb, [data as Record<string, unknown> & { stage?: string | null; pipeline_id?: string | null }]);
-    return textResult(updated, { deal_id });
+    return textResult(withDealType(updated), { deal_id });
   },
 });

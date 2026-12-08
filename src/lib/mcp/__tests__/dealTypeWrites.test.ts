@@ -1,0 +1,140 @@
+import { beforeEach, describe, expect, it, vi } from "vitest";
+vi.mock("@lovable.dev/mcp-js", () => ({ defineTool: (tool: unknown) => tool }));
+vi.mock("../supabase", () => ({
+  supabaseForUser: vi.fn(), requireAuth: vi.fn(() => null),
+  errorResult: (message: string) => ({ isError: true, message }),
+  textResult: (data: unknown) => ({ data }),
+  resolveStageInput: vi.fn(), withStageLabels: vi.fn(async (_sb: unknown, rows: unknown[]) => rows),
+}));
+vi.mock("../statusNotes", () => ({ writeDealStatusNote: vi.fn() }));
+import { DEFAULT_DEAL_TYPES } from "../../deals/dealOptions";
+import { planDealTypeChange, resolveDealTypeList } from "../dealTypeWrites";
+import updateDeal from "../tools/update-deal";
+import bulkTool from "../tools/bulk-set-deal-types";
+import { requireAuth, supabaseForUser } from "../supabase";
+
+const TYPES = DEFAULT_DEAL_TYPES;
+const A = "11111111-1111-4111-8111-111111111111";
+const B = "22222222-2222-4222-8222-222222222222";
+const MISSING = "33333333-3333-4333-8333-333333333333";
+
+describe("deal type resolution and planning", () => {
+  it("resolves labels and ids case-insensitively without duplicates", () => {
+    expect(resolveDealTypeList(["ABL", "Growth Capital", "abl"], TYPES)).toEqual({ ids: ["abl", "growth-capital"] });
+  });
+  it("rejects unknown types and lists the valid values", () => {
+    const res = resolveDealTypeList(["Not A Type"], TYPES) as { error: string };
+    expect(res.error).toContain('"Not A Type"');
+    for (const t of TYPES) expect(res.error).toContain(t.id);
+  });
+  it("replace stores exactly the list as the app does, and [] clears to null", () => {
+    expect(planDealTypeChange('["refinancing"]', ["abl", "growth-capital"], "replace", TYPES)).toEqual({ next: ["abl", "growth-capital"], stored: '["abl","growth-capital"]', changed: true });
+    expect(planDealTypeChange('["refinancing"]', [], "replace", TYPES)).toEqual({ next: [], stored: null, changed: true });
+  });
+  it("reports no change when the deal already holds the same list or is already empty", () => {
+    expect(planDealTypeChange('["abl"]', ["abl"], "replace", TYPES).changed).toBe(false);
+    expect(planDealTypeChange(null, [], "replace", TYPES).changed).toBe(false);
+    expect(planDealTypeChange('["abl","refinancing"]', ["refinancing"], "add", TYPES).changed).toBe(false);
+  });
+  it("add merges without duplicates and keeps the existing order", () => {
+    expect(planDealTypeChange('["refinancing"]', ["abl", "refinancing"], "add", TYPES)).toMatchObject({ next: ["refinancing", "abl"], stored: '["refinancing","abl"]', changed: true });
+  });
+  it("add treats free text that is not a Deal Type as empty and says so", () => {
+    const plan = planDealTypeChange("Mezzanine / sub debt w/ warrants", ["abl"], "add", TYPES);
+    expect(plan.next).toEqual(["abl"]);
+    expect(plan.note).toContain("treated as empty");
+  });
+  it("rewrites a free-text label into the stored list format", () => {
+    expect(planDealTypeChange("Refinancing", ["refinancing"], "replace", TYPES)).toMatchObject({ stored: '["refinancing"]', changed: true });
+  });
+});
+
+type Row = { id: string; company: string; pipeline_id: string | null; deal_type: string | null };
+function fakeSb(deals: Row[]) {
+  const rpc = vi.fn(async (_name: string, args: { p_items: Array<{ deal_id: string; deal_type: string | null }> }) => ({
+    data: args.p_items.map((i) => ({ deal_id: i.deal_id, status: "changed", deal_type: i.deal_type })), error: null,
+  }));
+  const updates: unknown[] = [];
+  const from = (table: string) => {
+    let wanted: string[] | null = null;
+    const b: Record<string, unknown> = {};
+    b.select = () => b;
+    b.limit = () => b;
+    b.update = (patch: unknown) => { updates.push(patch); return b; };
+    b.eq = (col: string, v: string) => { if (col === "id") wanted = [v]; return b; };
+    b.in = (_col: string, v: string[]) => { wanted = v; return b; };
+    const rows = () => table === "deals" ? deals.filter((d) => !wanted || wanted.includes(d.id))
+      : table === "deal_pipelines" ? [{ id: "p1", name: "Active Deals", is_default: true }] : [];
+    b.maybeSingle = async () => ({ data: rows()[0] ?? null, error: null });
+    b.then = (resolve: (v: unknown) => unknown) => Promise.resolve(resolve({ data: rows(), error: null }));
+    return b;
+  };
+  return { sb: { from, rpc }, rpc, updates };
+}
+const ctx = { getUserId: () => "user-1" } as never;
+const deals: Row[] = [
+  { id: A, company: "Alpha", pipeline_id: "p1", deal_type: null },
+  { id: B, company: "Beta", pipeline_id: null, deal_type: '["abl"]' },
+];
+const use = (fake: ReturnType<typeof fakeSb>) => vi.mocked(supabaseForUser).mockReturnValue(fake.sb as never);
+beforeEach(() => { vi.clearAllMocks(); vi.mocked(requireAuth).mockReturnValue(null as never); });
+
+describe("bulk_set_deal_types", () => {
+  const updates = [
+    { deal_id: A, deal_type: ["ABL"], mode: "replace" },
+    { deal_id: B, deal_type: ["abl"], mode: "replace" },
+    { deal_id: MISSING, deal_type: ["abl"], mode: "replace" },
+    { deal_id: A, deal_type: ["Not A Type"], mode: "replace" },
+  ];
+  it("dry run reports would_change, no_change and error and writes nothing", async () => {
+    const fake = fakeSb(deals); use(fake);
+    const res = (await bulkTool.handler({ updates: updates.slice(0, 3), dry_run: true } as never, ctx)) as { data: { summary: Record<string, unknown>; results: Array<Record<string, unknown>> } };
+    expect(res.data.results.map((r) => r.status)).toEqual(["would_change", "no_change", "error"]);
+    expect(res.data.results[0]).toMatchObject({ company: "Alpha", pipeline: "Active Deals", current_deal_type: null, new_deal_type: ["abl"] });
+    expect(res.data.summary).toMatchObject({ would_change: 1, no_change: 1, errors: 1 });
+    expect(fake.rpc).not.toHaveBeenCalled();
+    expect(fake.updates).toEqual([]);
+  });
+  it("applies only the valid changing item and skips the rest", async () => {
+    const fake = fakeSb(deals); use(fake);
+    const res = (await bulkTool.handler({ updates: [updates[0], updates[1], updates[2]], dry_run: false } as never, ctx)) as { data: { results: Array<Record<string, unknown>> } };
+    expect(res.data.results.map((r) => r.status)).toEqual(["changed", "no_change", "error"]);
+    expect(fake.rpc).toHaveBeenCalledWith("mcp_set_deal_types", { p_items: [{ deal_id: A, expected: null, deal_type: '["abl"]' }], p_source: "mcp bulk_set_deal_types" });
+  });
+  it("an invalid deal type errors on its own item with the valid list", async () => {
+    const fake = fakeSb(deals); use(fake);
+    const res = (await bulkTool.handler({ updates: [{ deal_id: B, deal_type: ["Not A Type"], mode: "add" }, updates[0]], dry_run: false } as never, ctx)) as { data: { results: Array<Record<string, unknown>> } };
+    expect(res.data.results[0]).toMatchObject({ status: "error" });
+    expect(String(res.data.results[0].error)).toContain("growth-capital");
+    expect(res.data.results[1].status).toBe("changed");
+  });
+});
+
+describe("update_deal deal_type", () => {
+  it("returns the ids and saves through the audited routine", async () => {
+    const fake = fakeSb(deals); use(fake);
+    const res = (await updateDeal.handler({ deal_id: A, deal_type: ["ABL", "Growth Capital"] } as never, ctx)) as { data: Record<string, unknown> };
+    expect(res.data.deal_type).toEqual(["abl", "growth-capital"]);
+    expect(fake.rpc).toHaveBeenCalledWith("mcp_set_deal_types", { p_items: [{ deal_id: A, expected: null, deal_type: '["abl","growth-capital"]' }], p_source: "mcp update_deal" });
+    expect(fake.updates).toEqual([]);
+  });
+  it("rejects an unknown type with the valid values and writes nothing", async () => {
+    const fake = fakeSb(deals); use(fake);
+    const res = (await updateDeal.handler({ deal_id: A, deal_type: ["Not A Type"], value: 5 } as never, ctx)) as { isError: boolean; message: string };
+    expect(res.isError).toBe(true);
+    expect(res.message).toContain("micro-debt");
+    expect(fake.rpc).not.toHaveBeenCalled();
+    expect(fake.updates).toEqual([]);
+  });
+  it("add mode merges into the current types", async () => {
+    const fake = fakeSb(deals); use(fake);
+    const res = (await updateDeal.handler({ deal_id: B, deal_type: ["Refinancing"], deal_type_mode: "add" } as never, ctx)) as { data: Record<string, unknown> };
+    expect(res.data.deal_type).toEqual(["abl", "refinancing"]);
+  });
+  it("omitting deal_type leaves it untouched", async () => {
+    const fake = fakeSb(deals); use(fake);
+    await updateDeal.handler({ deal_id: A, value: 5 } as never, ctx);
+    expect(fake.rpc).not.toHaveBeenCalled();
+    expect(fake.updates).toEqual([{ value: 5 }]);
+  });
+});

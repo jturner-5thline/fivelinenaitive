@@ -33037,6 +33037,10 @@ export type Database = {
         Args: { p_deal_id: string; p_index: number; p_target: string }
         Returns: undefined
       }
+      mcp_set_deal_types: {
+        Args: { p_items: Json; p_source?: string }
+        Returns: Json
+      }
       mcp_set_stage_milestone: {
         Args: {
           p_completed: boolean

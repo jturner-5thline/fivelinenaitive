@@ -3371,7 +3371,7 @@
       {
         "name": "update_deal",
         "title": "Update deal",
-        "description": "Update a deal's stage and/or high-level fields (value, closing_date, deal_owner, manager, narrative, is_flagged, flag_notes, notes = the Status Note box, replaced). Optional channel_partner_id links (or with null, unlinks) the channel partner that brought the deal. Optional crm_company_id links an accessible CRM company in the same workspace, with atomic MCP deal activity and no-op identical retries. Optional pipeline_id requires stage (id or display label) from the accessible target pipeline in the same workspace; pipeline and stage update atomically with history and activity. Only fields you pass are changed; omitted new fields retain existing behavior. Distressed Debt deals also accept dd_sale_type, dd_total_debt, dd_default_status, dd_asking_price, dd_arr, dd_net_retention, dd_ebitda, dd_months_of_cash and success_fee_percent (Our Fee; null clears; all rejected on deals outside that pipeline; each change is written to the deal audit log). Returns the updated deal with crm_company_id, pipeline_id, pipeline_name, stage and stage_label. Requires user approval.",
+        "description": "Update a deal's stage and/or high-level fields (value, closing_date, deal_owner, manager, narrative, is_flagged, flag_notes, notes = the Status Note box, replaced). Optional deal_type sets the Deal Type (array of ids or labels from list_field_options deals.deal_type, case-insensitive; unknown values are rejected with the valid list); deal_type_mode replace (default) stores exactly that list ([] clears), add merges into the current types; the old and new values are written to the deal activity and audit log and the response returns deal_type as an array of ids (use bulk_set_deal_types for many deals). Optional channel_partner_id links (or with null, unlinks) the channel partner that brought the deal. Optional crm_company_id links an accessible CRM company in the same workspace, with atomic MCP deal activity and no-op identical retries. Optional pipeline_id requires stage (id or display label) from the accessible target pipeline in the same workspace; pipeline and stage update atomically with history and activity. Only fields you pass are changed; omitted new fields retain existing behavior. Distressed Debt deals also accept dd_sale_type, dd_total_debt, dd_default_status, dd_asking_price, dd_arr, dd_net_retention, dd_ebitda, dd_months_of_cash and success_fee_percent (Our Fee; null clears; all rejected on deals outside that pipeline; each change is written to the deal audit log). Returns the updated deal with crm_company_id, pipeline_id, pipeline_name, stage and stage_label. Requires user approval.",
         "annotations": {
           "readOnlyHint": false,
           "destructiveHint": false,
@@ -3557,6 +3557,24 @@
               ],
               "description": "Channel partner that brought the deal (list_channel_partners), same workspace; null clears. Does not change sourced_via."
             },
+            "deal_type": {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 100
+              },
+              "maxItems": 20,
+              "description": "Deal Type ids or labels, e.g. [\"abl\",\"Growth Capital\"]. Replaces the deal's types unless deal_type_mode is \"add\"; [] with \"replace\" clears. Omit to leave unchanged."
+            },
+            "deal_type_mode": {
+              "type": "string",
+              "enum": [
+                "replace",
+                "add"
+              ],
+              "description": "\"replace\" (default) or \"add\" (merge without duplicates). Only with deal_type."
+            },
             "success_fee_percent": {
               "anyOf": [
                 {
@@ -3573,6 +3591,71 @@
           },
           "required": [
             "deal_id"
+          ],
+          "additionalProperties": false,
+          "$schema": "http://json-schema.org/draft-07/schema#"
+        },
+        "outputSchema": null
+      },
+      {
+        "name": "bulk_set_deal_types",
+        "title": "Bulk set deal types",
+        "description": "Set the Deal Type (deals.deal_type) on up to 200 existing deals in one call. Each update is { deal_id, deal_type (ids or labels from list_field_options deals.deal_type, case-insensitive), mode (\"replace\" default | \"add\") }. dry_run defaults to TRUE and changes nothing: each item returns deal_id, company, pipeline, current_deal_type (shown as stored, including legacy free text), new_deal_type and status would_change | no_change | error (deal not found or not accessible, invalid deal type). With dry_run:false every valid item is applied and invalid ones are skipped (status changed | no_change | error); one bad item never blocks the rest. Same validation, storage format, permissions and deal activity / audit logging as update_deal deal_type. Only the Deal Type changes: stage, pipeline, value, dates, owner and history are untouched and no new deal types are created. Requires user approval.",
+        "annotations": {
+          "readOnlyHint": false,
+          "destructiveHint": false,
+          "idempotentHint": true,
+          "openWorldHint": false
+        },
+        "inputSchema": {
+          "type": "object",
+          "properties": {
+            "updates": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "deal_id": {
+                    "type": "string",
+                    "format": "uuid"
+                  },
+                  "deal_type": {
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 100
+                    },
+                    "maxItems": 20,
+                    "description": "Deal Type ids or labels, e.g. [\"abl\",\"Growth Capital\"]. [] with mode \"replace\" clears the field."
+                  },
+                  "mode": {
+                    "type": "string",
+                    "enum": [
+                      "replace",
+                      "add"
+                    ],
+                    "default": "replace",
+                    "description": "\"replace\" sets exactly this list; \"add\" merges it into the deal's current types without duplicates."
+                  }
+                },
+                "required": [
+                  "deal_id",
+                  "deal_type"
+                ],
+                "additionalProperties": false
+              },
+              "minItems": 1,
+              "maxItems": 200
+            },
+            "dry_run": {
+              "type": "boolean",
+              "default": true,
+              "description": "true (default) previews only; false saves."
+            }
+          },
+          "required": [
+            "updates"
           ],
           "additionalProperties": false,
           "$schema": "http://json-schema.org/draft-07/schema#"
