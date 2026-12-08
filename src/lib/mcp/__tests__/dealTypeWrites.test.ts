@@ -8,7 +8,8 @@ vi.mock("../supabase", () => ({
 }));
 vi.mock("../statusNotes", () => ({ writeDealStatusNote: vi.fn() }));
 import { DEFAULT_DEAL_TYPES } from "../../deals/dealOptions";
-import { planDealTypeChange, resolveDealTypeList } from "../dealTypeWrites";
+import { z } from "zod";
+import { coerceDealTypeInput, coerceUpdatesInput, planDealTypeChange, resolveDealTypeList } from "../dealTypeWrites";
 import updateDeal from "../tools/update-deal";
 import bulkTool from "../tools/bulk-set-deal-types";
 import { requireAuth, supabaseForUser } from "../supabase";
@@ -136,5 +137,41 @@ describe("update_deal deal_type", () => {
     await updateDeal.handler({ deal_id: A, value: 5 } as never, ctx);
     expect(fake.rpc).not.toHaveBeenCalled();
     expect(fake.updates).toEqual([{ value: 5 }]);
+  });
+});
+
+describe("tolerant deal type input (older client schemas)", () => {
+  const updateDealInput = z.object(updateDeal.inputSchema as z.ZodRawShape);
+  const bulkInput = z.object(bulkTool.inputSchema as z.ZodRawShape);
+
+  it("uses a real array as is", () => {
+    expect(coerceDealTypeInput(["growth-capital", "abl"])).toEqual(["growth-capital", "abl"]);
+  });
+  it("parses a JSON array string, including curly quotes", () => {
+    expect(coerceDealTypeInput('["growth-capital","abl"]')).toEqual(["growth-capital", "abl"]);
+    expect(coerceDealTypeInput("[\u201Cgrowth-capital\u201D,\u201Cabl\u201D]")).toEqual(["growth-capital", "abl"]);
+  });
+  it("splits a single or comma-separated string and trims it", () => {
+    expect(coerceDealTypeInput("growth-capital")).toEqual(["growth-capital"]);
+    expect(coerceDealTypeInput(" growth-capital,  ABL ")).toEqual(["growth-capital", "ABL"]);
+  });
+  it("never reads a blank string as a request to clear", () => {
+    expect(updateDealInput.safeParse({ deal_id: A, deal_type: "  " }).success).toBe(false);
+  });
+  it("update_deal gives the same input for a string as for the array", () => {
+    const fromArray = updateDealInput.parse({ deal_id: A, deal_type: ["growth-capital"] });
+    expect(updateDealInput.parse({ deal_id: A, deal_type: '["growth-capital"]' })).toEqual(fromArray);
+    expect(updateDealInput.parse({ deal_id: A, deal_type: "growth-capital" })).toEqual(fromArray);
+  });
+  it("bulk_set_deal_types accepts updates as a JSON string and string deal types per item", () => {
+    const expected = { updates: [{ deal_id: A, deal_type: ["growth-capital", "abl"], mode: "replace" }], dry_run: true };
+    expect(bulkInput.parse({ updates: JSON.stringify([{ deal_id: A, deal_type: "growth-capital, abl" }]) })).toEqual(expected);
+    expect(coerceUpdatesInput("not json")).toBe("not json");
+    expect(bulkInput.safeParse({ updates: "not json" }).success).toBe(false);
+  });
+  it("an unknown value sent as a string is still rejected by name", () => {
+    const parsed = updateDealInput.parse({ deal_id: A, deal_type: "Not A Type" });
+    const resolved = resolveDealTypeList(parsed.deal_type as string[], TYPES);
+    expect("error" in resolved && resolved.error).toContain('"Not A Type"');
   });
 });

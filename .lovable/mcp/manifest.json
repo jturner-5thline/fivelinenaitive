@@ -12,7 +12,7 @@
   "mcp": {
     "server": {
       "name": "naitive",
-      "version": "0.1.0",
+      "version": "0.2.0",
       "title": "naitive"
     },
     "tools": [
@@ -3646,7 +3646,8 @@
                 "additionalProperties": false
               },
               "minItems": 1,
-              "maxItems": 200
+              "maxItems": 200,
+              "description": "1 to 200 items, each { deal_id, deal_type, mode }."
             },
             "dry_run": {
               "type": "boolean",

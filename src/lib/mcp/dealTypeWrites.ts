@@ -5,6 +5,7 @@
  * The save goes through the invoker `mcp_set_deal_types` RPC (row lock, expected
  * current value, deal activity + audit log in the same transaction).
  */
+import { z } from "zod";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { DealTypeOption } from "../deals/dealOptions";
 import { parseStoredDealTypes, resolveDealTypeId } from "./dealTypeFilter";
@@ -25,6 +26,40 @@ export interface DealTypePlan {
 export function validDealTypesText(types: DealTypeOption[]): string {
   return types.map((t) => `${t.id} (${t.label})`).join(", ");
 }
+
+const straightQuotes = (s: string) => s.replace(/[\u201C\u201D]/g, '"').replace(/[\u2018\u2019]/g, "'");
+
+/** A JSON array written as text (plain or curly quotes), else undefined. */
+function parseJsonArrayText(text: string): unknown[] | undefined {
+  for (const candidate of [text, straightQuotes(text), straightQuotes(text).replace(/'/g, '"')]) {
+    try { const parsed = JSON.parse(candidate); if (Array.isArray(parsed)) return parsed; } catch { /* try the next form */ }
+  }
+  return undefined;
+}
+
+/**
+ * Accepts a Deal Type list from clients holding an older schema: a real array is
+ * used as is, a JSON array string is parsed, and a single or comma-separated
+ * string is split and trimmed. Anything else (including a blank string, which
+ * must never be read as "clear") is returned unchanged for the validator to reject.
+ */
+export function coerceDealTypeInput(value: unknown): unknown {
+  if (typeof value !== "string") return value;
+  const text = value.trim();
+  if (!text) return value;
+  if (text.startsWith("[")) return parseJsonArrayText(text) ?? value;
+  const parts = text.split(",").map((p) => p.trim().replace(/^["'\u201C\u2018]+|["'\u201D\u2019]+$/g, "").trim()).filter(Boolean);
+  return parts.length ? parts : value;
+}
+
+/** A bulk `updates` list sent as a JSON string is parsed; anything else is returned unchanged. */
+export function coerceUpdatesInput(value: unknown): unknown {
+  if (typeof value !== "string" || !value.trim().startsWith("[")) return value;
+  return parseJsonArrayText(value.trim()) ?? value;
+}
+
+/** Deal Type list schema shared by update_deal and bulk_set_deal_types, so both accept the same forms. */
+export const dealTypeListSchema = z.preprocess(coerceDealTypeInput, z.array(z.string().trim().min(1).max(100)).max(20));
 
 /** Ids for ids/labels (case-insensitive, duplicates dropped); unknown values are an error listing the valid ones. */
 export function resolveDealTypeList(input: string[], types: DealTypeOption[]): { ids: string[] } | { error: string } {

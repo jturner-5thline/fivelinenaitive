@@ -2,11 +2,11 @@ import { defineTool } from "@lovable.dev/mcp-js";
 import { z } from "zod";
 import { supabaseForUser, requireAuth, textResult, errorResult } from "../supabase";
 import { loadWorkspaceDealTypes, parseStoredDealTypes } from "../dealTypeFilter";
-import { applyDealTypeChanges, planDealTypeChange, resolveDealTypeList, type DealTypeWriteItem } from "../dealTypeWrites";
+import { applyDealTypeChanges, coerceUpdatesInput, dealTypeListSchema, planDealTypeChange, resolveDealTypeList, type DealTypeWriteItem } from "../dealTypeWrites";
 
 const updateSchema = z.object({
   deal_id: z.string().uuid(),
-  deal_type: z.array(z.string().trim().min(1).max(100)).max(20).describe('Deal Type ids or labels, e.g. ["abl","Growth Capital"]. [] with mode "replace" clears the field.'),
+  deal_type: dealTypeListSchema.describe('Deal Type ids or labels, e.g. ["abl","Growth Capital"]. [] with mode "replace" clears the field.'),
   mode: z.enum(["replace", "add"]).default("replace").describe('"replace" sets exactly this list; "add" merges it into the deal\'s current types without duplicates.'),
 }).strict();
 
@@ -18,7 +18,7 @@ export default defineTool({
   description:
     'Set the Deal Type (deals.deal_type) on up to 200 existing deals in one call. Each update is { deal_id, deal_type (ids or labels from list_field_options deals.deal_type, case-insensitive), mode ("replace" default | "add") }. dry_run defaults to TRUE and changes nothing: each item returns deal_id, company, pipeline, current_deal_type (shown as stored, including legacy free text), new_deal_type and status would_change | no_change | error (deal not found or not accessible, invalid deal type). With dry_run:false every valid item is applied and invalid ones are skipped (status changed | no_change | error); one bad item never blocks the rest. Same validation, storage format, permissions and deal activity / audit logging as update_deal deal_type. Only the Deal Type changes: stage, pipeline, value, dates, owner and history are untouched and no new deal types are created. Requires user approval.',
   inputSchema: {
-    updates: z.array(updateSchema).min(1).max(200),
+    updates: z.preprocess(coerceUpdatesInput, z.array(updateSchema).min(1).max(200)).describe("1 to 200 items, each { deal_id, deal_type, mode }."),
     dry_run: z.boolean().default(true).describe("true (default) previews only; false saves."),
   },
   annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false },

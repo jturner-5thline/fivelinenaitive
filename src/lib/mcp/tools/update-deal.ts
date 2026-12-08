@@ -5,7 +5,7 @@ import { writeDealStatusNote } from "../statusNotes";
 import { dealOptionList, distressedFieldsIn, validateDealOption } from "../dealFieldOptions";
 import { closestMatches } from "../fieldOptions";
 import { loadWorkspaceDealTypes } from "../dealTypeFilter";
-import { applyDealTypeChanges, planDealTypeChange, resolveDealTypeList } from "../dealTypeWrites";
+import { applyDealTypeChanges, planDealTypeChange, resolveDealTypeList, dealTypeListSchema } from "../dealTypeWrites";
 
 export default defineTool({
   name: "update_deal",
@@ -35,7 +35,7 @@ export default defineTool({
     dd_ebitda: z.number().min(-1e12).max(1e12).nullable().optional().describe("EBITDA / Burn in dollars; negative = cash burn."),
     dd_months_of_cash: z.number().min(0).max(1000).nullable().optional().describe("Months of Cash."),
     channel_partner_id: z.string().uuid().nullable().optional().describe("Channel partner that brought the deal (list_channel_partners), same workspace; null clears. Does not change sourced_via."),
-    deal_type: z.array(z.string().trim().min(1).max(100)).max(20).optional().describe('Deal Type ids or labels, e.g. ["abl","Growth Capital"]. Replaces the deal\'s types unless deal_type_mode is "add"; [] with "replace" clears. Omit to leave unchanged.'),
+    deal_type: dealTypeListSchema.optional().describe('Deal Type ids or labels, e.g. ["abl","Growth Capital"]. Replaces the deal\'s types unless deal_type_mode is "add"; [] with "replace" clears. Omit to leave unchanged.'),
     deal_type_mode: z.enum(["replace", "add"]).optional().describe('"replace" (default) or "add" (merge without duplicates). Only with deal_type.'),
     success_fee_percent: z.number().min(0).max(100).nullable().optional().describe("Our Fee in percentage points (3 = 3%). Distressed Debt deals only; null clears; logged in the deal audit log."),
   },
