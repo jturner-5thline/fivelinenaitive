@@ -8333,7 +8333,8 @@ function coerceUpdatesInput(value) {
   if (typeof value !== "string" || !value.trim().startsWith("[")) return value;
   return parseJsonArrayText(value.trim()) ?? value;
 }
-var dealTypeListSchema = z62.preprocess(coerceDealTypeInput, z62.array(z62.string().trim().min(1).max(100)).max(20));
+var makeDealTypeListSchema = () => z62.preprocess(coerceDealTypeInput, z62.array(z62.string().trim().min(1).max(100)).max(20));
+var dealTypeListSchema = makeDealTypeListSchema();
 function resolveDealTypeList(input, types) {
   const ids = [];
   const invalid = [];
@@ -8379,12 +8380,73 @@ async function applyDealTypeChanges(sb, items, source) {
   for (const r of data ?? []) out.set(String(r.deal_id), r);
   return out;
 }
+var dealTypeUpdateItemSchema = z62.object({
+  deal_id: z62.string().uuid(),
+  deal_type: makeDealTypeListSchema().describe('Deal Type ids or labels, e.g. ["abl","Growth Capital"]. [] with mode "replace" clears the field.'),
+  mode: z62.enum(["replace", "add"]).default("replace").describe(`"replace" sets exactly this list; "add" merges it into the deal's current types without duplicates.`)
+}).strict();
+var dealTypeUpdatesSchema = z62.preprocess(coerceUpdatesInput, z62.array(dealTypeUpdateItemSchema).min(1).max(200));
+async function runBulkDealTypeUpdate(sb, userId, updates, opts) {
+  const types = await loadWorkspaceDealTypes(sb, userId);
+  const ids = Array.from(new Set(updates.map((u) => u.deal_id)));
+  const deals = /* @__PURE__ */ new Map();
+  for (let i = 0; i < ids.length; i += 100) {
+    const { data, error } = await sb.from("deals").select("id, company, deal_type").in("id", ids.slice(i, i + 100));
+    if (error) throw new Error(error.message);
+    for (const d of data ?? []) deals.set(String(d.id), d);
+  }
+  const seen = /* @__PURE__ */ new Set();
+  const writes = [];
+  const pending = /* @__PURE__ */ new Set();
+  const results = updates.map((u) => {
+    const deal = deals.get(u.deal_id);
+    if (!deal) return { deal_id: u.deal_id, company: null, old_deal_type: null, status: "error", error: "Deal not found or not accessible." };
+    const info = { deal_id: u.deal_id, company: deal.company, old_deal_type: deal.deal_type };
+    if (seen.has(u.deal_id)) return { ...info, status: "error", error: "This deal appears more than once in the call; only the first entry is used." };
+    seen.add(u.deal_id);
+    const resolved = resolveDealTypeList(u.deal_type, types);
+    if ("error" in resolved) return { ...info, status: "error", error: resolved.error };
+    const plan = planDealTypeChange(deal.deal_type, resolved.ids, u.mode, types);
+    const row = { ...info, new_deal_type: plan.next, status: plan.changed ? "would_change" : "no_change", ...plan.note ? { note: plan.note } : {} };
+    if (plan.changed) {
+      writes.push({ deal_id: u.deal_id, expected: deal.deal_type, deal_type: plan.stored });
+      if (!opts.dry_run) pending.add(row);
+    }
+    return row;
+  });
+  if (pending.size) {
+    const saved = await applyDealTypeChanges(sb, writes, opts.source);
+    for (const r of pending) {
+      const res = saved.get(r.deal_id);
+      if (!res) {
+        r.status = "error";
+        r.error = "No result returned for this deal; nothing was confirmed as saved.";
+        delete r.new_deal_type;
+        continue;
+      }
+      r.status = res.status;
+      if (res.status === "error") {
+        r.error = res.error ?? "Save failed.";
+        delete r.new_deal_type;
+      } else r.new_deal_type = parseStoredDealTypes(res.deal_type, types);
+    }
+  }
+  const count = (st) => results.filter((r) => r.status === st).length;
+  const summary = {
+    dry_run: opts.dry_run,
+    total: results.length,
+    ...opts.dry_run ? { would_change: count("would_change") } : { changed: count("changed") },
+    no_change: count("no_change"),
+    errors: count("error")
+  };
+  return { summary, results: opts.response_mode === "summary" ? results.filter((r) => r.status === "error") : results };
+}
 
 // src/lib/mcp/tools/update-deal.ts
 var update_deal_default = defineTool56({
   name: "update_deal",
   title: "Update deal",
-  description: "Update a deal's stage and/or high-level fields (value, closing_date, deal_owner, manager, narrative, is_flagged, flag_notes, notes = the Status Note box, replaced). Optional deal_type sets the Deal Type (array of ids or labels from list_field_options deals.deal_type, case-insensitive; unknown values are rejected with the valid list); deal_type_mode replace (default) stores exactly that list ([] clears), add merges into the current types; the old and new values are written to the deal activity and audit log and the response returns deal_type as an array of ids (use bulk_set_deal_types for many deals). Optional channel_partner_id links (or with null, unlinks) the channel partner that brought the deal. Optional crm_company_id links an accessible CRM company in the same workspace, with atomic MCP deal activity and no-op identical retries. Optional pipeline_id requires stage (id or display label) from the accessible target pipeline in the same workspace; pipeline and stage update atomically with history and activity. Only fields you pass are changed; omitted new fields retain existing behavior. Distressed Debt deals also accept dd_sale_type, dd_total_debt, dd_default_status, dd_asking_price, dd_arr, dd_net_retention, dd_ebitda, dd_months_of_cash and success_fee_percent (Our Fee; null clears; all rejected on deals outside that pipeline; each change is written to the deal audit log). Returns the updated deal with crm_company_id, pipeline_id, pipeline_name, stage and stage_label. Requires user approval.",
+  description: "Update a deal's stage and/or high-level fields (value, closing_date, deal_owner, manager, narrative, is_flagged, flag_notes, notes = the Status Note box, replaced). Optional deal_type sets the Deal Type (array of ids or labels from list_field_options deals.deal_type, case-insensitive; unknown values are rejected with the valid list); deal_type_mode replace (default) stores exactly that list ([] clears), add merges into the current types; the old and new values are written to the deal activity and audit log and the response returns deal_type as an array of ids (use bulk_set_deal_types for many deals). Bulk through this tool: pass deal_type_updates (array or JSON string of up to 200 { deal_id, deal_type, mode }) to run the same operation as bulk_set_deal_types; dry_run then defaults to TRUE, the top-level deal_id is ignored (pass the first deal's id), only Deal Types change and every other argument is ignored, and the result is the compact bulk result (summary counts plus one short row per item: deal_id, company, old_deal_type, new_deal_type, status, error), or counts plus failed rows with response_mode summary. response_mode summary on a normal single-deal call returns only id, company, pipeline_name, stage_label, deal_type and deal_type_change instead of the whole record (full, the default). Optional channel_partner_id links (or with null, unlinks) the channel partner that brought the deal. Optional crm_company_id links an accessible CRM company in the same workspace, with atomic MCP deal activity and no-op identical retries. Optional pipeline_id requires stage (id or display label) from the accessible target pipeline in the same workspace; pipeline and stage update atomically with history and activity. Only fields you pass are changed; omitted new fields retain existing behavior. Distressed Debt deals also accept dd_sale_type, dd_total_debt, dd_default_status, dd_asking_price, dd_arr, dd_net_retention, dd_ebitda, dd_months_of_cash and success_fee_percent (Our Fee; null clears; all rejected on deals outside that pipeline; each change is written to the deal audit log). Returns the updated deal with crm_company_id, pipeline_id, pipeline_name, stage and stage_label. Requires user approval.",
   inputSchema: {
     deal_id: z63.string().uuid(),
     crm_company_id: z63.string().uuid().optional().describe("Accessible CRM company UUID in this deal's workspace; only sets deals.crm_company_id."),
@@ -8410,13 +8472,26 @@ var update_deal_default = defineTool56({
     channel_partner_id: z63.string().uuid().nullable().optional().describe("Channel partner that brought the deal (list_channel_partners), same workspace; null clears. Does not change sourced_via."),
     deal_type: dealTypeListSchema.optional().describe(`Deal Type ids or labels, e.g. ["abl","Growth Capital"]. Replaces the deal's types unless deal_type_mode is "add"; [] with "replace" clears. Omit to leave unchanged.`),
     deal_type_mode: z63.enum(["replace", "add"]).optional().describe('"replace" (default) or "add" (merge without duplicates). Only with deal_type.'),
-    success_fee_percent: z63.number().min(0).max(100).nullable().optional().describe("Our Fee in percentage points (3 = 3%). Distressed Debt deals only; null clears; logged in the deal audit log.")
+    success_fee_percent: z63.number().min(0).max(100).nullable().optional().describe("Our Fee in percentage points (3 = 3%). Distressed Debt deals only; null clears; logged in the deal audit log."),
+    deal_type_updates: dealTypeUpdatesSchema.optional().describe("Bulk Deal Type changes: 1 to 200 items, each { deal_id, deal_type, mode }, as an array or a JSON string. When present, only Deal Types change, deal_id and all other fields are ignored, and dry_run defaults to true."),
+    dry_run: z63.boolean().optional().describe("Only used with deal_type_updates: true (default) previews, false saves. No effect on a single-deal call."),
+    response_mode: z63.enum(["full", "summary"]).optional().describe('"full" (default) returns the whole deal; "summary" returns id, company, pipeline_name, stage_label, deal_type and deal_type_change. With deal_type_updates: "summary" = counts plus failed rows only.')
   },
   annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false },
   handler: async (input, ctx) => {
     const authErr = requireAuth(ctx);
     if (authErr) return authErr;
-    const { deal_id, pipeline_id, crm_company_id, notes, deal_type, deal_type_mode, ...rest } = input;
+    const { deal_id, pipeline_id, crm_company_id, notes, deal_type, deal_type_mode, deal_type_updates, dry_run, response_mode, ...rest } = input;
+    if (deal_type_updates !== void 0) {
+      try {
+        const out = await runBulkDealTypeUpdate(supabaseForUser(ctx), ctx.getUserId(), deal_type_updates, { dry_run: dry_run ?? true, response_mode: response_mode === "summary" ? "summary" : "compact", source: "mcp update_deal" });
+        const ignored = [...Object.entries(rest).filter(([, v]) => v !== void 0).map(([k]) => k), ...pipeline_id !== void 0 ? ["pipeline_id"] : [], ...crm_company_id !== void 0 ? ["crm_company_id"] : [], ...notes !== void 0 ? ["notes"] : [], ...deal_type !== void 0 ? ["deal_type"] : [], ...deal_type_mode !== void 0 ? ["deal_type_mode"] : []];
+        const payload = ignored.length ? { ...out, ignored_fields: ignored } : out;
+        return textResult(payload, { summary: out.summary });
+      } catch (e) {
+        return errorResult(e instanceof Error ? e.message : String(e));
+      }
+    }
     if (deal_type_mode !== void 0 && deal_type === void 0) return errorResult("deal_type_mode requires deal_type.");
     if (pipeline_id !== void 0 && input.stage === void 0) return errorResult("stage is required when pipeline_id is passed.");
     const patch = {};
@@ -8453,6 +8528,27 @@ var update_deal_default = defineTool56({
       }
     };
     const withDealType = (row) => typeChange ? { ...row, deal_type: typeChange.ids, deal_type_change: { status: typeChange.changed ? "changed" : "no_change", ...typeChange.note ? { note: typeChange.note } : {} } } : row;
+    const finish = async (row) => {
+      const full = withDealType(row);
+      if (response_mode !== "summary") return textResult(full, { deal_id });
+      let labelled = full;
+      if (labelled.pipeline_name === void 0 || labelled.stage_label === void 0) [labelled] = await withStageLabels(sb, [labelled]);
+      let dealTypes = labelled.deal_type;
+      if (!typeChange) {
+        try {
+          dealTypes = parseStoredDealTypes(labelled.deal_type, await loadWorkspaceDealTypes(sb, ctx.getUserId()));
+        } catch {
+        }
+      }
+      return textResult({
+        id: labelled.id ?? deal_id,
+        company: labelled.company ?? null,
+        pipeline_name: labelled.pipeline_name ?? null,
+        stage_label: labelled.stage_label ?? null,
+        deal_type: dealTypes ?? null,
+        ...labelled.deal_type_change ? { deal_type_change: labelled.deal_type_change } : {}
+      }, { deal_id });
+    };
     const ddKeys = [...distressedFieldsIn(patch), ...patch.success_fee_percent !== void 0 ? ["success_fee_percent"] : []];
     if (ddKeys.length) {
       const { data: current, error: error2 } = await sb.from("deals").select("deal_class").eq("id", deal_id).maybeSingle();
@@ -8514,7 +8610,7 @@ var update_deal_default = defineTool56({
         result = { ...data2, notes: res.notes, notes_updated_at: res.notes_updated_at };
       }
       const [updated2] = await withStageLabels(sb, [result]);
-      return textResult(withDealType(updated2), { deal_id });
+      return finish(updated2);
     }
     if (pipeline_id !== void 0) {
       const { data: data2, error: error2 } = await sb.rpc("mcp_update_deal_pipeline", {
@@ -8527,9 +8623,9 @@ var update_deal_default = defineTool56({
       if (notes !== void 0) {
         const res = await writeDealStatusNote(sb, ctx, deal_id, notes, "replace", "mcp update_deal");
         if ("error" in res) return errorResult(`Pipeline/stage updated, but Status Note update failed: ${res.error}`);
-        return textResult(withDealType({ ...data2, notes: res.notes, notes_updated_at: res.notes_updated_at }), { deal_id });
+        return finish({ ...data2, notes: res.notes, notes_updated_at: res.notes_updated_at });
       }
-      return textResult(withDealType(data2), { deal_id });
+      return finish(data2);
     }
     if (notes !== void 0) {
       const res = await writeDealStatusNote(sb, ctx, deal_id, notes, "replace", "mcp update_deal");
@@ -8544,7 +8640,7 @@ var update_deal_default = defineTool56({
     if (error) return errorResult(error.message);
     if (!data) return errorResult("Deal not found or you do not have permission to update it.");
     const [updated] = await withStageLabels(sb, [data]);
-    return textResult(withDealType(updated), { deal_id });
+    return finish(updated);
   }
 });
 
@@ -8552,80 +8648,22 @@ var update_deal_default = defineTool56({
 init_define_import_meta_env();
 import { defineTool as defineTool57 } from "npm:@lovable.dev/mcp-js@3.0.0";
 import { z as z64 } from "npm:zod@^3.23.0";
-var updateSchema = z64.object({
-  deal_id: z64.string().uuid(),
-  deal_type: dealTypeListSchema.describe('Deal Type ids or labels, e.g. ["abl","Growth Capital"]. [] with mode "replace" clears the field.'),
-  mode: z64.enum(["replace", "add"]).default("replace").describe(`"replace" sets exactly this list; "add" merges it into the deal's current types without duplicates.`)
-}).strict();
 var bulk_set_deal_types_default = defineTool57({
   name: "bulk_set_deal_types",
   title: "Bulk set deal types",
-  description: 'Set the Deal Type (deals.deal_type) on up to 200 existing deals in one call. Each update is { deal_id, deal_type (ids or labels from list_field_options deals.deal_type, case-insensitive), mode ("replace" default | "add") }. dry_run defaults to TRUE and changes nothing: each item returns deal_id, company, pipeline, old_deal_type (the value before this call, shown as stored, including legacy free text; current_deal_type is the same value under its earlier name), new_deal_type and status would_change | no_change | error (deal not found or not accessible, invalid deal type). With dry_run:false every valid item is applied and invalid ones are skipped (status changed | no_change | error); one bad item never blocks the rest. Same validation, storage format, permissions and deal activity / audit logging as update_deal deal_type. Only the Deal Type changes: stage, pipeline, value, dates, owner and history are untouched and no new deal types are created. Requires user approval.',
+  description: 'Set the Deal Type (deals.deal_type) on up to 200 existing deals in one call. Each update is { deal_id, deal_type (ids or labels from list_field_options deals.deal_type, case-insensitive), mode ("replace" default | "add") }. dry_run defaults to TRUE and changes nothing. Returns summary counts (would_change on a dry run or changed on a save, no_change, errors) and, with response_mode "compact" (default), one short row per item: deal_id, company, old_deal_type (the value before this call, as stored, including legacy free text), new_deal_type, status (would_change | changed | no_change | error) and error when it failed (deal not found or not accessible, invalid deal type); "summary" returns the counts plus only the failed rows. Full deal records are never returned. With dry_run:false every valid item is applied and invalid ones are skipped; one bad item never blocks the rest. Same validation, storage format, permissions and deal activity / audit logging as update_deal deal_type (update_deal deal_type_updates runs this same operation). Only the Deal Type changes: stage, pipeline, value, dates, owner and history are untouched and no new deal types are created. Requires user approval.',
   inputSchema: {
-    updates: z64.preprocess(coerceUpdatesInput, z64.array(updateSchema).min(1).max(200)).describe("1 to 200 items, each { deal_id, deal_type, mode }."),
-    dry_run: z64.boolean().default(true).describe("true (default) previews only; false saves.")
+    updates: dealTypeUpdatesSchema.describe("1 to 200 items, each { deal_id, deal_type, mode }."),
+    dry_run: z64.boolean().default(true).describe("true (default) previews only; false saves."),
+    response_mode: z64.enum(["summary", "compact"]).default("compact").describe('"compact" (default) = counts plus one short row per item; "summary" = counts plus failed rows only.')
   },
   annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false },
-  handler: async ({ updates, dry_run }, ctx) => {
+  handler: async ({ updates, dry_run, response_mode }, ctx) => {
     const denied = requireAuth(ctx);
     if (denied) return denied;
-    const sb = supabaseForUser(ctx);
     try {
-      const types = await loadWorkspaceDealTypes(sb, ctx.getUserId());
-      const ids = Array.from(new Set(updates.map((u) => u.deal_id)));
-      const deals = /* @__PURE__ */ new Map();
-      for (let i = 0; i < ids.length; i += 100) {
-        const { data, error } = await sb.from("deals").select("id, company, pipeline_id, deal_type").in("id", ids.slice(i, i + 100));
-        if (error) return errorResult(error.message);
-        for (const d of data ?? []) deals.set(String(d.id), d);
-      }
-      const { data: pipelines, error: pipelineErr } = await sb.from("deal_pipelines").select("id, name, is_default");
-      if (pipelineErr) return errorResult(pipelineErr.message);
-      const pipelineRows = pipelines ?? [];
-      const pipelineName = (id) => (id ? pipelineRows.find((p) => p.id === id) : pipelineRows.find((p) => p.is_default))?.name ?? null;
-      const seen = /* @__PURE__ */ new Set();
-      const writes = [];
-      const results = updates.map((u, index) => {
-        const deal = deals.get(u.deal_id);
-        const base = { index, deal_id: u.deal_id, mode: u.mode };
-        if (!deal) return { ...base, status: "error", error: "Deal not found or not accessible." };
-        const info = { ...base, company: deal.company, pipeline: pipelineName(deal.pipeline_id), old_deal_type: deal.deal_type, current_deal_type: deal.deal_type };
-        if (seen.has(u.deal_id)) return { ...info, status: "error", error: "This deal appears more than once in the call; only the first entry is used." };
-        seen.add(u.deal_id);
-        const resolved = resolveDealTypeList(u.deal_type, types);
-        if ("error" in resolved) return { ...info, status: "error", error: resolved.error };
-        const plan = planDealTypeChange(deal.deal_type, resolved.ids, u.mode, types);
-        const item2 = { ...info, new_deal_type: plan.next, ...plan.note ? { note: plan.note } : {} };
-        if (!plan.changed) return { ...item2, status: "no_change" };
-        writes.push({ deal_id: u.deal_id, expected: deal.deal_type, deal_type: plan.stored });
-        return { ...item2, status: dry_run ? "would_change" : "pending" };
-      });
-      if (!dry_run && writes.length) {
-        const saved = await applyDealTypeChanges(sb, writes, "mcp bulk_set_deal_types");
-        for (const r of results) {
-          if (r.status !== "pending") continue;
-          const res = saved.get(String(r.deal_id));
-          if (!res) {
-            r.status = "error";
-            r.error = "No result returned for this deal; nothing was confirmed as saved.";
-            continue;
-          }
-          r.status = res.status;
-          if (res.status === "error") {
-            r.error = res.error ?? "Save failed.";
-            delete r.new_deal_type;
-          } else r.new_deal_type = parseStoredDealTypes(res.deal_type, types);
-        }
-      }
-      const count = (s2) => results.filter((r) => r.status === s2).length;
-      const summary = {
-        dry_run,
-        total: results.length,
-        ...dry_run ? { would_change: count("would_change") } : { changed: count("changed") },
-        no_change: count("no_change"),
-        errors: count("error")
-      };
-      return textResult({ summary, results }, { summary, results });
+      const out = await runBulkDealTypeUpdate(supabaseForUser(ctx), ctx.getUserId(), updates, { dry_run, response_mode, source: "mcp bulk_set_deal_types" });
+      return textResult(out, { summary: out.summary });
     } catch (e) {
       return errorResult(e instanceof Error ? e.message : String(e));
     }
@@ -19674,8 +19712,8 @@ var projectRef = "tgkksvazruzbghssnxde";
 var mcp_default = defineMcp({
   name: "naitive",
   title: "naitive",
-  version: "0.2.0",
-  instructions: "Deal hours: read everything with get_deal_hours; add or edit your own weekly entries with write_deal_hours and remove them with delete_deal_hours; log or delete task time with log_task_time / delete_task_time; use list_deals_missing_hours, get_weekly_hours_submission and update_weekly_hours_submission for the weekly submission; recalculate_deal_hours realigns stored totals. All hours writes preview by default (dry_run=true), deletes also need confirm=true, only your own hours can be changed, and Harvest is read-only. For deals or Deals & Dollars on the Board by lead source (e.g. Inbound), pass sourced_via to list_deals, get_pipeline_metrics or get_dashboard_tile_values (consolidated-debt-pipeline). Debt Advisory deal tiles (get_dashboard_tile_values, consolidated-debt-pipeline, plus Avg. New Deal on Board on sales-dashboard-v2) can also be filtered by Deal Type with deal_type (id or label, or \"(none)\") and deal_type_match (any | primary), or broken down for every Deal Type in one call with breakdown=\"deal_type\" (details.by_deal_type); get_pipeline_metrics by_type reports one row per individual Deal Type. To tag an existing deal, pass deal_type (ids or labels from list_field_options deals.deal_type; deal_type_mode replace | add) to update_deal; for many deals use bulk_set_deal_types (up to 200, dry_run=true by default); both only accept existing workspace Deal Types and log old and new values to the deal activity and audit log. QuickBooks-sourced figures are strictly read-only for Claude everywhere; never write, overwrite, or override them. Use refresh_insights_data only for an explicitly confirmed provider pull. Report drafts are separate from saved reports; inspect provenance before editing. Tools for the naitive deal-management platform. Callers act as the signed-in naitive user; all reads and writes respect the user's company scoping and access. Use `list_deals`/`get_deal` to inspect deals \u2014 `list_deals` applies NO implicit pipeline/owner/stage filter and returns deals from every pipeline the caller can see, with `total_count`/`next_offset`/`has_more` for full pagination and a `pipeline_breakdown`; pair it with `list_pipelines` (all pipelines, their stages and deal counts) to confirm coverage across pipelines \u2014 `create_deal` to add a NEW deal like the Create Deal form (dry run first, duplicate check, idempotency_key), `update_deal` to move stage or edit fields, `add_deal_status_note` to add or replace the status note on a deal (the Status Note box on the deal page), `list_tasks`/`create_task`/`complete_task` for task work, `search_contacts`/`search_companies`/`create_contact`/`create_company` for CRM lookups (both searches are paginated and accept fields=* for every column), `get_contact` for one contact's complete record plus linked company, deals, logged activities, field-level change history, AI field suggestions, attachments and funding-source/partner links, `get_company` for one CRM company's complete record plus its contacts, deals, full activity history, attachments, team, contact-match history, parent/child companies, linked funding sources and tasks, `search_lenders` (paginated directory search, fields=* returns every master_lenders column), `get_lender` (one funding source's complete record plus contacts, notes, attachments, change history and linked deals), `update_lender` (partial write to master_lenders columns \u2014 criteria, deal size, industries, geographies, referral terms and the LEGACY single contact_name/contact_title/contact_phone columns \u2014 audited per field), `upsert_lender_contact` (add or update one entry in the SEPARATE multi-contact `lender_contacts` list, with automatic single-primary enforcement; not interchangeable with `update_lender`), `create_lender` (add a NEW funding source; rejects duplicate names \u2014 use `update_lender` for existing ones), `delete_lender_contact` (remove a duplicate/wrong lender_contacts row, confirm required), `add_lender_attachment`/`list_lender_attachments`/`delete_lender_attachment` (funding-source documents such as NDAs, one-pagers and referral agreements) and `add_lender_to_deal` for the funding-source directory, `list_deal_funding_sources` to read the lenders attached to a specific deal (matches the deal's Funding Sources tab), and \u2014 for deep deal context \u2014 `search_deal_notes`, `get_deal_note` (read one note's full content), `add_deal_note_entry` (prepend/append an entry to a Deal Space note such as \"Q&A Notes\", creating it if missing, with idempotency_key dedupe \u2014 never overwrites), `list_deal_activity`, `search_deal_documents`, `get_deal_document`, `search_deal_emails`, and `search_deal_recordings` to retrieve notes, timeline events, files, email history, and meeting transcripts scoped to a specific deal. Daily rundown tools (`get_daily_rundown`, `add_daily_rundown_item`, `update_daily_rundown_item`, `complete_daily_rundown_item`, `reorder_daily_rundown_items`) manage the personal dashboard rundown \u2014 access is restricted to jturner@5thline.co and enforced at the database (RLS) and edge-function layers. Insights analytics tools give full read access to everything on the Insights page: `list_insights_dashboards` enumerates dashboards, saved widget layouts, and custom formula metrics; `get_pipeline_metrics` returns deal-pipeline aggregates (value, fees, counts) broken down by stage, status, type, manager, owner, pipeline, and month for any timeframe; `get_funnel_velocity` returns stage conversion and time-in-stage analytics; `get_revenue_metrics` returns QuickBooks invoiced revenue by month/customer/entity plus P&L snapshots; `get_lender_metrics` returns funding-source funnel analytics; `get_metric_targets` returns Master Plan targets and manual inputs for plan-vs-actual comparisons; and `query_insights_dataset` is a read-only, fully paginated escape hatch over every underlying dataset (including deal write-ups, memos, checklists, attachments, financials and ownership). Use `describe_schema` first to discover exact column names and allowed enum values, then `list_deals` with fields=* to extract complete deal records in bulk across all pipelines. `list_referral_partners` (read-only) returns the contacts in the Referral Source pipeline (Nurturing, Tier 3, Tier 2, Tier 1) with name, email, title, company, stage, stage-entered date, last updated and owner, plus per-stage counts and a missing-email count \u2014 use it to build email lists. `get_sales_calls_weekly` returns the weekly Sales Calls count (Debt or FinServ) shown on the Sales Dashboard. `get_deal_hours_fees` returns Hours & Fees per deal (retainer, milestone, success fee %, closing fee, total fee, pre/post-signing hours, revenue per hour, optional weekly logged hours) with per-pipeline and overall rollups. `get_headcount` returns monthly headcount by entity plus firm total; `get_harvest_metrics` returns Harvest hours, utilization, and FinServ revenue/gross-profit/profit per billable hour; `get_per_head_metrics` returns rolling TTM revenue and gross profit per head (debt, finserv or firm); `get_finserv_client_metrics` returns point-in-time FinServ Active Clients and Total MRR per month/quarter/year matching the dashboard. All of them apply the same global test-deal exclusions and RLS scoping as the UI. Deal funding-source history: `add_lender_to_deal` accepts per-lender `lenders` with status_date; `update_deal_lender` can set status timestamps, selected_contact_id and preserve_timestamps; `delete_deal_lender` (confirm + reason) removes a deal link; `bulk_upsert_deal_lenders` loads up to 500 rows with dry_run (default true). Agreement terms: `update_deal_fees` partially edits fees and contract dates (null clears; dry_run defaults true; optimistic concurrency and audit); `get_deal_qualifiers` reads the agreement; `upsert_deal_qualifiers` atomically replaces agreement settings and criteria (verbatim text, optional is_met, dry_run defaults true, expected_updated_at). Never write derived total or closing fees. Always obtain explicit approval before writes. Deal Qualifiers (agreement requirements that trigger the milestone fee): `list_deal_qualifiers`, `add_deal_qualifier`, `update_deal_qualifier` (edit text, check/uncheck via is_met, reorder), `delete_deal_qualifier` (confirm required); writes require explicit user approval. Open Items: `list_outstanding_items`, `create_outstanding_item`, `update_outstanding_item`, and `batch_create_outstanding_items` manage the Deal Space widget. Status inputs are requested (Requested, default), received (Received), submitted (Submitted); priorities normal (default), high, urgent. open_only means incomplete (not both received and submitted), unlike the item-type UI tab. lender_id is deal_lenders.id, not master_lenders.id. assigned_to is opaque text, currently unused in the widget. Writes require explicit user approval. Metadata idempotency keys cannot be changed; archived duplicates return existing rows. Append notes preserves history; no delete tool or email action. Use offset for listing pagination. CRM edits: `update_contact`/`update_company` (partial, audited, dry_run, expected_updated_at, append/prepend for description/notes) and `add_contact_note`/`add_company_note` (idempotency_key prevents duplicates). Referral Source pipeline: `add_referral_partner`/`update_referral_partner`/`remove_referral_partner` (contacts enter at Nurturing; Tier 3/2/1 are computed from referred deals), and `list_referral_partners` now includes sources without email (has_email:false). Channel Partners (BD page, separate from referral sources): `list_channel_partners`, `get_channel_partner`, `create_channel_partner`, `update_channel_partner`. Files: `create_attachment_upload_url` + `complete_attachment_upload` for real files up to 20 MB on a lender, deal, contact or company, or `add_attachment_from_gmail` / `add_attachment_from_drive` to fetch server-side; duplicates (same name and size) are skipped. `list_lender_contacts` returns lender_contacts row ids; `upsert_lender_contact` updates a same-email/same-name contact instead of duplicating (force_create overrides) and only checks the CRM company when crm_contact_id changes. `list_field_options` returns allowed dropdown values; `create_lender`/`update_lender` reject unknown option values unless allow_new_options:true, and `update_lender` supports array_mode add/remove. Claap: `list_unmatched_claap_meetings`, `link_claap_meeting_to_lender`, batch `update_claap_meeting_match` (updates[] up to 25), `update_claap_meeting_deal` (change or clear a meeting's deal link), and `list_lender_claap_meetings` match_status confirmed/suggested/none. `merge_lenders` supports dry_run. `query_insights_dataset` returns compact columns on wide tables by default (columns=\"*\" for all) and supports or_groups. Deal Calendar: `add_deal_calendar_item` (idempotency_key dedupe, created flag), `update_deal_calendar_item`, `delete_deal_calendar_item` (confirm required). Funding-source relationship data (writes are caller-scoped, audited and accept an optional idempotency_key): `log_lender_engagement` upserts lender_engagements by (source, external_ref, lender_id) and needs lender_id, activity_type, occurred_at, source and external_ref (pass contact_id to show it on a contact page); `delete_lender_engagement` permanently removes a wrongly logged lender_engagements row (engagement_id, or engagement_ids for up to 50 all-or-nothing; confirm:true required; author or admin only; the full deleted row is kept in lender_audit_logs with source and change_reason); `list_lender_engagements` and `list_lender_met_status` read the log and met summary; `add_lender_deal_history` writes outside deals and needs borrower_name, source_type, source_ref and evidence_grade (duplicates return the existing row), `update_lender_deal_history` edits or confirms/rejects one, `list_lender_deal_history` reads them; `add_lender_intro_path` needs path_type, evidence_type, evidence_ref (unless manual) and one from_* value, `update_lender_intro_path` edits or confirms/rejects, `list_lender_intro_paths` reads; `add_lender_company_owner` inserts only crm_company_team rows for the lender's CRM company (needs lender_id and a workspace user_id) and `list_lender_company_owners` reads them with the read-only relationship_owners note. No tool writes contact owners. Channel partners: get_channel_partner returns Next check-in (next_activity_at, from open tasks), last contact, contacts with primary/newsletter flags, open tasks and linked deals; link a task with create_task channel_partner_id and a deal with create_deal/update_deal channel_partner_id (list_deals filters by it); set_channel_partner_contact sets the primary contact and newsletter flag; get_channel_partner_metrics gives Trial/Engaged partner counts and partner-sourced deals for the trailing and prior 3 months.",
+  version: "0.3.0",
+  instructions: "Deal hours: read everything with get_deal_hours; add or edit your own weekly entries with write_deal_hours and remove them with delete_deal_hours; log or delete task time with log_task_time / delete_task_time; use list_deals_missing_hours, get_weekly_hours_submission and update_weekly_hours_submission for the weekly submission; recalculate_deal_hours realigns stored totals. All hours writes preview by default (dry_run=true), deletes also need confirm=true, only your own hours can be changed, and Harvest is read-only. For deals or Deals & Dollars on the Board by lead source (e.g. Inbound), pass sourced_via to list_deals, get_pipeline_metrics or get_dashboard_tile_values (consolidated-debt-pipeline). Debt Advisory deal tiles (get_dashboard_tile_values, consolidated-debt-pipeline, plus Avg. New Deal on Board on sales-dashboard-v2) can also be filtered by Deal Type with deal_type (id or label, or \"(none)\") and deal_type_match (any | primary), or broken down for every Deal Type in one call with breakdown=\"deal_type\" (details.by_deal_type); get_pipeline_metrics by_type reports one row per individual Deal Type. To tag an existing deal, pass deal_type (ids or labels from list_field_options deals.deal_type; deal_type_mode replace | add) to update_deal; for many deals use bulk_set_deal_types (up to 200, dry_run=true by default), or, when that tool is not in your tool list, pass the same items as deal_type_updates to update_deal (dry_run=true by default, compact result); both only accept existing workspace Deal Types and log old and new values to the deal activity and audit log. QuickBooks-sourced figures are strictly read-only for Claude everywhere; never write, overwrite, or override them. Use refresh_insights_data only for an explicitly confirmed provider pull. Report drafts are separate from saved reports; inspect provenance before editing. Tools for the naitive deal-management platform. Callers act as the signed-in naitive user; all reads and writes respect the user's company scoping and access. Use `list_deals`/`get_deal` to inspect deals \u2014 `list_deals` applies NO implicit pipeline/owner/stage filter and returns deals from every pipeline the caller can see, with `total_count`/`next_offset`/`has_more` for full pagination and a `pipeline_breakdown`; pair it with `list_pipelines` (all pipelines, their stages and deal counts) to confirm coverage across pipelines \u2014 `create_deal` to add a NEW deal like the Create Deal form (dry run first, duplicate check, idempotency_key), `update_deal` to move stage or edit fields, `add_deal_status_note` to add or replace the status note on a deal (the Status Note box on the deal page), `list_tasks`/`create_task`/`complete_task` for task work, `search_contacts`/`search_companies`/`create_contact`/`create_company` for CRM lookups (both searches are paginated and accept fields=* for every column), `get_contact` for one contact's complete record plus linked company, deals, logged activities, field-level change history, AI field suggestions, attachments and funding-source/partner links, `get_company` for one CRM company's complete record plus its contacts, deals, full activity history, attachments, team, contact-match history, parent/child companies, linked funding sources and tasks, `search_lenders` (paginated directory search, fields=* returns every master_lenders column), `get_lender` (one funding source's complete record plus contacts, notes, attachments, change history and linked deals), `update_lender` (partial write to master_lenders columns \u2014 criteria, deal size, industries, geographies, referral terms and the LEGACY single contact_name/contact_title/contact_phone columns \u2014 audited per field), `upsert_lender_contact` (add or update one entry in the SEPARATE multi-contact `lender_contacts` list, with automatic single-primary enforcement; not interchangeable with `update_lender`), `create_lender` (add a NEW funding source; rejects duplicate names \u2014 use `update_lender` for existing ones), `delete_lender_contact` (remove a duplicate/wrong lender_contacts row, confirm required), `add_lender_attachment`/`list_lender_attachments`/`delete_lender_attachment` (funding-source documents such as NDAs, one-pagers and referral agreements) and `add_lender_to_deal` for the funding-source directory, `list_deal_funding_sources` to read the lenders attached to a specific deal (matches the deal's Funding Sources tab), and \u2014 for deep deal context \u2014 `search_deal_notes`, `get_deal_note` (read one note's full content), `add_deal_note_entry` (prepend/append an entry to a Deal Space note such as \"Q&A Notes\", creating it if missing, with idempotency_key dedupe \u2014 never overwrites), `list_deal_activity`, `search_deal_documents`, `get_deal_document`, `search_deal_emails`, and `search_deal_recordings` to retrieve notes, timeline events, files, email history, and meeting transcripts scoped to a specific deal. Daily rundown tools (`get_daily_rundown`, `add_daily_rundown_item`, `update_daily_rundown_item`, `complete_daily_rundown_item`, `reorder_daily_rundown_items`) manage the personal dashboard rundown \u2014 access is restricted to jturner@5thline.co and enforced at the database (RLS) and edge-function layers. Insights analytics tools give full read access to everything on the Insights page: `list_insights_dashboards` enumerates dashboards, saved widget layouts, and custom formula metrics; `get_pipeline_metrics` returns deal-pipeline aggregates (value, fees, counts) broken down by stage, status, type, manager, owner, pipeline, and month for any timeframe; `get_funnel_velocity` returns stage conversion and time-in-stage analytics; `get_revenue_metrics` returns QuickBooks invoiced revenue by month/customer/entity plus P&L snapshots; `get_lender_metrics` returns funding-source funnel analytics; `get_metric_targets` returns Master Plan targets and manual inputs for plan-vs-actual comparisons; and `query_insights_dataset` is a read-only, fully paginated escape hatch over every underlying dataset (including deal write-ups, memos, checklists, attachments, financials and ownership). Use `describe_schema` first to discover exact column names and allowed enum values, then `list_deals` with fields=* to extract complete deal records in bulk across all pipelines. `list_referral_partners` (read-only) returns the contacts in the Referral Source pipeline (Nurturing, Tier 3, Tier 2, Tier 1) with name, email, title, company, stage, stage-entered date, last updated and owner, plus per-stage counts and a missing-email count \u2014 use it to build email lists. `get_sales_calls_weekly` returns the weekly Sales Calls count (Debt or FinServ) shown on the Sales Dashboard. `get_deal_hours_fees` returns Hours & Fees per deal (retainer, milestone, success fee %, closing fee, total fee, pre/post-signing hours, revenue per hour, optional weekly logged hours) with per-pipeline and overall rollups. `get_headcount` returns monthly headcount by entity plus firm total; `get_harvest_metrics` returns Harvest hours, utilization, and FinServ revenue/gross-profit/profit per billable hour; `get_per_head_metrics` returns rolling TTM revenue and gross profit per head (debt, finserv or firm); `get_finserv_client_metrics` returns point-in-time FinServ Active Clients and Total MRR per month/quarter/year matching the dashboard. All of them apply the same global test-deal exclusions and RLS scoping as the UI. Deal funding-source history: `add_lender_to_deal` accepts per-lender `lenders` with status_date; `update_deal_lender` can set status timestamps, selected_contact_id and preserve_timestamps; `delete_deal_lender` (confirm + reason) removes a deal link; `bulk_upsert_deal_lenders` loads up to 500 rows with dry_run (default true). Agreement terms: `update_deal_fees` partially edits fees and contract dates (null clears; dry_run defaults true; optimistic concurrency and audit); `get_deal_qualifiers` reads the agreement; `upsert_deal_qualifiers` atomically replaces agreement settings and criteria (verbatim text, optional is_met, dry_run defaults true, expected_updated_at). Never write derived total or closing fees. Always obtain explicit approval before writes. Deal Qualifiers (agreement requirements that trigger the milestone fee): `list_deal_qualifiers`, `add_deal_qualifier`, `update_deal_qualifier` (edit text, check/uncheck via is_met, reorder), `delete_deal_qualifier` (confirm required); writes require explicit user approval. Open Items: `list_outstanding_items`, `create_outstanding_item`, `update_outstanding_item`, and `batch_create_outstanding_items` manage the Deal Space widget. Status inputs are requested (Requested, default), received (Received), submitted (Submitted); priorities normal (default), high, urgent. open_only means incomplete (not both received and submitted), unlike the item-type UI tab. lender_id is deal_lenders.id, not master_lenders.id. assigned_to is opaque text, currently unused in the widget. Writes require explicit user approval. Metadata idempotency keys cannot be changed; archived duplicates return existing rows. Append notes preserves history; no delete tool or email action. Use offset for listing pagination. CRM edits: `update_contact`/`update_company` (partial, audited, dry_run, expected_updated_at, append/prepend for description/notes) and `add_contact_note`/`add_company_note` (idempotency_key prevents duplicates). Referral Source pipeline: `add_referral_partner`/`update_referral_partner`/`remove_referral_partner` (contacts enter at Nurturing; Tier 3/2/1 are computed from referred deals), and `list_referral_partners` now includes sources without email (has_email:false). Channel Partners (BD page, separate from referral sources): `list_channel_partners`, `get_channel_partner`, `create_channel_partner`, `update_channel_partner`. Files: `create_attachment_upload_url` + `complete_attachment_upload` for real files up to 20 MB on a lender, deal, contact or company, or `add_attachment_from_gmail` / `add_attachment_from_drive` to fetch server-side; duplicates (same name and size) are skipped. `list_lender_contacts` returns lender_contacts row ids; `upsert_lender_contact` updates a same-email/same-name contact instead of duplicating (force_create overrides) and only checks the CRM company when crm_contact_id changes. `list_field_options` returns allowed dropdown values; `create_lender`/`update_lender` reject unknown option values unless allow_new_options:true, and `update_lender` supports array_mode add/remove. Claap: `list_unmatched_claap_meetings`, `link_claap_meeting_to_lender`, batch `update_claap_meeting_match` (updates[] up to 25), `update_claap_meeting_deal` (change or clear a meeting's deal link), and `list_lender_claap_meetings` match_status confirmed/suggested/none. `merge_lenders` supports dry_run. `query_insights_dataset` returns compact columns on wide tables by default (columns=\"*\" for all) and supports or_groups. Deal Calendar: `add_deal_calendar_item` (idempotency_key dedupe, created flag), `update_deal_calendar_item`, `delete_deal_calendar_item` (confirm required). Funding-source relationship data (writes are caller-scoped, audited and accept an optional idempotency_key): `log_lender_engagement` upserts lender_engagements by (source, external_ref, lender_id) and needs lender_id, activity_type, occurred_at, source and external_ref (pass contact_id to show it on a contact page); `delete_lender_engagement` permanently removes a wrongly logged lender_engagements row (engagement_id, or engagement_ids for up to 50 all-or-nothing; confirm:true required; author or admin only; the full deleted row is kept in lender_audit_logs with source and change_reason); `list_lender_engagements` and `list_lender_met_status` read the log and met summary; `add_lender_deal_history` writes outside deals and needs borrower_name, source_type, source_ref and evidence_grade (duplicates return the existing row), `update_lender_deal_history` edits or confirms/rejects one, `list_lender_deal_history` reads them; `add_lender_intro_path` needs path_type, evidence_type, evidence_ref (unless manual) and one from_* value, `update_lender_intro_path` edits or confirms/rejects, `list_lender_intro_paths` reads; `add_lender_company_owner` inserts only crm_company_team rows for the lender's CRM company (needs lender_id and a workspace user_id) and `list_lender_company_owners` reads them with the read-only relationship_owners note. No tool writes contact owners. Channel partners: get_channel_partner returns Next check-in (next_activity_at, from open tasks), last contact, contacts with primary/newsletter flags, open tasks and linked deals; link a task with create_task channel_partner_id and a deal with create_deal/update_deal channel_partner_id (list_deals filters by it); set_channel_partner_contact sets the primary contact and newsletter flag; get_channel_partner_metrics gives Trial/Engaged partner counts and partner-sourced deals for the trailing and prior 3 months.",
   auth: auth.oauth.issuer({
     issuer: `https://${projectRef}.supabase.co/auth/v1`,
     acceptedAudiences: "authenticated"

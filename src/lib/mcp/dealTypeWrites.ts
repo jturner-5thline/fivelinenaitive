@@ -8,7 +8,7 @@
 import { z } from "zod";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { DealTypeOption } from "../deals/dealOptions";
-import { parseStoredDealTypes, resolveDealTypeId } from "./dealTypeFilter";
+import { loadWorkspaceDealTypes, parseStoredDealTypes, resolveDealTypeId } from "./dealTypeFilter";
 
 export type DealTypeMode = "replace" | "add";
 export type DealTypeSource = "mcp update_deal" | "mcp bulk_set_deal_types";
@@ -59,7 +59,9 @@ export function coerceUpdatesInput(value: unknown): unknown {
 }
 
 /** Deal Type list schema shared by update_deal and bulk_set_deal_types, so both accept the same forms. */
-export const dealTypeListSchema = z.preprocess(coerceDealTypeInput, z.array(z.string().trim().min(1).max(100)).max(20));
+// A fresh instance per use: a shared instance is published as a $ref, which some clients cannot read.
+const makeDealTypeListSchema = () => z.preprocess(coerceDealTypeInput, z.array(z.string().trim().min(1).max(100)).max(20));
+export const dealTypeListSchema = makeDealTypeListSchema();
 
 /** Ids for ids/labels (case-insensitive, duplicates dropped); unknown values are an error listing the valid ones. */
 export function resolveDealTypeList(input: string[], types: DealTypeOption[]): { ids: string[] } | { error: string } {
@@ -114,4 +116,79 @@ export async function applyDealTypeChanges(sb: SupabaseClient<any, any, any>, it
   if (error) throw new Error(error.message);
   for (const r of (data ?? []) as DealTypeWriteResult[]) out.set(String(r.deal_id), r);
   return out;
+}
+
+/** One bulk item, shared by bulk_set_deal_types and update_deal deal_type_updates so both validate identically. */
+export const dealTypeUpdateItemSchema = z.object({
+  deal_id: z.string().uuid(),
+  deal_type: makeDealTypeListSchema().describe('Deal Type ids or labels, e.g. ["abl","Growth Capital"]. [] with mode "replace" clears the field.'),
+  mode: z.enum(["replace", "add"]).default("replace").describe('"replace" sets exactly this list; "add" merges it into the deal\'s current types without duplicates.'),
+}).strict();
+
+/** 1 to 200 bulk items; also accepts the list as a JSON string. */
+export const dealTypeUpdatesSchema = z.preprocess(coerceUpdatesInput, z.array(dealTypeUpdateItemSchema).min(1).max(200));
+
+export type DealTypeUpdateItem = z.infer<typeof dealTypeUpdateItemSchema>;
+export interface BulkDealTypeRow {
+  deal_id: string; company: string | null; old_deal_type: string | null; new_deal_type?: string[];
+  status: "would_change" | "changed" | "no_change" | "error"; error?: string; note?: string;
+}
+export interface BulkDealTypeResult {
+  summary: { dry_run: boolean; total: number; would_change?: number; changed?: number; no_change: number; errors: number };
+  /** One short row per item (compact) or only the failed items (summary). Never full deal records. */
+  results: BulkDealTypeRow[];
+}
+
+/**
+ * The whole bulk Deal Type operation, used by both tools: validates every item against the
+ * workspace Deal Types, previews (dry run) or saves each valid changing item through the
+ * audited routine, and reports one short row per item. A bad item never blocks the others.
+ */
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+export async function runBulkDealTypeUpdate(sb: SupabaseClient<any, any, any>, userId: string | null | undefined, updates: DealTypeUpdateItem[], opts: { dry_run: boolean; response_mode: "summary" | "compact"; source: DealTypeSource }): Promise<BulkDealTypeResult> {
+  type DealRow = { id: string; company: string | null; deal_type: string | null };
+  const types = await loadWorkspaceDealTypes(sb, userId as string);
+  const ids = Array.from(new Set(updates.map((u) => u.deal_id)));
+  const deals = new Map<string, DealRow>();
+  for (let i = 0; i < ids.length; i += 100) {
+    const { data, error } = await sb.from("deals").select("id, company, deal_type").in("id", ids.slice(i, i + 100));
+    if (error) throw new Error(error.message);
+    for (const d of (data ?? []) as DealRow[]) deals.set(String(d.id), d);
+  }
+  const seen = new Set<string>();
+  const writes: DealTypeWriteItem[] = [];
+  const pending = new Set<BulkDealTypeRow>();
+  const results = updates.map((u): BulkDealTypeRow => {
+    const deal = deals.get(u.deal_id);
+    if (!deal) return { deal_id: u.deal_id, company: null, old_deal_type: null, status: "error", error: "Deal not found or not accessible." };
+    const info = { deal_id: u.deal_id, company: deal.company, old_deal_type: deal.deal_type };
+    if (seen.has(u.deal_id)) return { ...info, status: "error", error: "This deal appears more than once in the call; only the first entry is used." };
+    seen.add(u.deal_id);
+    const resolved = resolveDealTypeList(u.deal_type, types);
+    if ("error" in resolved) return { ...info, status: "error", error: resolved.error };
+    const plan = planDealTypeChange(deal.deal_type, resolved.ids, u.mode, types);
+    const row: BulkDealTypeRow = { ...info, new_deal_type: plan.next, status: plan.changed ? "would_change" : "no_change", ...(plan.note ? { note: plan.note } : {}) };
+    if (plan.changed) {
+      writes.push({ deal_id: u.deal_id, expected: deal.deal_type, deal_type: plan.stored });
+      if (!opts.dry_run) pending.add(row);
+    }
+    return row;
+  });
+  if (pending.size) {
+    const saved = await applyDealTypeChanges(sb, writes, opts.source);
+    for (const r of pending) {
+      const res = saved.get(r.deal_id);
+      if (!res) { r.status = "error"; r.error = "No result returned for this deal; nothing was confirmed as saved."; delete r.new_deal_type; continue; }
+      r.status = res.status;
+      if (res.status === "error") { r.error = res.error ?? "Save failed."; delete r.new_deal_type; }
+      else r.new_deal_type = parseStoredDealTypes(res.deal_type, types);
+    }
+  }
+  const count = (st: BulkDealTypeRow["status"]) => results.filter((r) => r.status === st).length;
+  const summary = {
+    dry_run: opts.dry_run, total: results.length,
+    ...(opts.dry_run ? { would_change: count("would_change") } : { changed: count("changed") }),
+    no_change: count("no_change"), errors: count("error"),
+  };
+  return { summary, results: opts.response_mode === "summary" ? results.filter((r) => r.status === "error") : results };
 }

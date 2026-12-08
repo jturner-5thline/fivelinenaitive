@@ -1,0 +1,28 @@
+import { describe, expect, it, vi } from "vitest";
+vi.mock("@lovable.dev/mcp-js", () => ({
+  defineTool: (tool: unknown) => tool,
+  defineMcp: (server: unknown) => server,
+  auth: { oauth: { issuer: () => ({}) } },
+  ToolError: class extends Error {},
+}));
+import server from "../index";
+
+const catalog = server as unknown as { instructions: string; tools: Array<{ name: string; inputSchema: Record<string, unknown> }> };
+const names = catalog.tools.map((t) => t.name);
+
+describe("connector tool catalog", () => {
+  it("registers every tool once", () => {
+    expect(new Set(names).size).toBe(names.length);
+  });
+  it("registers the deal type tools and publishes their arguments", () => {
+    expect(names).toContain("bulk_set_deal_types");
+    const updateDeal = catalog.tools.find((t) => t.name === "update_deal");
+    expect(Object.keys(updateDeal?.inputSchema ?? {})).toEqual(expect.arrayContaining(["deal_type", "deal_type_mode", "deal_type_updates", "dry_run", "response_mode"]));
+  });
+  it("only names registered tools in the instructions", () => {
+    const verbs = "get|list|add|create|update|delete|bulk|write|log|search|upsert|recalculate|manage|set|remove|link|unlink|complete|merge|query|refresh|reorder|describe";
+    const mentioned = Array.from(new Set(catalog.instructions.match(new RegExp(`\\b(?:${verbs})_[a-z_]+\\b`, "g")) ?? []));
+    expect(mentioned).toContain("bulk_set_deal_types");
+    expect(mentioned.filter((name) => !names.includes(name))).toEqual([]);
+  });
+});

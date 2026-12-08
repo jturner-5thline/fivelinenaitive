@@ -91,7 +91,7 @@ describe("bulk_set_deal_types", () => {
     const fake = fakeSb(deals); use(fake);
     const res = (await bulkTool.handler({ updates: updates.slice(0, 3), dry_run: true } as never, ctx)) as { data: { summary: Record<string, unknown>; results: Array<Record<string, unknown>> } };
     expect(res.data.results.map((r) => r.status)).toEqual(["would_change", "no_change", "error"]);
-    expect(res.data.results[0]).toMatchObject({ company: "Alpha", pipeline: "Active Deals", old_deal_type: null, current_deal_type: null, new_deal_type: ["abl"] });
+    expect(res.data.results[0]).toEqual({ deal_id: A, company: "Alpha", old_deal_type: null, new_deal_type: ["abl"], status: "would_change" });
     expect(res.data.summary).toMatchObject({ would_change: 1, no_change: 1, errors: 1 });
     expect(fake.rpc).not.toHaveBeenCalled();
     expect(fake.updates).toEqual([]);
@@ -108,6 +108,59 @@ describe("bulk_set_deal_types", () => {
     expect(res.data.results[0]).toMatchObject({ status: "error" });
     expect(String(res.data.results[0].error)).toContain("growth-capital");
     expect(res.data.results[1].status).toBe("changed");
+  });
+});
+
+describe("bulk result shape", () => {
+  it("summary mode returns the counts and only the failed rows", async () => {
+    const fake = fakeSb(deals); use(fake);
+    const res = (await bulkTool.handler({ updates: [{ deal_id: A, deal_type: ["ABL"], mode: "replace" }, { deal_id: B, deal_type: ["abl"], mode: "replace" }, { deal_id: MISSING, deal_type: ["abl"], mode: "replace" }], dry_run: true, response_mode: "summary" } as never, ctx)) as { data: { summary: Record<string, unknown>; results: Array<Record<string, unknown>> } };
+    expect(res.data.summary).toEqual({ dry_run: true, total: 3, would_change: 1, no_change: 1, errors: 1 });
+    expect(res.data.results).toEqual([{ deal_id: MISSING, company: null, old_deal_type: null, status: "error", error: "Deal not found or not accessible." }]);
+  });
+});
+
+describe("update_deal deal_type_updates (bulk route)", () => {
+  const input = z.object(updateDeal.inputSchema as z.ZodRawShape);
+  const items = [{ deal_id: A, deal_type: "ABL" }, { deal_id: B, deal_type: ["Not A Type"] }, { deal_id: B, deal_type: ["abl"], mode: "add" }];
+  it("a JSON string with dry_run omitted previews the same compact result as the bulk tool and writes nothing", async () => {
+    const fake = fakeSb(deals); use(fake);
+    const viaUpdate = (await updateDeal.handler(input.parse({ deal_id: A, deal_type_updates: JSON.stringify(items) }) as never, ctx)) as { data: Record<string, unknown> };
+    const viaBulk = (await bulkTool.handler({ ...z.object(bulkTool.inputSchema as z.ZodRawShape).parse({ updates: items }) } as never, ctx)) as { data: Record<string, unknown> };
+    expect(viaUpdate.data).toEqual(viaBulk.data);
+    expect((viaUpdate.data.results as Array<{ status: string }>).map((r) => r.status)).toEqual(["would_change", "error", "error"]);
+    expect((viaUpdate.data.summary as Record<string, unknown>).dry_run).toBe(true);
+    expect(fake.rpc).not.toHaveBeenCalled();
+    expect(fake.updates).toEqual([]);
+  });
+  it("dry_run false saves the valid item through the audited routine, skips the bad one and ignores every other field", async () => {
+    const fake = fakeSb(deals); use(fake);
+    const res = (await updateDeal.handler(input.parse({ deal_id: B, value: 9, stage: "closed", deal_type_updates: items.slice(0, 2), dry_run: false }) as never, ctx)) as { data: { summary: Record<string, unknown>; results: Array<Record<string, unknown>>; ignored_fields: string[] } };
+    expect(res.data.results.map((r) => r.status)).toEqual(["changed", "error"]);
+    expect(String(res.data.results[1].error)).toContain('"Not A Type"');
+    expect(res.data.summary).toEqual({ dry_run: false, total: 2, changed: 1, no_change: 0, errors: 1 });
+    expect(res.data.ignored_fields).toEqual(["stage", "value"]);
+    expect(fake.rpc).toHaveBeenCalledTimes(1);
+    expect(fake.rpc).toHaveBeenCalledWith("mcp_set_deal_types", { p_items: [{ deal_id: A, expected: null, deal_type: '["abl"]' }], p_source: "mcp update_deal" });
+    expect(fake.updates).toEqual([]);
+  });
+  it("rejects more than 200 items", () => {
+    const many = Array.from({ length: 201 }, () => ({ deal_id: A, deal_type: ["abl"] }));
+    expect(input.safeParse({ deal_id: A, deal_type_updates: many }).success).toBe(false);
+  });
+});
+
+describe("update_deal response_mode", () => {
+  it("summary returns only the short row", async () => {
+    const fake = fakeSb(deals); use(fake);
+    const res = (await updateDeal.handler({ deal_id: A, deal_type: ["ABL"], response_mode: "summary" } as never, ctx)) as { data: Record<string, unknown> };
+    expect(Object.keys(res.data).sort()).toEqual(["company", "deal_type", "deal_type_change", "id", "pipeline_name", "stage_label"]);
+    expect(res.data).toMatchObject({ id: A, company: "Alpha", deal_type: ["abl"], deal_type_change: { status: "changed" } });
+  });
+  it("dry_run alone has no effect on a single-deal call", async () => {
+    const fake = fakeSb(deals); use(fake);
+    await updateDeal.handler({ deal_id: A, value: 5, dry_run: true } as never, ctx);
+    expect(fake.updates).toEqual([{ value: 5 }]);
   });
 });
 
@@ -164,7 +217,7 @@ describe("tolerant deal type input (older client schemas)", () => {
     expect(updateDealInput.parse({ deal_id: A, deal_type: "growth-capital" })).toEqual(fromArray);
   });
   it("bulk_set_deal_types accepts updates as a JSON string and string deal types per item", () => {
-    const expected = { updates: [{ deal_id: A, deal_type: ["growth-capital", "abl"], mode: "replace" }], dry_run: true };
+    const expected = { updates: [{ deal_id: A, deal_type: ["growth-capital", "abl"], mode: "replace" }], dry_run: true, response_mode: "compact" };
     expect(bulkInput.parse({ updates: JSON.stringify([{ deal_id: A, deal_type: "growth-capital, abl" }]) })).toEqual(expected);
     expect(coerceUpdatesInput("not json")).toBe("not json");
     expect(bulkInput.safeParse({ updates: "not json" }).success).toBe(false);

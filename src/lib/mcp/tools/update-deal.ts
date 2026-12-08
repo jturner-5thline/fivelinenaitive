@@ -5,13 +5,14 @@ import { writeDealStatusNote } from "../statusNotes";
 import { dealOptionList, distressedFieldsIn, validateDealOption } from "../dealFieldOptions";
 import { closestMatches } from "../fieldOptions";
 import { loadWorkspaceDealTypes } from "../dealTypeFilter";
-import { applyDealTypeChanges, planDealTypeChange, resolveDealTypeList, dealTypeListSchema } from "../dealTypeWrites";
+import { applyDealTypeChanges, planDealTypeChange, resolveDealTypeList, dealTypeListSchema, dealTypeUpdatesSchema, runBulkDealTypeUpdate } from "../dealTypeWrites";
+import { parseStoredDealTypes } from "../dealTypeFilter";
 
 export default defineTool({
   name: "update_deal",
   title: "Update deal",
   description:
-    "Update a deal's stage and/or high-level fields (value, closing_date, deal_owner, manager, narrative, is_flagged, flag_notes, notes = the Status Note box, replaced). Optional deal_type sets the Deal Type (array of ids or labels from list_field_options deals.deal_type, case-insensitive; unknown values are rejected with the valid list); deal_type_mode replace (default) stores exactly that list ([] clears), add merges into the current types; the old and new values are written to the deal activity and audit log and the response returns deal_type as an array of ids (use bulk_set_deal_types for many deals). Optional channel_partner_id links (or with null, unlinks) the channel partner that brought the deal. Optional crm_company_id links an accessible CRM company in the same workspace, with atomic MCP deal activity and no-op identical retries. Optional pipeline_id requires stage (id or display label) from the accessible target pipeline in the same workspace; pipeline and stage update atomically with history and activity. Only fields you pass are changed; omitted new fields retain existing behavior. Distressed Debt deals also accept dd_sale_type, dd_total_debt, dd_default_status, dd_asking_price, dd_arr, dd_net_retention, dd_ebitda, dd_months_of_cash and success_fee_percent (Our Fee; null clears; all rejected on deals outside that pipeline; each change is written to the deal audit log). Returns the updated deal with crm_company_id, pipeline_id, pipeline_name, stage and stage_label. Requires user approval.",
+    "Update a deal's stage and/or high-level fields (value, closing_date, deal_owner, manager, narrative, is_flagged, flag_notes, notes = the Status Note box, replaced). Optional deal_type sets the Deal Type (array of ids or labels from list_field_options deals.deal_type, case-insensitive; unknown values are rejected with the valid list); deal_type_mode replace (default) stores exactly that list ([] clears), add merges into the current types; the old and new values are written to the deal activity and audit log and the response returns deal_type as an array of ids (use bulk_set_deal_types for many deals). Bulk through this tool: pass deal_type_updates (array or JSON string of up to 200 { deal_id, deal_type, mode }) to run the same operation as bulk_set_deal_types; dry_run then defaults to TRUE, the top-level deal_id is ignored (pass the first deal's id), only Deal Types change and every other argument is ignored, and the result is the compact bulk result (summary counts plus one short row per item: deal_id, company, old_deal_type, new_deal_type, status, error), or counts plus failed rows with response_mode summary. response_mode summary on a normal single-deal call returns only id, company, pipeline_name, stage_label, deal_type and deal_type_change instead of the whole record (full, the default). Optional channel_partner_id links (or with null, unlinks) the channel partner that brought the deal. Optional crm_company_id links an accessible CRM company in the same workspace, with atomic MCP deal activity and no-op identical retries. Optional pipeline_id requires stage (id or display label) from the accessible target pipeline in the same workspace; pipeline and stage update atomically with history and activity. Only fields you pass are changed; omitted new fields retain existing behavior. Distressed Debt deals also accept dd_sale_type, dd_total_debt, dd_default_status, dd_asking_price, dd_arr, dd_net_retention, dd_ebitda, dd_months_of_cash and success_fee_percent (Our Fee; null clears; all rejected on deals outside that pipeline; each change is written to the deal audit log). Returns the updated deal with crm_company_id, pipeline_id, pipeline_name, stage and stage_label. Requires user approval.",
   inputSchema: {
     deal_id: z.string().uuid(),
     crm_company_id: z.string().uuid().optional().describe("Accessible CRM company UUID in this deal's workspace; only sets deals.crm_company_id."),
@@ -38,12 +39,24 @@ export default defineTool({
     deal_type: dealTypeListSchema.optional().describe('Deal Type ids or labels, e.g. ["abl","Growth Capital"]. Replaces the deal\'s types unless deal_type_mode is "add"; [] with "replace" clears. Omit to leave unchanged.'),
     deal_type_mode: z.enum(["replace", "add"]).optional().describe('"replace" (default) or "add" (merge without duplicates). Only with deal_type.'),
     success_fee_percent: z.number().min(0).max(100).nullable().optional().describe("Our Fee in percentage points (3 = 3%). Distressed Debt deals only; null clears; logged in the deal audit log."),
+    deal_type_updates: dealTypeUpdatesSchema.optional().describe('Bulk Deal Type changes: 1 to 200 items, each { deal_id, deal_type, mode }, as an array or a JSON string. When present, only Deal Types change, deal_id and all other fields are ignored, and dry_run defaults to true.'),
+    dry_run: z.boolean().optional().describe("Only used with deal_type_updates: true (default) previews, false saves. No effect on a single-deal call."),
+    response_mode: z.enum(["full", "summary"]).optional().describe('"full" (default) returns the whole deal; "summary" returns id, company, pipeline_name, stage_label, deal_type and deal_type_change. With deal_type_updates: "summary" = counts plus failed rows only.'),
   },
   annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false },
   handler: async (input, ctx) => {
     const authErr = requireAuth(ctx);
     if (authErr) return authErr;
-    const { deal_id, pipeline_id, crm_company_id, notes, deal_type, deal_type_mode, ...rest } = input;
+    const { deal_id, pipeline_id, crm_company_id, notes, deal_type, deal_type_mode, deal_type_updates, dry_run, response_mode, ...rest } = input;
+    // Bulk route: the same operation as bulk_set_deal_types, reachable by clients that only know update_deal.
+    if (deal_type_updates !== undefined) {
+      try {
+        const out = await runBulkDealTypeUpdate(supabaseForUser(ctx), ctx.getUserId(), deal_type_updates, { dry_run: dry_run ?? true, response_mode: response_mode === "summary" ? "summary" : "compact", source: "mcp update_deal" });
+        const ignored = [...Object.entries(rest).filter(([, v]) => v !== undefined).map(([k]) => k), ...(pipeline_id !== undefined ? ["pipeline_id"] : []), ...(crm_company_id !== undefined ? ["crm_company_id"] : []), ...(notes !== undefined ? ["notes"] : []), ...(deal_type !== undefined ? ["deal_type"] : []), ...(deal_type_mode !== undefined ? ["deal_type_mode"] : [])];
+        const payload = ignored.length ? { ...out, ignored_fields: ignored } : out;
+        return textResult(payload, { summary: out.summary });
+      } catch (e) { return errorResult(e instanceof Error ? e.message : String(e)); }
+    }
     if (deal_type_mode !== undefined && deal_type === undefined) return errorResult("deal_type_mode requires deal_type.");
     if (pipeline_id !== undefined && input.stage === undefined) return errorResult("stage is required when pipeline_id is passed.");
     const patch: Record<string, unknown> = {};
@@ -77,6 +90,21 @@ export default defineTool({
     // Adds the resulting Deal Type (array of ids) to the returned deal when deal_type was passed.
     const withDealType = <T extends Record<string, unknown>>(row: T): T =>
       typeChange ? { ...row, deal_type: typeChange.ids, deal_type_change: { status: typeChange.changed ? "changed" : "no_change", ...(typeChange.note ? { note: typeChange.note } : {}) } } : row;
+    // Final response: the whole deal ("full", default) or the short summary row.
+    const finish = async (row: Record<string, unknown>) => {
+      const full = withDealType(row);
+      if (response_mode !== "summary") return textResult(full, { deal_id });
+      let labelled = full as Record<string, unknown> & { stage?: string | null; pipeline_id?: string | null };
+      if (labelled.pipeline_name === undefined || labelled.stage_label === undefined) [labelled] = await withStageLabels(sb, [labelled]);
+      let dealTypes: unknown = labelled.deal_type;
+      if (!typeChange) {
+        try { dealTypes = parseStoredDealTypes(labelled.deal_type, await loadWorkspaceDealTypes(sb, ctx.getUserId())); } catch { /* keep the stored value */ }
+      }
+      return textResult({
+        id: labelled.id ?? deal_id, company: labelled.company ?? null, pipeline_name: labelled.pipeline_name ?? null, stage_label: labelled.stage_label ?? null,
+        deal_type: dealTypes ?? null, ...(labelled.deal_type_change ? { deal_type_change: labelled.deal_type_change } : {}),
+      }, { deal_id });
+    };
     // Distressed Debt fields: validated against the deal's class and the option lists, then
     // written with a plain caller-scoped update (the audit trigger logs each change).
     const ddKeys = [...distressedFieldsIn(patch), ...(patch.success_fee_percent !== undefined ? ["success_fee_percent"] : [])];
@@ -136,7 +164,7 @@ export default defineTool({
         result = { ...data, notes: res.notes, notes_updated_at: res.notes_updated_at };
       }
       const [updated] = await withStageLabels(sb, [result]);
-      return textResult(withDealType(updated), { deal_id });
+      return finish(updated);
     }
     if (pipeline_id !== undefined) {
       const { data, error } = await sb.rpc("mcp_update_deal_pipeline", {
@@ -149,9 +177,9 @@ export default defineTool({
       if (notes !== undefined) {
         const res = await writeDealStatusNote(sb, ctx, deal_id, notes, "replace", "mcp update_deal");
         if ("error" in res) return errorResult(`Pipeline/stage updated, but Status Note update failed: ${res.error}`);
-        return textResult(withDealType({ ...data, notes: res.notes, notes_updated_at: res.notes_updated_at }), { deal_id });
+        return finish({ ...data, notes: res.notes, notes_updated_at: res.notes_updated_at });
       }
-      return textResult(withDealType(data), { deal_id });
+      return finish(data);
     }
     if (notes !== undefined) {
       const res = await writeDealStatusNote(sb, ctx, deal_id, notes, "replace", "mcp update_deal");
@@ -168,6 +196,6 @@ export default defineTool({
     if (error) return errorResult(error.message);
     if (!data) return errorResult("Deal not found or you do not have permission to update it.");
     const [updated] = await withStageLabels(sb, [data as Record<string, unknown> & { stage?: string | null; pipeline_id?: string | null }]);
-    return textResult(withDealType(updated), { deal_id });
+    return finish(updated);
   },
 });
