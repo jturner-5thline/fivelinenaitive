@@ -73,16 +73,29 @@ Deno.serve(async (req: Request) => {
     if (body?.dry_run) {
       const { data: companies, error: compErr } = await admin
         .from('crm_companies')
-        .select('id, name, domain')
+        .select('id, name, domain, created_at')
         .eq('org_company_id', orgCompanyId)
         .not('domain', 'is', null)
+        .order('created_at', { ascending: true })
+        .order('id', { ascending: true })
         .limit(10000);
       if (compErr) throw compErr;
+      // Same rule as the database matcher: a company linked to a funding source wins, otherwise the oldest.
+      const { data: linked } = await admin
+        .from('master_lenders')
+        .select('crm_company_id')
+        .eq('company_id', orgCompanyId)
+        .not('crm_company_id', 'is', null);
+      const lenderLinked = new Set((linked || []).map((l: any) => l.crm_company_id as string));
 
       const byDomain = new Map<string, { id: string; name: string | null }>();
       for (const c of companies || []) {
         const d = normalize((c as any).domain);
-        if (d && !byDomain.has(d)) byDomain.set(d, { id: (c as any).id, name: (c as any).name ?? null });
+        if (!d) continue;
+        const current = byDomain.get(d);
+        if (!current || (!lenderLinked.has(current.id) && lenderLinked.has((c as any).id))) {
+          byDomain.set(d, { id: (c as any).id, name: (c as any).name ?? null });
+        }
       }
 
       const { data: unmatched, error: unmErr } = await admin
@@ -145,6 +158,8 @@ Deno.serve(async (req: Request) => {
       company_domains AS (
         SELECT
           cc.id AS company_id,
+          cc.created_at AS company_created_at,
+          EXISTS (SELECT 1 FROM master_lenders ml WHERE ml.crm_company_id = cc.id) AS lender_linked,
           lower(
             regexp_replace(
               regexp_replace(
@@ -164,7 +179,8 @@ Deno.serve(async (req: Request) => {
           comp.company_id
         FROM contact_domains cd
         JOIN company_domains comp ON cd.email_domain = comp.norm_domain
-        ORDER BY cd.contact_id
+        -- Several companies on one domain: funding-source company first, otherwise the oldest.
+        ORDER BY cd.contact_id, comp.lender_linked DESC, comp.company_created_at, comp.company_id
       )
       UPDATE contacts
       SET crm_company_id = m.company_id

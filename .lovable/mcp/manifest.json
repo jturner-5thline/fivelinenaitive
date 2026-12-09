@@ -12,7 +12,7 @@
   "mcp": {
     "server": {
       "name": "naitive",
-      "version": "0.3.0",
+      "version": "0.4.0",
       "title": "naitive"
     },
     "tools": [
@@ -12185,6 +12185,62 @@
           "required": [
             "keep_lender_id",
             "merge_lender_id"
+          ],
+          "additionalProperties": false,
+          "$schema": "http://json-schema.org/draft-07/schema#"
+        },
+        "outputSchema": null
+      },
+      {
+        "name": "merge_companies",
+        "title": "Merge CRM companies",
+        "description": "Merge duplicate CRM companies INTO one kept company, in a single transaction that rolls back on any failure. Moves contacts, deals (company and referred-by), funding-source links and engagements, company owners (crm_company_team), activities, attachments, tasks, recorded meetings, channel partner cards (status notes and history kept), related-party links, child companies and contact-match history to the kept company; fills only EMPTY fields on the kept company; adds the merged companies' domains to additional_domains; appends their notes prefixed 'From merged record: <name>'; writes field-level audit rows plus one audit entry holding each merged company's full last state; then deletes the merged companies. Same-workspace only, caller must be a workspace member. dry_run defaults to true and returns counts of what would move, fields that would fill, duplicates that would be dropped and field conflicts (the kept value wins) without changing anything. The real merge needs dry_run:false AND confirm:true. Funding sources themselves are not merged (use merge_lenders). Sends no emails or webhooks.",
+        "annotations": {
+          "readOnlyHint": false,
+          "destructiveHint": true,
+          "idempotentHint": false,
+          "openWorldHint": false
+        },
+        "inputSchema": {
+          "type": "object",
+          "properties": {
+            "keep_company_id": {
+              "type": "string",
+              "format": "uuid",
+              "description": "The company that is kept."
+            },
+            "merge_company_ids": {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "format": "uuid"
+              },
+              "minItems": 1,
+              "maxItems": 50,
+              "description": "Duplicate companies to merge into the kept company; they are deleted after their records move."
+            },
+            "dry_run": {
+              "type": "boolean",
+              "default": true,
+              "description": "Preview only (default). Nothing is changed."
+            },
+            "confirm": {
+              "type": "boolean",
+              "const": true,
+              "description": "Required, together with dry_run:false, for the real merge."
+            },
+            "source": {
+              "type": "string",
+              "maxLength": 1000
+            },
+            "change_reason": {
+              "type": "string",
+              "maxLength": 2000
+            }
+          },
+          "required": [
+            "keep_company_id",
+            "merge_company_ids"
           ],
           "additionalProperties": false,
           "$schema": "http://json-schema.org/draft-07/schema#"

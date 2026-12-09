@@ -3,7 +3,7 @@ import { useState, useEffect, useRef } from 'react';
 import { useNavigate } from 'react-router-dom';
 import {
   Mail, Phone, Calendar, MessageSquare, Plus, Building2, Users,
-  Globe, Trash2, X, CheckSquare, Pencil, Upload, MoreHorizontal,
+  Globe, Trash2, X, CheckSquare, Pencil, Upload, MoreHorizontal, Merge,
   TrendingUp, AlertTriangle, FileText, Clock,
   Activity as ActivityIcon, Paperclip, Target, ShieldAlert, Link as LinkIcon, Settings, Check,
 } from 'lucide-react';
@@ -42,6 +42,7 @@ import { useContacts } from '@/hooks/useContacts';
 import { EntitySearchModal, EntityOption } from '@/components/crm/EntitySearchModal';
 import { formatSlug } from '@/utils/dealTypeLabels';
 import { DeleteConfirmDialog } from '@/components/crm/DeleteConfirmDialog';
+import { MergeCompaniesDialog } from '@/components/crm/MergeCompaniesDialog';
 import { CreateContactModal } from '@/components/contacts/CreateContactModal';
 import { CrmCompanyTasksCard } from '@/components/crm/CrmCompanyTasksCard';
 import { InlineQuickAddContact } from '@/components/crm/InlineQuickAddContact';
@@ -108,6 +109,7 @@ export function CompanyDetailContent({ companyId, headerExtra, hideBackButton, o
   const [showCreateContact, setShowCreateContact] = useState(false);
   const [showLinkDeal, setShowLinkDeal] = useState(false);
   const [showDelete, setShowDelete] = useState(false);
+  const [showMerge, setShowMerge] = useState(false);
   const [showCreateTask, setShowCreateTask] = useState(false);
   const [showManageSnapshotFields, setShowManageSnapshotFields] = useState(false);
   const snapshotFields = useCompanySnapshotFieldConfig();
@@ -388,11 +390,15 @@ export function CompanyDetailContent({ companyId, headerExtra, hideBackButton, o
               </Button>
               <DropdownMenu>
                 <DropdownMenuTrigger asChild>
-                  <Button size="icon" variant="outline" className="h-8 w-8">
+                  <Button size="icon" variant="outline" className="h-8 w-8" aria-label="More company actions">
                     <MoreHorizontal className="h-4 w-4" />
                   </Button>
                 </DropdownMenuTrigger>
-                <DropdownMenuContent align="end" className="w-48">
+                <DropdownMenuContent align="end" className="w-56">
+                  <DropdownMenuItem onClick={() => setShowMerge(true)}>
+                    <Merge className="h-3.5 w-3.5 mr-2" /> Merge duplicates into this
+                  </DropdownMenuItem>
+                  <DropdownMenuSeparator />
                   <DropdownMenuItem onClick={() => setShowDelete(true)} className="text-destructive focus:text-destructive">
                     <Trash2 className="h-3.5 w-3.5 mr-2" /> Delete company
                   </DropdownMenuItem>
@@ -959,6 +965,12 @@ export function CompanyDetailContent({ companyId, headerExtra, hideBackButton, o
 
       <ManageIndustryOptionsDialog open={manageIndustriesOpen} onOpenChange={setManageIndustriesOpen} />
 
+
+      <MergeCompaniesDialog
+        open={showMerge}
+        onOpenChange={setShowMerge}
+        company={{ id: company.id, name: company.name, domain: (company as any).domain }}
+      />
 
       <DeleteConfirmDialog
         open={showDelete}

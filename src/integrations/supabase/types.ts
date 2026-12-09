@@ -32332,6 +32332,11 @@ export type Database = {
         }
         Returns: string
       }
+      crm_company_domain_candidates: {
+        Args: { p_domain: string; p_org: string }
+        Returns: string[]
+      }
+      crm_jsonb_blank: { Args: { x: Json }; Returns: boolean }
       crm_norm_company_name: { Args: { p: string }; Returns: string }
       crm_norm_domain: { Args: { p: string }; Returns: string }
       deal_fiscal_bucket: {
@@ -33268,6 +33273,17 @@ export type Database = {
           p_idempotency_key?: string
           p_payload?: Json
           p_task_id?: string
+        }
+        Returns: Json
+      }
+      merge_companies: {
+        Args: {
+          p_change_reason?: string
+          p_confirm?: boolean
+          p_dry_run?: boolean
+          p_keep_company_id: string
+          p_merge_company_ids: string[]
+          p_source?: string
         }
         Returns: Json
       }
