@@ -1,5 +1,9 @@
 # Roadmap
 
+## Insights report-link navigation
+- [x] Reproduced delayed settings resetting Forecasts to JT; apply each linked tab once and preserve the unsaved-change guard, including custom tabs.
+- [x] Five interaction regressions pass; automatic build OK. Signed-in preview at 1530×845 and 390×844 preserves navigation with delayed, intercepted settings reads; no saved data or communications changed. Broader suite: 1203 passed, 19 unrelated failures; existing carousel lint errors remain. Published deployment not checked.
+
 ## Deal hours connector
 - [x] Nine hours tools (get_deal_hours, write_deal_hours, delete_deal_hours, log_task_time, delete_task_time, get_weekly_hours_submission, update_weekly_hours_submission, recalculate_deal_hours, list_deals_missing_hours); weekly_time_entries added to describe_schema. No notes field (James's choice); missing hours = open Active Pipeline deals.
 - [x] Isolated database assertions (preview, own-entry-only, other workspace, idempotent retry, legacy-total guard, all-or-nothing) and connector unit tests.

@@ -177,23 +177,8 @@ export function ManagementReviewCarousel({ isEditMode = false, onExitEditMode }:
   const customTabs = useMemo(() => reportTabs.filter(t => !['jt','jm','sw'].includes(t.id)), [reportTabs]);
   const tabIndex = useCallback((id: string) => ({ jt:4,jm:5,sw:6 }[id] ?? (7 + customTabs.findIndex(t => t.id === id))), [customTabs]);
 
-  // Deep-link: /insights?tab=jt|jm|sw|agenda|dashboard|forecasts|key-metrics
-  // opens the matching carousel tab (used by the Submit-for-review email CTA).
-  useEffect(() => {
-    const slug = (searchParams.get('tab') || '').toLowerCase();
-    const map: Record<string, number> = {
-      agenda: 0,
-      dashboard: 1,
-      forecasts: 2,
-      'key-metrics': 3,
-      keymetrics: 3,
-      jt: 4,
-      jm: 5,
-      sw: 6,
-    };
-    if (slug in map) setActiveIndex(map[slug]);
-    else if (slug.startsWith('custom-')) { const i = customTabs.findIndex(t => t.id === slug); if(i >= 0) setActiveIndex(7+i); }
-  }, [searchParams, reportLayoutLoaded, customTabs]);
+  const linkedTab = (searchParams.get('tab') || '').toLowerCase();
+  const handledLinkedTab = useRef<string | null>(null);
   const touchStartX = useRef<number | null>(null);
   const [reportSave, setReportSave] = useState<{ fn: (() => Promise<boolean>) | null; canEdit: boolean; hasUnsavedChanges: boolean }>({ fn: null, canEdit: false, hasUnsavedChanges: false });
   const [justSaved, setJustSaved] = useState(false);
@@ -327,12 +312,33 @@ export function ManagementReviewCarousel({ isEditMode = false, onExitEditMode }:
   };
 
   const attemptSetActiveIndex = useCallback((nextIndex: number | ((prev: number) => number)) => {
+    // A manual choice also cancels a pending custom-tab link during loading.
+    handledLinkedTab.current = linkedTab;
     if (reportSave.hasUnsavedChanges) {
       sonnerToast.error('You have unsaved changes. Save the report before leaving this tab.');
       return;
     }
     setActiveIndex(nextIndex);
-  }, [reportSave.hasUnsavedChanges]);
+  }, [reportSave.hasUnsavedChanges, linkedTab]);
+
+  // Apply each URL tab once, not on settings refreshes or unrelated query changes.
+  // Custom links wait for the saved layout; all navigation keeps the save guard.
+  useEffect(() => {
+    if (handledLinkedTab.current === linkedTab) return;
+    const map: Record<string, number> = {
+      agenda: 0, dashboard: 1, forecasts: 2, 'key-metrics': 3,
+      keymetrics: 3, jt: 4, jm: 5, sw: 6,
+    };
+    if (Object.prototype.hasOwnProperty.call(map, linkedTab)) {
+      attemptSetActiveIndex(map[linkedTab]);
+    } else if (linkedTab.startsWith('custom-') && !reportLayoutLoaded) {
+      return;
+    } else {
+      handledLinkedTab.current = linkedTab;
+      const index = customTabs.findIndex(t => t.id === linkedTab);
+      if (index >= 0) attemptSetActiveIndex(7 + index);
+    }
+  }, [linkedTab, reportLayoutLoaded, customTabs, attemptSetActiveIndex]);
 
   const PAGE_META: { title: string; tabLabel: string }[] = [
     { title: 'Agenda',                               tabLabel: 'Agenda'      },
