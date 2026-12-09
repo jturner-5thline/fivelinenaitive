@@ -904,6 +904,13 @@
       "when": 1796823604919,
       "tag": "0128_merge_companies_and_domain_match_rule",
       "breakpoints": true
+    },
+    {
+      "idx": 129,
+      "version": "7",
+      "when": 1796824592568,
+      "tag": "0129_merge_companies_static_field_fill",
+      "breakpoints": true
     }
   ]
 }
