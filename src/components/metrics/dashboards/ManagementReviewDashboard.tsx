@@ -46,6 +46,7 @@ import { QBO_ENTITIES } from '@/config/qboEntities';
 import { formatUSD, formatUSDFromDollars } from '@/lib/formatters/currency';
 import { useMasterPlanMonthly } from '@/hooks/useMasterPlanMonthly';
 import { DashboardPlansGear } from './plans/DashboardPlansGear';
+import { computeOperatingLiquidity } from '@/lib/keyStatsOperatingLiquidity';
 
 const setChartDefaults = () => {
   ChartJS.defaults.color = 'rgba(255,255,255,0.5)';
@@ -2119,12 +2120,12 @@ const KPI_DESCRIPTIONS: Record<string, string> = {
   'debt-solutions-profit': 'Net Operating Income from the Accrual P&L for the current period, QuickBooks Debt Advisory entity.',
   'finserv-revenue': 'Revenue for the current period from the QuickBooks FinServ entity.',
   'finserv-profit': 'Net Operating Income from the Accrual P&L for the current period, QuickBooks FinServ entity.',
-  'liq-operating': 'Bank balance — Operating account. Not yet wired to a live data source.',
-  'liq-mt': 'Bank balance — M&T account. Not yet wired to a live data source.',
-  'liq-tax-reserves': 'Balance of tax reserves. Not yet wired to a live data source.',
-  'liq-5lt': 'Balance for 5LT entity. Not yet wired to a live data source.',
-  'liq-5lca': 'Balance for 5LCA entity. Not yet wired to a live data source.',
-  'liq-5lfs': 'Balance for 5LFS entity. Not yet wired to a live data source.',
+  'liq-operating': "Current QuickBooks balance of the Parent entity's operating checking account (Chase #8630).",
+  'liq-mt': 'Current QuickBooks balance of the M&T checking account.',
+  'liq-tax-reserves': 'Current QuickBooks balance of the tax reserve account.',
+  'liq-5lt': 'Current QuickBooks balance of all bank accounts in the 5th Line Technologies entity.',
+  'liq-5lca': 'Current QuickBooks balance of all bank accounts in the Capital Advisors entity.',
+  'liq-5lfs': 'Current QuickBooks balance of all bank accounts in the Financial Services entity.',
 };
 
 interface ManagementReviewDashboardProps {
@@ -2541,7 +2542,7 @@ export function ManagementReviewDashboard({ isEditMode = false, onExitEditMode }
     const isTax = (a: { name: string }) => n(a).includes('tax');
     const isMT = (a: { name: string }) => /m\s*&\s*t/.test(n(a));
     return {
-      'liq-operating': sum(a => !isTax(a) && !isMT(a) && (n(a).includes('operating') || n(a).includes('chase'))),
+      'liq-operating': computeOperatingLiquidity(bankAccounts),
       'liq-mt': sum(a => isMT(a) && !isTax(a)),
       'liq-tax-reserves': sum(isTax),
       'liq-5lt': sum(a => a.realm_id === '9130350272677286'),
@@ -3421,7 +3422,9 @@ export function ManagementReviewDashboard({ isEditMode = false, onExitEditMode }
         id,
         l,
         live,
-        v: live ? fmtUSD(bal) : '—',
+        v: live ? (id === 'liq-operating'
+          ? new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD', maximumFractionDigits: 0 }).format(bal)
+          : fmtUSD(bal)) : '—',
         sub: <span style={{ color: NA_COLOR }}>{live ? 'Current balance' : '—'}</span>,
         emptyHint: !isCurrentReportingPeriod
           ? 'Bank balances are live snapshots — only shown for the current period.'
@@ -3892,7 +3895,7 @@ export function ManagementReviewDashboard({ isEditMode = false, onExitEditMode }
                                 </div>
                               )}
                             </td>
-                            <td style={{ ...tdBase, textAlign: 'right', color: k.live ? '#e8f6ff' : NA_COLOR, fontWeight: 700, fontVariantNumeric: 'tabular-nums' }}>
+                            <td style={{ ...tdBase, textAlign: 'right', color: k.live ? (registryId === 'liq-operating' && (liquidity?.[registryId] ?? 0) < 0 ? '#ff6b7a' : '#e8f6ff') : NA_COLOR, fontWeight: 700, fontVariantNumeric: 'tabular-nums' }}>
                               {k.live ? k.v : (k.v && k.v !== '$0' ? k.v : 'Unavailable')}
                             </td>
                             <td style={{ ...tdBase, textAlign: 'right', color: deltaColor, fontWeight: 600, fontVariantNumeric: 'tabular-nums' }}>
