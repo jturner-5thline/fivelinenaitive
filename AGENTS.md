@@ -52,3 +52,4 @@
 - Lender pass detection gates senders in `_shared/lenderPassSender.ts` before any AI call, resolves lender/deal server-side and only inserts (skips known gmail_message_id); pass queue page is read-only — why: additive-only, legacy duplicate rows stay.
 
 - Pass reasons live in `src/lib/passReasons.ts` (list, paren-aware split, categories); `pass_reason` holds category labels only, the "Other" note goes to notes as "Pass reason: …" — why: chips, charts and MCP must agree without rewriting rows. Pass Reason charts count via `countPassReasonCategories`, no sample data or "Other" roll-up.
+- Insights debt-payment bars come from `src/lib/debtPaymentsSeries.ts`, which expands Finance schedules with `generateOccurrences`/`getOccurrenceAmount` and only reads — why: the chart must match the Finance cash flow page and never alter schedules.

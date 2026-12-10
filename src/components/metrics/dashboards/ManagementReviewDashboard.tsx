@@ -39,6 +39,8 @@ import type { Deal } from '@/types/deal';
 import { ResponsiveContainer, LineChart, Line, XAxis, YAxis, Tooltip as RTooltip, CartesianGrid, LabelList } from 'recharts';
 import { BarChart, Bar, ReferenceLine, ComposedChart } from 'recharts';
 import { useCompany } from '@/hooks/useCompany';
+import { computeDebtPaymentSeries, DEBT_PAYMENT_CATEGORY } from '@/lib/debtPaymentsSeries';
+import type { ScheduledCashFlow } from '@/components/cashflow/scheduledCashFlows';
 import { useAuth } from '@/contexts/AuthContext';
 import { ensureFinServPnlSnapshots } from '@/hooks/useFinServFinancialMetrics';
 import { buildBuckets, type Granularity } from '@/lib/insightsTimeRange';
@@ -669,41 +671,56 @@ function TtmDscrChart() {
   return <TtmDscrChartInner />;
 }
 
+const DEBT_PAYMENT_COLORS = [
+  'hsl(213,90%,70%)', '#21C3C2', '#f5c542', '#a78bfa', '#3de89a',
+  '#fb923c', '#f472b6', '#94a3b8', '#60a5fa', '#facc15',
+];
+
 function MonthlyDebtPaymentsChart() {
   const { reportingPeriod, timeframe } = useInsightsTimeframe();
+  const { company } = useCompany();
   const view: 'month' | 'quarter' =
     reportingPeriod?.view === 'quarter' ? 'quarter' : 'month';
   const anchorEnd = reportingPeriod?.end ?? timeframe.end;
 
-  const data = useMemo(() => {
-    if (!anchorEnd) return [] as { label: string; value: number }[];
-    const end = new Date(anchorEnd + 'T00:00:00');
-    if (view === 'quarter') {
-      const qEnd = endOfQuarter(end);
-      return Array.from({ length: 6 }, (_, i) => {
-        const d = endOfQuarter(subQuarters(qEnd, 5 - i));
-        const q = Math.floor(d.getMonth() / 3) + 1;
-        return { label: `Q${q} ${String(d.getFullYear()).slice(2)}`, value: 0 };
-      });
-    }
-    const mEnd = endOfMonth(end);
-    return Array.from({ length: 12 }, (_, i) => {
-      const d = endOfMonth(subMonths(mEnd, 11 - i));
-      return {
-        label: d.toLocaleString('en-US', { month: 'short', year: '2-digit' }),
-        value: 0,
-      };
-    });
-  }, [anchorEnd, view]);
+  // Read-only: the same loan payment schedules the Finance cash flow page uses.
+  const schedules = useQuery({
+    queryKey: ['insights-debt-payment-schedules', company?.id],
+    enabled: !!company?.id,
+    staleTime: 5 * 60 * 1000,
+    queryFn: async () => {
+      const { data, error } = await supabase
+        .from('scheduled_cash_flows' as any)
+        .select('*')
+        .eq('company_id', company!.id)
+        .eq('category', DEBT_PAYMENT_CATEGORY)
+        .eq('flow_type', 'cash_out');
+      if (error) throw error;
+      return (data as any as ScheduledCashFlow[]) || [];
+    },
+  });
+
+  const { rows, loans } = useMemo(
+    () => computeDebtPaymentSeries(schedules.data ?? [], anchorEnd, view),
+    [schedules.data, anchorEnd, view],
+  );
+
+  const status = schedules.isError
+    ? 'Could not load loan payments'
+    : schedules.isLoading
+      ? 'Loading…'
+      : loans.length === 0
+        ? 'No loan payments scheduled'
+        : null;
 
   return (
-    <div className="pt-1">
+    <div className="pt-1" data-testid="monthly-debt-payments-chart">
       <div className="mb-2 flex items-center justify-between">
         <span
           className="text-[11px] font-semibold uppercase tracking-wide text-muted-foreground cursor-help"
-          title="Total monthly debt service payments (principal + interest)"
+          title="Scheduled loan payments from the Finance cash flow page, stacked by loan"
         >
-          Monthly Debt Payments
+          {view === 'quarter' ? 'Quarterly Debt Payments' : 'Monthly Debt Payments'}
         </span>
         <span className="text-[10px] text-muted-foreground">
           {view === 'quarter' ? 'Quarterly' : 'Monthly'}
@@ -711,7 +728,7 @@ function MonthlyDebtPaymentsChart() {
       </div>
       <div className="relative h-[160px] w-full">
         <ResponsiveContainer width="100%" height="100%">
-          <BarChart data={data} margin={{ top: 4, right: 8, left: 0, bottom: 0 }}>
+          <BarChart data={rows} margin={{ top: 4, right: 8, left: 0, bottom: 0 }}>
             <CartesianGrid stroke="rgba(255,255,255,0.06)" vertical={false} />
             <XAxis
               dataKey="label"
@@ -731,15 +748,65 @@ function MonthlyDebtPaymentsChart() {
                 return `$${abs}`;
               }}
             />
-            <Bar dataKey="value" fill="hsl(213,90%,70%)" radius={[4, 4, 0, 0]} />
+            <RTooltip
+              cursor={{ fill: 'rgba(255,255,255,0.04)' }}
+              content={({ active, payload, label }: any) => {
+                if (!active || !payload || !payload.length) return null;
+                const row = payload[0]?.payload ?? {};
+                const fmt = (n: number) => `$${Math.round(n).toLocaleString('en-US')}`;
+                return (
+                  <div style={{ background: 'rgba(20,22,30,0.95)', border: '1px solid rgba(255,255,255,0.12)', borderRadius: 6, fontSize: 11, padding: '6px 8px', color: 'rgba(255,255,255,0.9)' }}>
+                    <div style={{ color: 'rgba(255,255,255,0.7)', marginBottom: 4 }}>{label}</div>
+                    {loans.filter((l) => Number(row[l]) > 0).map((l) => (
+                      <div key={l} style={{ display: 'flex', justifyContent: 'space-between', gap: 12 }}>
+                        <span>
+                          <span style={{ display: 'inline-block', width: 8, height: 8, borderRadius: 2, marginRight: 6, background: DEBT_PAYMENT_COLORS[loans.indexOf(l) % DEBT_PAYMENT_COLORS.length] }} />
+                          {l}
+                        </span>
+                        <span style={{ fontVariantNumeric: 'tabular-nums' }}>{fmt(Number(row[l]))}</span>
+                      </div>
+                    ))}
+                    <div style={{ display: 'flex', justifyContent: 'space-between', gap: 12, marginTop: 4, paddingTop: 4, borderTop: '1px solid rgba(255,255,255,0.12)', fontWeight: 600 }}>
+                      <span>Total</span>
+                      <span style={{ fontVariantNumeric: 'tabular-nums' }}>{fmt(Number(row.total) || 0)}</span>
+                    </div>
+                  </div>
+                );
+              }}
+            />
+            {loans.map((l, i) => (
+              <Bar
+                key={l}
+                dataKey={l}
+                stackId="debt"
+                fill={DEBT_PAYMENT_COLORS[i % DEBT_PAYMENT_COLORS.length]}
+                radius={i === loans.length - 1 ? [3, 3, 0, 0] : [0, 0, 0, 0]}
+                isAnimationActive={false}
+              />
+            ))}
           </BarChart>
         </ResponsiveContainer>
-        <div className="pointer-events-none absolute inset-0 flex items-center justify-center">
-          <span className="rounded-md bg-black/40 px-2 py-1 text-[11px] font-medium text-muted-foreground">
-            Coming soon
-          </span>
-        </div>
+        {status && (
+          <div className="pointer-events-none absolute inset-0 flex items-center justify-center">
+            <span className="rounded-md bg-black/40 px-2 py-1 text-[11px] font-medium text-muted-foreground">
+              {status}
+            </span>
+          </div>
+        )}
       </div>
+      {loans.length > 0 && (
+        <ul className="mt-2 flex flex-wrap gap-x-3 gap-y-1" aria-label="Loans">
+          {loans.map((l, i) => (
+            <li key={l} className="flex items-center gap-1.5 text-[10px] text-muted-foreground">
+              <span
+                className="inline-block h-2 w-2 rounded-sm"
+                style={{ background: DEBT_PAYMENT_COLORS[i % DEBT_PAYMENT_COLORS.length] }}
+              />
+              {l}
+            </li>
+          ))}
+        </ul>
+      )}
     </div>
   );
 }
