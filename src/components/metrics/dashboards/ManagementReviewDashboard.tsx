@@ -39,6 +39,15 @@ import type { Deal } from '@/types/deal';
 import { ResponsiveContainer, LineChart, Line, XAxis, YAxis, Tooltip as RTooltip, CartesianGrid, LabelList } from 'recharts';
 import { BarChart, Bar, ReferenceLine, ComposedChart } from 'recharts';
 import { useCompany } from '@/hooks/useCompany';
+import {
+  DEBT_RATING_BY_ACCOUNT,
+  LIAB_ROWS,
+  extractRowValue,
+  liabRowRealmIds,
+  liabRowSourceLabel,
+  type DebtRating,
+  type LiabRow,
+} from '@/lib/liabilityRows';
 import { computeDebtPaymentSeries, DEBT_PAYMENT_CATEGORY } from '@/lib/debtPaymentsSeries';
 import type { ScheduledCashFlow } from '@/components/cashflow/scheduledCashFlows';
 import { useAuth } from '@/contexts/AuthContext';
@@ -167,28 +176,6 @@ function barBorder(_color: string, _opts: { dim?: boolean } = {}) {
 // (5th Line Capital Advisors LLC realm) for the accounts we can wire today.
 // Rows without a mapped QBO account render em-dashes until sourced.
 // ============================================================================
-const LIAB_REALM_ADVISORS = '193514877331929'; // 5th Line Capital Advisors LLC
-const LIAB_REALM_CAPITAL = '123146077561874'; // 5th Line Capital, LLC
-
-interface LiabRow {
-  name: string;
-  // Direct QBO account lookup: match by exact `name` in the given realm.
-  qbo?: { realmId: string; accountName: string };
-  // Aggregate lookup: sum current_balance across all accounts in a realm
-  // whose account_type matches (used for the "Total for Credit Cards"
-  // balance sheet subtotal, which QBO derives from all Credit Card accounts).
-  qboAggregate?: { realmId: string; accountType: string };
-}
-
-const LIAB_ROWS: LiabRow[] = [
-  { name: 'SBA Loan', qbo: { realmId: LIAB_REALM_CAPITAL, accountName: 'SBA Loan 2 (IC)' } },
-  { name: 'Headway LOC', qbo: { realmId: LIAB_REALM_ADVISORS, accountName: 'Headway Capital Loan' } },
-  { name: 'AMEX LOC', qbo: { realmId: LIAB_REALM_CAPITAL, accountName: 'Amex Credit Line' } },
-  { name: 'M&T LOC', qbo: { realmId: LIAB_REALM_CAPITAL, accountName: 'M&T Line of Credit (96001)' } },
-  { name: 'Other Loans', qbo: { realmId: LIAB_REALM_CAPITAL, accountName: 'WAA Loan' } },
-  { name: "CC's (Est.)", qboAggregate: { realmId: LIAB_REALM_CAPITAL, accountType: 'Credit Card' } },
-];
-
 function formatLiabCurrency(val: number | null | undefined): string {
   if (val === null || val === undefined || isNaN(Number(val))) return '—';
   const num = Math.abs(Number(val));
@@ -205,60 +192,6 @@ function formatLiabCurrencyFull(val: number | null | undefined): string {
   return `$${num.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 }
 
-/**
- * Walk a QBO balance sheet report tree and return the numeric value found
- * for the first row matching `predicate`. Returns null if not found.
- *
- * QBO report_data shape:
- *   { Rows: { Row: [ { type: "Data", ColData: [{id,value:name},{value:"123.45"}] }
- *                  | { type: "Section", group, Header, Summary, Rows: {...} } ] } }
- */
-function walkBalanceSheetRows(
-  node: any,
-  predicate: (row: any) => number | null,
-): number | null {
-  if (!node || typeof node !== 'object') return null;
-  const direct = predicate(node);
-  if (direct !== null) return direct;
-  const rows = node?.Rows?.Row;
-  if (Array.isArray(rows)) {
-    for (const child of rows) {
-      const val = walkBalanceSheetRows(child, predicate);
-      if (val !== null) return val;
-    }
-  }
-  return null;
-}
-
-function extractDataRowValue(report: any, accountName: string): number | null {
-  return walkBalanceSheetRows(report, (row) => {
-    if (row?.type !== 'Data') return null;
-    const cols = row?.ColData;
-    if (!Array.isArray(cols) || cols.length < 2) return null;
-    if (cols[0]?.value !== accountName) return null;
-    const raw = cols[1]?.value;
-    if (raw === undefined || raw === null || raw === '') return null;
-    const num = Number(raw);
-    return isNaN(num) ? null : num;
-  });
-}
-
-function extractSectionTotal(report: any, group: string): number | null {
-  return walkBalanceSheetRows(report, (row) => {
-    if (row?.type !== 'Section' || row?.group !== group) return null;
-    const raw = row?.Summary?.ColData?.[1]?.value;
-    if (raw === undefined || raw === null || raw === '') return null;
-    const num = Number(raw);
-    return isNaN(num) ? null : num;
-  });
-}
-
-function extractRowValue(report: any, row: LiabRow): number | null {
-  if (row.qbo) return extractDataRowValue(report, row.qbo.accountName);
-  if (row.qboAggregate) return extractSectionTotal(report, 'CreditCards');
-  return null;
-}
-
 function priorEndFromTimeframeStart(startISO: string): string {
   const d = new Date(startISO + 'T00:00:00');
   d.setDate(d.getDate() - 1);
@@ -273,12 +206,12 @@ function priorEndFromTimeframeStart(startISO: string): string {
  * snapshots) plus period-over-period $ and % change.
  */
 function LiabilityHistoryDrilldownBody({ row }: { row: LiabRow }) {
-  const realmId = row.qbo?.realmId ?? row.qboAggregate?.realmId ?? null;
+  const realmIds = liabRowRealmIds(row);
 
   const { data: history = [], isLoading } = useQuery({
-    queryKey: ['liability-history', row.name, realmId],
+    queryKey: ['liability-history', row.name, realmIds.join(',')],
     queryFn: async () => {
-      if (!realmId) return [] as { label: string; asOf: string; value: number | null }[];
+      if (realmIds.length === 0) return [] as { label: string; asOf: string; value: number | null }[];
       // Build 12 trailing month-end anchors, ending with today's month.
       // Always show the last 12 months regardless of the currently selected
       // Insights timeframe (drilldown is intentionally longer-horizon).
@@ -301,21 +234,27 @@ function LiabilityHistoryDrilldownBody({ row }: { row: LiabRow }) {
       // Fetching fresh reports per anchor gives per-account balances that
       // exactly match what a user would see running the report in QBO today.
       const asOfDates = anchors.map((a) => iso(a.date));
-      const { data: fnData, error: fnError } = await supabase.functions.invoke(
-        'quickbooks-balance-history',
-        { body: { realmId, asOfDates, accounting_method: 'Accrual' } },
+      // One request per realm the row draws on; the row sums the same
+      // accounts here as in the table.
+      const byRealm = new Map<string, Map<string, any>>();
+      await Promise.all(
+        realmIds.map(async (realmId) => {
+          const { data: fnData, error: fnError } = await supabase.functions.invoke(
+            'quickbooks-balance-history',
+            { body: { realmId, asOfDates, accounting_method: 'Accrual' } },
+          );
+          if (fnError) throw fnError;
+          const results: Array<{ asOf: string; report: any | null }> = fnData?.results ?? [];
+          byRealm.set(realmId, new Map(results.map((r) => [r.asOf, r.report] as const)));
+        }),
       );
-      if (fnError) throw fnError;
-      const results: Array<{ asOf: string; report: any | null }> = fnData?.results ?? [];
-      const byDate = new Map(results.map((r) => [r.asOf, r.report] as const));
       return anchors.map((a) => {
         const anchorISO = iso(a.date);
-        const report = byDate.get(anchorISO) ?? null;
-        const value = report ? extractRowValue(report, row) : null;
+        const value = extractRowValue(row, (id) => byRealm.get(id)?.get(anchorISO) ?? null);
         return { label: a.label, asOf: anchorISO, value };
       });
     },
-    enabled: !!realmId,
+    enabled: realmIds.length > 0,
     staleTime: 5 * 60_000,
   });
 
@@ -438,9 +377,7 @@ function LiabilitiesDebtServiceTable({ onOpenDrilldown }: { onOpenDrilldown?: (r
   const currentAsOf = tf?.end ?? new Date().toISOString().slice(0, 10);
   const priorAsOf = tf?.start ? priorEndFromTimeframeStart(tf.start) : null;
 
-  const realmIds = Array.from(new Set(
-    LIAB_ROWS.map(r => r.qbo?.realmId ?? r.qboAggregate?.realmId).filter((r): r is string => !!r),
-  ));
+  const realmIds = Array.from(new Set(LIAB_ROWS.flatMap(liabRowRealmIds)));
 
   const { data: snapshots = {} } = useQuery({
     queryKey: ['liabilities-bs-snapshots', currentAsOf, priorAsOf, realmIds],
@@ -476,13 +413,10 @@ function LiabilitiesDebtServiceTable({ onOpenDrilldown }: { onOpenDrilldown?: (r
 
   // Roll-up totals for the header ("Total" pill in the top-left).
   // Liabilities polarity: an INCREASE in total is unfavorable (red).
-  const rowValues = LIAB_ROWS.map((row) => {
-    const realmId = row.qbo?.realmId ?? row.qboAggregate?.realmId;
-    const snap = realmId ? snapshots[realmId] : undefined;
-    const current = snap?.current ? extractRowValue(snap.current, row) : null;
-    const prior = snap?.prior ? extractRowValue(snap.prior, row) : null;
-    return { current, prior };
-  });
+  const rowValues = LIAB_ROWS.map((row) => ({
+    current: extractRowValue(row, (id) => snapshots[id]?.current ?? null),
+    prior: extractRowValue(row, (id) => snapshots[id]?.prior ?? null),
+  }));
   const totalCurrent = rowValues.reduce<number | null>(
     (acc, r) => (r.current === null ? acc : (acc ?? 0) + r.current),
     null,
@@ -538,11 +472,8 @@ function LiabilitiesDebtServiceTable({ onOpenDrilldown }: { onOpenDrilldown?: (r
         <div className="text-right">$ Change</div>
         <div className="text-right">% Change</div>
       </div>
-      {LIAB_ROWS.map((row) => {
-        const realmId = row.qbo?.realmId ?? row.qboAggregate?.realmId;
-        const snap = realmId ? snapshots[realmId] : undefined;
-        const current = snap?.current ? extractRowValue(snap.current, row) : null;
-        const prior = snap?.prior ? extractRowValue(snap.prior, row) : null;
+      {LIAB_ROWS.map((row, rowIndex) => {
+        const { current, prior } = rowValues[rowIndex];
         const delta = current !== null && prior !== null ? current - prior : null;
         const pct = delta !== null && prior !== null && prior > 0
           ? (delta / prior) * 100
@@ -554,7 +485,7 @@ function LiabilitiesDebtServiceTable({ onOpenDrilldown }: { onOpenDrilldown?: (r
           : delta > 0
             ? 'text-[#ff6b7a]'
             : 'text-[#3de89a]';
-        const clickable = !!onOpenDrilldown && !!realmId;
+        const clickable = !!onOpenDrilldown && liabRowRealmIds(row).length > 0;
         return (
           <button
             type="button"
@@ -648,15 +579,6 @@ type MonthBucket = { key: string; label: string; start: Date; end: Date };
 // account list above. Fetches historical balances via the
 // `quickbooks-balance-history` edge function, one call per realm.
 // ============================================================================
-type DebtRating = 'A' | 'B' | 'C';
-const DEBT_RATING_BY_ACCOUNT: Record<string, DebtRating> = {
-  'SBA Loan': 'A',
-  'M&T LOC': 'A',
-  'AMEX LOC': 'B',
-  'Other Loans': 'B',
-  'Headway LOC': 'C',
-  "CC's (Est.)": 'C',
-};
 const DEBT_RATING_COLORS: Record<DebtRating, string> = {
   A: '#3de89a', // green
   B: '#f5c542', // yellow
@@ -926,11 +848,7 @@ function DebtByRatingWidgetInner() {
     [],
   );
   const realmIds = useMemo(
-    () => Array.from(new Set(
-      ratedRows
-        .map((r) => r.qbo?.realmId ?? r.qboAggregate?.realmId)
-        .filter((id): id is string => !!id),
-    )),
+    () => Array.from(new Set(ratedRows.flatMap(liabRowRealmIds))),
     [ratedRows],
   );
 
@@ -957,9 +875,7 @@ function DebtByRatingWidgetInner() {
       return anchors.map((a) => {
         const totals: Record<DebtRating, number> = { A: 0, B: 0, C: 0 };
         for (const row of ratedRows) {
-          const realmId = row.qbo?.realmId ?? row.qboAggregate?.realmId;
-          const report = realmId ? byRealm.get(realmId)?.get(a.asOf) ?? null : null;
-          const val = report ? extractRowValue(report, row) : null;
+          const val = extractRowValue(row, (id) => byRealm.get(id)?.get(a.asOf) ?? null);
           if (val !== null && !isNaN(val)) {
             totals[DEBT_RATING_BY_ACCOUNT[row.name]] += Math.abs(val);
           }
@@ -4207,9 +4123,7 @@ export function ManagementReviewDashboard({ isEditMode = false, onExitEditMode }
                           selection: row.name,
                           periodLabel,
                           filters: [
-                            { label: 'Source', value: row.qbo
-                                ? `QuickBooks · ${row.qbo.accountName}`
-                                : `QuickBooks · Credit Cards (aggregate)` },
+                            { label: 'Source', value: `QuickBooks · ${liabRowSourceLabel(row)}` },
                             { label: 'Reporting period', value: periodLabel },
                           ],
                         },
