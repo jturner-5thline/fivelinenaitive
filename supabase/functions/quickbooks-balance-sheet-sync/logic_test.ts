@@ -1,5 +1,12 @@
 import { assertEquals } from "https://deno.land/std@0.224.0/assert/mod.ts";
-import { localDate, planBalanceSheetDates, previousMonthEnd } from "./logic.ts";
+import {
+  localDate,
+  monthEndOf,
+  needsAgingReport,
+  planBalanceSheetDates,
+  planCashFlowPeriods,
+  previousMonthEnd,
+} from "./logic.ts";
 
 Deno.test("local date follows the business time zone, not UTC", () => {
   // 04:36 UTC on Jan 1 is still Dec 31 in Chicago.
@@ -56,4 +63,45 @@ Deno.test("rows with missing or unreadable dates are ignored", () => {
     { period_end: "2026-12-10", synced_at: "not a date" },
   ]);
   assertEquals(plan, ["2026-11-30", "2026-12-10"]);
+});
+
+Deno.test("aging report is fetched unless one was stored in the last few hours", () => {
+  const now = new Date("2026-12-10T18:48:00Z");
+  assertEquals(needsAgingReport(now, []), true);
+  assertEquals(needsAgingReport(now, [{ synced_at: "2026-11-14T16:02:17Z" }]), true);
+  assertEquals(needsAgingReport(now, [{ synced_at: "2026-12-10T11:36:00Z" }]), true); // 7h old
+  assertEquals(needsAgingReport(now, [{ synced_at: "2026-12-10T15:00:00Z" }]), false);
+  assertEquals(needsAgingReport(now, [{ synced_at: null }, { synced_at: "not a date" }]), true);
+});
+
+Deno.test("month end of a date handles leap years and December", () => {
+  assertEquals(monthEndOf("2028-02-10"), "2028-02-29");
+  assertEquals(monthEndOf("2026-12-31"), "2026-12-31");
+});
+
+Deno.test("cash flow: fetch the closed month and today, both year-to-date", () => {
+  assertEquals(planCashFlowPeriods(new Date("2026-12-10T18:48:00Z"), []), [
+    { start_date: "2026-01-01", end_date: "2026-11-30" },
+    { start_date: "2026-01-01", end_date: "2026-12-10" },
+  ]);
+});
+
+Deno.test("cash flow: a period that is already stored is never fetched again", () => {
+  const plan = planCashFlowPeriods(new Date("2026-12-10T18:48:00Z"), [
+    { period_start: "2026-01-01", period_end: "2026-11-30" },
+    { period_start: "2026-01-01", period_end: "2026-12-10" },
+    { period_start: "2026-12-01", period_end: "2026-12-10" }, // different period, irrelevant
+  ]);
+  assertEquals(plan, []);
+});
+
+Deno.test("cash flow: the last day of a month waits for the next day's closed-month fetch", () => {
+  // 22:36 on Dec 31 locally: no fetch through today, November already stored.
+  const stored = [{ period_start: "2026-01-01", period_end: "2026-11-30" }];
+  assertEquals(planCashFlowPeriods(new Date("2027-01-01T04:36:00Z"), stored), []);
+  // 05:36 on Jan 1 locally: the full prior year, then the new year to date.
+  assertEquals(planCashFlowPeriods(new Date("2027-01-01T11:36:00Z"), stored), [
+    { start_date: "2026-01-01", end_date: "2026-12-31" },
+    { start_date: "2027-01-01", end_date: "2027-01-01" },
+  ]);
 });

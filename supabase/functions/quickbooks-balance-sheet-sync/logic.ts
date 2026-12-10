@@ -57,3 +57,63 @@ export function planBalanceSheetDates(
   if (!hasFreshToday) dates.push(today);
   return dates;
 }
+
+export interface StoredReportTime {
+  synced_at: string | null;
+}
+
+/**
+ * Aging reports are always "as of now" and carry no period, so one is fetched
+ * unless a copy was already stored in the last few hours.
+ */
+export function needsAgingReport(now: Date, stored: StoredReportTime[]): boolean {
+  const freshAfter = now.getTime() - MIN_REFRESH_HOURS * 3_600_000;
+  return !stored.some((row) => {
+    if (!row.synced_at) return false;
+    const syncedAt = new Date(row.synced_at).getTime();
+    return !Number.isNaN(syncedAt) && syncedAt >= freshAfter;
+  });
+}
+
+export interface CashFlowPeriod {
+  start_date: string;
+  end_date: string;
+}
+
+export interface StoredCashFlowPeriod {
+  period_start: string | null;
+  period_end: string | null;
+}
+
+/** Last day of the month `date` (YYYY-MM-DD) falls in. */
+export function monthEndOf(date: string): string {
+  const [year, month] = date.split("-").map(Number);
+  return new Date(Date.UTC(year, month, 0)).toISOString().slice(0, 10);
+}
+
+/**
+ * Year-to-date cash-flow periods to fetch now, oldest first. A period is
+ * fetched only when nothing is stored under it yet, because quickbooks-sync
+ * overwrites cash-flow buckets saved under the same period:
+ * - January 1 of the previous month-end's year through that month-end;
+ * - January 1 through today, except on the last day of a month, which is left
+ *   for the next day's month-end fetch so it holds the closed month.
+ */
+export function planCashFlowPeriods(
+  now: Date,
+  stored: StoredCashFlowPeriod[],
+  timeZone: string = BUSINESS_TIME_ZONE,
+): CashFlowPeriod[] {
+  const today = localDate(now, timeZone);
+  const monthEnd = previousMonthEnd(today);
+  const has = (p: CashFlowPeriod) =>
+    stored.some((row) => row.period_start === p.start_date && row.period_end === p.end_date);
+
+  const candidates: CashFlowPeriod[] = [
+    { start_date: `${monthEnd.slice(0, 4)}-01-01`, end_date: monthEnd },
+  ];
+  if (today !== monthEndOf(today)) {
+    candidates.push({ start_date: `${today.slice(0, 4)}-01-01`, end_date: today });
+  }
+  return candidates.filter((p) => !has(p));
+}

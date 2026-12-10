@@ -1,5 +1,6 @@
-// Stores a QuickBooks balance sheet for every connected realm: today's, and
-// the previous month-end once that month has closed. Runs on the managed
+// Stores QuickBooks reports for every connected realm: a balance sheet for
+// today and for the previous month-end once that month has closed, AR and AP
+// aging as of now, and year-to-date cash flow for the same two dates. Runs on the managed
 // `quickbooks-balance-sheet-daily` schedule; platform admins may run it by hand.
 // It only asks quickbooks-sync to add new report rows and never edits stored ones.
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2.49.4";
@@ -7,7 +8,13 @@ import { corsHeaders } from "npm:@supabase/supabase-js@2/cors";
 import { z } from "npm:zod@3.23.8";
 import { authenticateCronRequest } from "../_shared/cron-auth.ts";
 import { requireInternal } from "../_shared/requestAuth.ts";
-import { localDate, planBalanceSheetDates, previousMonthEnd } from "./logic.ts";
+import {
+  localDate,
+  needsAgingReport,
+  planBalanceSheetDates,
+  planCashFlowPeriods,
+  previousMonthEnd,
+} from "./logic.ts";
 
 const SUPABASE_URL = Deno.env.get("SUPABASE_URL")!;
 const SUPABASE_SERVICE_ROLE_KEY = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!;
@@ -46,34 +53,108 @@ Deno.serve(async (req) => {
       .select("user_id, realm_id, company_id");
     if (tokenError) throw tokenError;
 
-    const storedFor = async (realmId: string) => {
-      const { data, error } = await supabase
-        .from("quickbooks_reports")
-        .select("period_end, synced_at")
-        .eq("realm_id", realmId)
-        .eq("report_type", "balance_sheet")
-        .in("period_end", [today, monthEnd]);
-      if (error) throw error;
-      return data ?? [];
+    type Task = {
+      report: "balance_sheet" | "ar_aging" | "ap_aging" | "cash_flow";
+      start_date?: string;
+      end_date?: string;
     };
 
-    const realms: Array<Record<string, unknown>> = [];
+    const reportRows = (realmId: string, reportType: Task["report"]) =>
+      supabase
+        .from("quickbooks_reports")
+        .select("period_start, period_end, synced_at")
+        .eq("realm_id", realmId)
+        .eq("report_type", reportType);
+
+    const planFor = async (realmId: string): Promise<Task[]> => {
+      const tasks: Task[] = [];
+
+      const bs = await reportRows(realmId, "balance_sheet").in("period_end", [today, monthEnd]);
+      if (bs.error) throw bs.error;
+      for (const date of planBalanceSheetDates(now, bs.data ?? [])) {
+        tasks.push({ report: "balance_sheet", start_date: date, end_date: date });
+      }
+
+      for (const report of ["ar_aging", "ap_aging"] as const) {
+        const latest = await reportRows(realmId, report).order("synced_at", { ascending: false }).limit(1);
+        if (latest.error) throw latest.error;
+        if (needsAgingReport(now, latest.data ?? [])) tasks.push({ report });
+      }
+
+      // A cash-flow period counts as stored when either table holds it.
+      const candidates = planCashFlowPeriods(now, []);
+      const ends = candidates.map((p) => p.end_date);
+      if (ends.length) {
+        const [reports, buckets] = await Promise.all([
+          reportRows(realmId, "cash_flow").in("period_end", ends),
+          supabase
+            .from("qbo_cashflow_snapshots")
+            .select("period_start, period_end")
+            .eq("realm_id", realmId)
+            .in("period_end", ends),
+        ]);
+        if (reports.error) throw reports.error;
+        if (buckets.error) throw buckets.error;
+        for (const period of planCashFlowPeriods(now, [...(reports.data ?? []), ...(buckets.data ?? [])])) {
+          tasks.push({ report: "cash_flow", ...period });
+        }
+      }
+      return tasks;
+    };
+
+    const label = (task: Task) =>
+      task.report === "cash_flow"
+        ? `cash_flow ${task.start_date}..${task.end_date}`
+        : task.end_date
+          ? `${task.report} ${task.end_date}`
+          : task.report;
+
+    // quickbooks-sync reports success even when a row was not saved, so
+    // confirm rows newer than this run exist.
+    const confirmStored = async (realmId: string, task: Task): Promise<string | null> => {
+      let query = supabase
+        .from("quickbooks_reports")
+        .select("id", { count: "exact", head: true })
+        .eq("realm_id", realmId)
+        .eq("report_type", task.report)
+        .gte("synced_at", now.toISOString());
+      if (task.report === "balance_sheet") query = query.eq("period_end", task.end_date!);
+      if (task.report === "cash_flow") {
+        query = query.eq("period_start", task.start_date!).eq("period_end", task.end_date!);
+      }
+      const { count, error } = await query;
+      if (error || !count) return error?.message ?? "no row stored";
+      if (task.report !== "cash_flow") return null;
+
+      const buckets = await supabase
+        .from("qbo_cashflow_snapshots")
+        .select("id", { count: "exact", head: true })
+        .eq("realm_id", realmId)
+        .eq("period_start", task.start_date!)
+        .eq("period_end", task.end_date!);
+      if (buckets.error || !buckets.count) return buckets.error?.message ?? "no monthly cash-flow rows stored";
+      return null;
+    };
+
     const seen = new Set<string>();
-
-    for (const token of tokens ?? []) {
-      if (!token.realm_id || !token.user_id || seen.has(token.realm_id)) continue;
+    const connected = (tokens ?? []).filter((token) => {
+      if (!token.realm_id || !token.user_id || seen.has(token.realm_id)) return false;
       seen.add(token.realm_id);
-      const entry: Record<string, unknown> = { realm_id: token.realm_id };
-      realms.push(entry);
+      return true;
+    });
 
+    // Realms run side by side (QuickBooks limits are per realm); reports for
+    // one realm run one after another.
+    const realms = await Promise.all(connected.map(async (token) => {
+      const entry: Record<string, unknown> = { realm_id: token.realm_id };
       try {
-        const planned = planBalanceSheetDates(now, await storedFor(token.realm_id));
-        entry.planned = planned;
-        if (dryRun) continue;
+        const tasks = await planFor(token.realm_id);
+        entry.planned = tasks.map(label);
+        if (dryRun) return entry;
 
         const stored: string[] = [];
-        const failed: Array<{ period_end: string; error: string }> = [];
-        for (const periodEnd of planned) {
+        const failed: Array<{ report: string; error: string }> = [];
+        for (const task of tasks) {
           const res = await fetch(`${SUPABASE_URL}/functions/v1/quickbooks-sync`, {
             method: "POST",
             headers: {
@@ -82,39 +163,29 @@ Deno.serve(async (req) => {
               "x-sync-user-id": token.user_id,
             },
             body: JSON.stringify({
-              syncType: "balance_sheet",
+              syncType: task.report,
               realmId: token.realm_id,
               ...(token.company_id ? { company_id: token.company_id } : {}),
-              start_date: periodEnd,
-              end_date: periodEnd,
+              ...(task.start_date ? { start_date: task.start_date, end_date: task.end_date } : {}),
+              ...(task.report === "cash_flow" ? { accounting_method: "Accrual" } : {}),
             }),
           });
           const text = await res.text();
           if (!res.ok) {
-            failed.push({ period_end: periodEnd, error: `HTTP ${res.status}: ${text.slice(0, 200)}` });
+            failed.push({ report: label(task), error: `HTTP ${res.status}: ${text.slice(0, 200)}` });
             continue;
           }
-          // quickbooks-sync reports success even when the row was not saved,
-          // so confirm a row newer than this run exists.
-          const { count, error } = await supabase
-            .from("quickbooks_reports")
-            .select("id", { count: "exact", head: true })
-            .eq("realm_id", token.realm_id)
-            .eq("report_type", "balance_sheet")
-            .eq("period_end", periodEnd)
-            .gte("synced_at", now.toISOString());
-          if (error || !count) {
-            failed.push({ period_end: periodEnd, error: error?.message ?? "no row stored" });
-          } else {
-            stored.push(periodEnd);
-          }
+          const problem = await confirmStored(token.realm_id, task);
+          if (problem) failed.push({ report: label(task), error: problem });
+          else stored.push(label(task));
         }
         entry.stored = stored;
         if (failed.length) entry.failed = failed;
       } catch (e) {
         entry.error = e instanceof Error ? e.message : String(e);
       }
-    }
+      return entry;
+    }));
 
     const failures = realms.filter((r) => r.error || r.failed).length;
     const summary = { ok: failures === 0, dry_run: dryRun, today, month_end: monthEnd, realms };
