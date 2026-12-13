@@ -1,5 +1,6 @@
 import { defineTool } from "@lovable.dev/mcp-js";
 import { z } from "zod";
+import { isChannelPartnerMissing } from "../../crm/companyReuse";
 import { supabaseForUser, requireAuth, textResult, errorResult, withStageLabels, resolveStageInput } from "../supabase";
 import { describeSourcedVia, parseSourcedVia, sourcedViaInput, sourcedViaMatchInput, sourcedViaOrExpression } from "../sourcedVia";
 
@@ -85,7 +86,12 @@ export default defineTool({
 
     const { data, error, count } = await q;
     if (error) return errorResult(error.message);
-    const rows = await withStageLabels(sb, (data ?? []) as unknown as { stage?: string; pipeline_id?: string }[]);
+    const labelled = await withStageLabels(sb, (data ?? []) as unknown as { stage?: string; pipeline_id?: string }[]);
+    // Flag deals marked Channel Partner that do not say which partner (only when both columns were selected).
+    const rows = labelled.map((r) => {
+      const d = r as { sourced_via?: string | null; channel_partner_id?: string | null };
+      return "sourced_via" in d && "channel_partner_id" in d ? { ...r, channel_partner_missing: isChannelPartnerMissing(d) } : r;
+    });
 
     const breakdown = new Map<string, { pipeline_id: string | null; pipeline_name: string | null; deals: number }>();
     for (const r of rows) {

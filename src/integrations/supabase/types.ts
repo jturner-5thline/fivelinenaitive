@@ -32332,11 +32332,30 @@ export type Database = {
         }
         Returns: string
       }
+      crm_auto_link_deal_company: {
+        Args: { p_crm_company_id: string; p_deal_id: string; p_reason?: string }
+        Returns: Json
+      }
       crm_company_domain_candidates: {
         Args: { p_domain: string; p_org: string }
         Returns: string[]
       }
+      crm_company_match_reason: { Args: { p_company: string }; Returns: string }
+      crm_find_existing_company: {
+        Args: {
+          p_domain?: string
+          p_name: string
+          p_org?: string
+          p_website?: string
+        }
+        Returns: Json
+      }
       crm_jsonb_blank: { Args: { x: Json }; Returns: boolean }
+      crm_link_health: { Args: { p_limit?: number }; Returns: Json }
+      crm_link_health_directory: {
+        Args: { p_limit: number; p_org: string }
+        Returns: Json
+      }
       crm_norm_company_name: { Args: { p: string }; Returns: string }
       crm_norm_domain: { Args: { p: string }; Returns: string }
       deal_fiscal_bucket: {

@@ -1,5 +1,6 @@
 import { useQuery, useInfiniteQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { supabase } from '@/integrations/supabase/client';
+import { findOrCreateCompany, type CompanyInput } from '@/lib/crm/companyReuse';
 import { useAuth } from '@/contexts/AuthContext';
 import { useCompany } from '@/hooks/useCompany';
 import { toast } from 'sonner';
@@ -310,17 +311,18 @@ export function useCreateCrmCompany() {
 
   return useMutation({
     mutationFn: async (input: Partial<CrmCompany>) => {
-      const { data, error } = await supabase
-        .from('crm_companies')
-        .insert({ ...input, created_by: user?.id, org_company_id: company?.id } as any)
-        .select()
-        .single();
-      if (error) throw error;
-      return data;
+      // Reuse the workspace company with the same domain or name instead of adding a duplicate.
+      const { company: saved, reused_existing } = await findOrCreateCompany(
+        supabase,
+        input as CompanyInput,
+        { userId: user?.id, orgId: company?.id },
+      );
+      return { ...saved, reused_existing } as unknown as CrmCompany & { reused_existing: boolean };
     },
-    onSuccess: () => {
+    onSuccess: (saved) => {
       queryClient.invalidateQueries({ queryKey: ['crm-companies'] });
-      toast.success('Company created');
+      if (saved.reused_existing) toast.info(`"${saved.name}" already exists, so it was reused instead of adding a duplicate`);
+      else toast.success('Company created');
     },
     onError: (err: any) => toast.error(err.message || 'Failed to create company'),
   });

@@ -81,3 +81,38 @@ describe("update_deal target pipeline", () => {
     expect(tool.inputSchema.pipeline_id.safeParse(pipeline_id).success).toBe(true);
   });
 });
+describe("update_deal source and intro links", () => {
+  const CONTACT = "44444444-4444-4444-8444-444444444444";
+  const tableMocks = (opts: { contactFound: boolean; update: ReturnType<typeof vi.fn> }) => (table: string) => {
+    if (table === "contacts") return { select: () => ({ eq: () => ({ eq: () => ({ maybeSingle: async () => ({ data: opts.contactFound ? { id: CONTACT } : null, error: null }) }) }) }) };
+    if (table === "company_settings") return { select: () => ({ eq: () => ({ maybeSingle: async () => ({ data: { deal_sourced_via_options: ["Referral", "Channel Partner"] }, error: null }) }) }) };
+    return {
+      select: () => ({ eq: () => ({ maybeSingle: async () => ({ data: { id: deal_id, company_id: "ws-1", sourced_via: "Channel Partner", channel_partner_id: null }, error: null }) }) }),
+      update: opts.update,
+    };
+  };
+  const okUpdate = () => vi.fn(() => ({ eq: () => ({ select: () => ({ maybeSingle: async () => ({ data: { id: deal_id }, error: null }) }) }) }));
+  it("rejects an intro contact from another workspace without writing", async () => {
+    const update = okUpdate();
+    from.mockImplementation(tableMocks({ contactFound: false, update }));
+    const res = (await invoke({ deal_id, referred_by_contact_id: CONTACT })) as { isError: boolean; message: string };
+    expect(res.isError).toBe(true);
+    expect(res.message).toContain("referred_by_contact_id: contact not found in this deal's workspace");
+    expect(update).not.toHaveBeenCalled();
+  });
+  it("rejects a Sourced Via value that is not a workspace option", async () => {
+    const update = okUpdate();
+    from.mockImplementation(tableMocks({ contactFound: true, update }));
+    const res = (await invoke({ deal_id, sourced_via: "Carrier pigeon" })) as { isError: boolean; message: string };
+    expect(res.message).toContain("is not a Sourced Via option");
+    expect(update).not.toHaveBeenCalled();
+  });
+  it("corrects Sourced Via to the stored option label and sets the intro contact, and flags a missing partner", async () => {
+    const update = okUpdate();
+    from.mockImplementation(tableMocks({ contactFound: true, update }));
+    vi.mocked(withStageLabels).mockImplementation(async (_sb, rows) => rows as never);
+    const res = (await invoke({ deal_id, sourced_via: "channel partner", referred_by_contact_id: CONTACT })) as { data: { channel_partner_missing: boolean } };
+    expect(update).toHaveBeenCalledWith({ sourced_via: "Channel Partner", referred_by_contact_id: CONTACT });
+    expect(res.data.channel_partner_missing).toBe(true);
+  });
+});

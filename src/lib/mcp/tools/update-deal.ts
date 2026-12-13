@@ -2,17 +2,18 @@ import { defineTool } from "@lovable.dev/mcp-js";
 import { z } from "zod";
 import { supabaseForUser, requireAuth, textResult, errorResult, withStageLabels, resolveStageInput } from "../supabase";
 import { writeDealStatusNote } from "../statusNotes";
-import { dealOptionList, distressedFieldsIn, validateDealOption } from "../dealFieldOptions";
+import { dealOptionList, distressedFieldsIn, loadDealSettings, validateDealOption } from "../dealFieldOptions";
 import { closestMatches } from "../fieldOptions";
 import { loadWorkspaceDealTypes } from "../dealTypeFilter";
 import { applyDealTypeChanges, planDealTypeChange, resolveDealTypeList, dealTypeListSchema, dealTypeUpdatesSchema, runBulkDealTypeUpdate } from "../dealTypeWrites";
 import { parseStoredDealTypes } from "../dealTypeFilter";
+import { isChannelPartnerMissing } from "../../crm/companyReuse";
 
 export default defineTool({
   name: "update_deal",
   title: "Update deal",
   description:
-    "Update a deal's stage and/or high-level fields (value, closing_date, deal_owner, manager, narrative, is_flagged, flag_notes, notes = the Status Note box, replaced). Optional deal_type sets the Deal Type (array of ids or labels from list_field_options deals.deal_type, case-insensitive; unknown values are rejected with the valid list); deal_type_mode replace (default) stores exactly that list ([] clears), add merges into the current types; the old and new values are written to the deal activity and audit log and the response returns deal_type as an array of ids (use bulk_set_deal_types for many deals). Bulk through this tool: pass deal_type_updates (array or JSON string of up to 200 { deal_id, deal_type, mode }) to run the same operation as bulk_set_deal_types; dry_run then defaults to TRUE, the top-level deal_id is ignored (pass the first deal's id), only Deal Types change and every other argument is ignored, and the result is the compact bulk result (summary counts plus one short row per item: deal_id, company, old_deal_type, new_deal_type, status, error), or counts plus failed rows with response_mode summary. response_mode summary on a normal single-deal call returns only id, company, pipeline_name, stage_label, deal_type and deal_type_change instead of the whole record (full, the default). Optional channel_partner_id links (or with null, unlinks) the channel partner that brought the deal. Optional crm_company_id links an accessible CRM company in the same workspace, with atomic MCP deal activity and no-op identical retries. Optional pipeline_id requires stage (id or display label) from the accessible target pipeline in the same workspace; pipeline and stage update atomically with history and activity. Only fields you pass are changed; omitted new fields retain existing behavior. Distressed Debt deals also accept dd_sale_type, dd_total_debt, dd_default_status, dd_asking_price, dd_arr, dd_net_retention, dd_ebitda, dd_months_of_cash and success_fee_percent (Our Fee; null clears; all rejected on deals outside that pipeline; each change is written to the deal audit log). Returns the updated deal with crm_company_id, pipeline_id, pipeline_name, stage and stage_label. Requires user approval.",
+    "Update a deal's stage and/or high-level fields (value, closing_date, deal_owner, manager, narrative, is_flagged, flag_notes, notes = the Status Note box, replaced). Optional deal_type sets the Deal Type (array of ids or labels from list_field_options deals.deal_type, case-insensitive; unknown values are rejected with the valid list); deal_type_mode replace (default) stores exactly that list ([] clears), add merges into the current types; the old and new values are written to the deal activity and audit log and the response returns deal_type as an array of ids (use bulk_set_deal_types for many deals). Bulk through this tool: pass deal_type_updates (array or JSON string of up to 200 { deal_id, deal_type, mode }) to run the same operation as bulk_set_deal_types; dry_run then defaults to TRUE, the top-level deal_id is ignored (pass the first deal's id), only Deal Types change and every other argument is ignored, and the result is the compact bulk result (summary counts plus one short row per item: deal_id, company, old_deal_type, new_deal_type, status, error), or counts plus failed rows with response_mode summary. response_mode summary on a normal single-deal call returns only id, company, pipeline_name, stage_label, deal_type and deal_type_change instead of the whole record (full, the default). Optional channel_partner_id links (or with null, unlinks) the channel partner that brought the deal; when the deal has no intro person yet, the partner's primary contact becomes referred_by_contact_id and the partner's company becomes referred_by_crm_company_id (recorded in the deal audit log as automatic). Optional sourced_via corrects the lead source (workspace Sourced Via option, case-insensitive; e.g. a deal mislabeled Referral can be set to Channel Partner), referred_by_contact_id / referral_source_contact_id set or fix the person who made the intro (a contact in the deal's workspace; null clears) and referred_by sets or clears the referral source display name (deals with a referred_by name count in Referral Source tiers); each of these changes is written to the deal audit log with old and new values. The returned deal carries channel_partner_missing: true when Sourced Via is Channel Partner but no partner is linked. Optional crm_company_id links an accessible CRM company in the same workspace, with atomic MCP deal activity and no-op identical retries. Optional pipeline_id requires stage (id or display label) from the accessible target pipeline in the same workspace; pipeline and stage update atomically with history and activity. Only fields you pass are changed; omitted new fields retain existing behavior. Distressed Debt deals also accept dd_sale_type, dd_total_debt, dd_default_status, dd_asking_price, dd_arr, dd_net_retention, dd_ebitda, dd_months_of_cash and success_fee_percent (Our Fee; null clears; all rejected on deals outside that pipeline; each change is written to the deal audit log). Returns the updated deal with crm_company_id, pipeline_id, pipeline_name, stage and stage_label. Requires user approval.",
   inputSchema: {
     deal_id: z.string().uuid(),
     crm_company_id: z.string().uuid().optional().describe("Accessible CRM company UUID in this deal's workspace; only sets deals.crm_company_id."),
@@ -36,6 +37,10 @@ export default defineTool({
     dd_ebitda: z.number().min(-1e12).max(1e12).nullable().optional().describe("EBITDA / Burn in dollars; negative = cash burn."),
     dd_months_of_cash: z.number().min(0).max(1000).nullable().optional().describe("Months of Cash."),
     channel_partner_id: z.string().uuid().nullable().optional().describe("Channel partner that brought the deal (list_channel_partners), same workspace; null clears. Does not change sourced_via."),
+    sourced_via: z.string().trim().min(1).max(120).optional().describe("Sourced Via (list_field_options deals.sourced_via), case-insensitive. Audited."),
+    referred_by_contact_id: z.string().uuid().nullable().optional().describe("Contact who made the intro; must be in the deal's workspace. null clears."),
+    referral_source_contact_id: z.string().uuid().nullable().optional().describe("Referral source contact; must be in the deal's workspace. null clears."),
+    referred_by: z.string().trim().max(200).nullable().optional().describe("Referral source display name; null clears it (the deal then no longer counts in Referral Source tiers)."),
     deal_type: dealTypeListSchema.optional().describe('Deal Type ids or labels, e.g. ["abl","Growth Capital"]. Replaces the deal\'s types unless deal_type_mode is "add"; [] with "replace" clears. Omit to leave unchanged.'),
     deal_type_mode: z.enum(["replace", "add"]).optional().describe('"replace" (default) or "add" (merge without duplicates). Only with deal_type.'),
     success_fee_percent: z.number().min(0).max(100).nullable().optional().describe("Our Fee in percentage points (3 = 3%). Distressed Debt deals only; null clears; logged in the deal audit log."),
@@ -88,8 +93,10 @@ export default defineTool({
       } catch (e) { return e instanceof Error ? e.message : String(e); }
     };
     // Adds the resulting Deal Type (array of ids) to the returned deal when deal_type was passed.
-    const withDealType = <T extends Record<string, unknown>>(row: T): T =>
-      typeChange ? { ...row, deal_type: typeChange.ids, deal_type_change: { status: typeChange.changed ? "changed" : "no_change", ...(typeChange.note ? { note: typeChange.note } : {}) } } : row;
+    const withDealType = <T extends Record<string, unknown>>(row0: T): T & { channel_partner_missing?: boolean } => {
+      const row = "sourced_via" in row0 && "channel_partner_id" in row0 ? { ...row0, channel_partner_missing: isChannelPartnerMissing(row0 as { sourced_via?: string | null; channel_partner_id?: string | null }) } : row0;
+      return typeChange ? { ...row, deal_type: typeChange.ids, deal_type_change: { status: typeChange.changed ? "changed" : "no_change", ...(typeChange.note ? { note: typeChange.note } : {}) } } : row;
+    };
     // Final response: the whole deal ("full", default) or the short summary row.
     const finish = async (row: Record<string, unknown>) => {
       const full = withDealType(row);
@@ -132,16 +139,38 @@ export default defineTool({
     }
     const typeErr = await saveDealType();
     if (typeErr) return errorResult(`Deal Type was not saved, and nothing else was changed: ${typeErr}`);
-    // Channel partner link: its own caller-scoped update, because the pipeline / company routines accept a fixed field list.
-    if (patch.channel_partner_id !== undefined) {
-      const partnerId = patch.channel_partner_id as string | null;
-      delete patch.channel_partner_id;
-      if (partnerId) {
-        const { data: cp, error } = await sb.from("channel_partners").select("id").eq("id", partnerId).maybeSingle();
+    // Source and intro links (channel partner, Sourced Via, intro contacts, referral name): one caller-scoped
+    // update of their own, because the pipeline / company routines accept a fixed field list. The deals
+    // audit trigger records every change; the partner trigger fills the intro person when it is empty.
+    const linkKeys = ["channel_partner_id", "sourced_via", "referred_by_contact_id", "referral_source_contact_id", "referred_by"] as const;
+    const linkPatch: Record<string, unknown> = {};
+    for (const k of linkKeys) if (patch[k] !== undefined) { linkPatch[k] = patch[k]; delete patch[k]; }
+    if (Object.keys(linkPatch).length) {
+      const { data: current, error: curErr } = await sb.from("deals").select("company_id").eq("id", deal_id).maybeSingle();
+      if (curErr) return errorResult(curErr.message);
+      if (!current) return errorResult("Deal not found or you do not have permission to update it.");
+      const workspaceId = (current as { company_id?: string | null }).company_id ?? null;
+      if (typeof linkPatch.channel_partner_id === "string") {
+        const { data: cp, error } = await sb.from("channel_partners").select("id").eq("id", linkPatch.channel_partner_id).maybeSingle();
         if (error) return errorResult(error.message);
         if (!cp) return errorResult("Channel partner not found in your workspace (see list_channel_partners).");
       }
-      const { data: saved, error } = await sb.from("deals").update({ channel_partner_id: partnerId }).eq("id", deal_id).select("id").maybeSingle();
+      for (const k of ["referred_by_contact_id", "referral_source_contact_id"] as const) {
+        if (typeof linkPatch[k] !== "string") continue;
+        let cq = sb.from("contacts").select("id").eq("id", linkPatch[k] as string);
+        if (workspaceId) cq = cq.eq("org_company_id", workspaceId);
+        const { data: c, error } = await cq.maybeSingle();
+        if (error) return errorResult(error.message);
+        if (!c) return errorResult(`${k}: contact not found in this deal's workspace (see search_contacts).`);
+      }
+      if (typeof linkPatch.sourced_via === "string") {
+        let options: string[];
+        try { options = dealOptionList("sourced_via", await loadDealSettings(sb, workspaceId)).values; } catch (e) { return errorResult(e instanceof Error ? e.message : String(e)); }
+        const match = options.find((o) => o.toLowerCase() === (linkPatch.sourced_via as string).toLowerCase());
+        if (!match) return errorResult(`sourced_via: "${linkPatch.sourced_via}" is not a Sourced Via option. Allowed: ${options.join(", ")}.`);
+        linkPatch.sourced_via = match;
+      }
+      const { data: saved, error } = await sb.from("deals").update(linkPatch).eq("id", deal_id).select("id").maybeSingle();
       if (error) return errorResult(error.message);
       if (!saved) return errorResult("Deal not found or you do not have permission to update it.");
     }

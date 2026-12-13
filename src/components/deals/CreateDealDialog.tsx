@@ -61,6 +61,7 @@ import { MultiContactPickerField } from '@/components/contacts/MultiContactPicke
 import { supabase } from '@/integrations/supabase/client';
 import { ChannelPartnerSelect } from '@/components/partners/ChannelPartnerSelect';
 import { isChannelPartnerSource } from '@/lib/channelPartnerDisplay';
+import { ensureDealCompany } from '@/lib/crm/companyReuse';
 
 export interface CreateDealInitialValues {
   dealName?: string;
@@ -404,6 +405,12 @@ export function CreateDealDialog({ trigger, open: controlledOpen, onOpenChange, 
         if (channelPartnerId && isChannelPartnerSource(sourcedVia)) {
           const { error: partnerErr } = await supabase.from('deals').update({ channel_partner_id: channelPartnerId }).eq('id', newDeal.id);
           if (partnerErr) toast.error('Deal created, but the channel partner could not be linked');
+        }
+        // Every new deal gets a client company: reuse the one with this name, else create it.
+        try {
+          await ensureDealCompany(supabase, { id: newDeal.id, name: companyNameVisual.trim() || dealName }, { userId: user?.id, orgId: company?.id });
+        } catch (companyErr) {
+          console.warn('[CreateDealDialog] failed to link the client company', companyErr);
         }
         // Link any additional selected contacts to the new deal via the
         // contact_deals junction so the deal carries the full multi-contact

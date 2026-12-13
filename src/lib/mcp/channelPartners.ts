@@ -1,6 +1,7 @@
 /** Channel Partner (BD page) reads shared by the channel partner MCP tools. */
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { CHANNEL_PARTNER_STAGES } from "./fieldOptions";
+import { isMissingPrimaryContact } from "../crm/companyReuse";
 
 export const STAGE_LABELS: Record<string, string> = { prospect: "Prospect", nurturing: "Nurturing", trial: "Trial", engaged: "Engaged" };
 export { CHANNEL_PARTNER_STAGES };
@@ -80,7 +81,7 @@ export async function loadPartnerRelated(sb: SupabaseClient, partner: { id: stri
   }));
   const today = todayIso();
   const open_tasks = ((tasksRes.data ?? []) as Array<Record<string, unknown> & { due_date: string | null }>).map((t) => ({ ...t, overdue: !!t.due_date && t.due_date < today }));
-  return { contacts, open_tasks, deals: (dealsRes.data ?? []) as Array<{ id: string; company: string | null; stage: string | null; pipeline_id: string | null; value: number | null; status: string | null; sourced_via: string | null; created_at: string }> };
+  return { contacts, contact_count: contacts.length, missing_primary_contact: isMissingPrimaryContact(contacts), open_tasks, deals: (dealsRes.data ?? []) as Array<{ id: string; company: string | null; stage: string | null; pipeline_id: string | null; value: number | null; status: string | null; sourced_via: string | null; created_at: string }> };
 }
 
 export const PARTNER_SELECT = "id, company_id, crm_company_id, stage, owner_user_id, created_by, created_at, updated_at, crm_companies(name, domain)";

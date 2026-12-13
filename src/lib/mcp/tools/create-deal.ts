@@ -2,6 +2,7 @@ import { defineTool } from "@lovable.dev/mcp-js";
 import { z } from "zod";
 import { supabaseForUser, requireAuth, textResult, errorResult, withStageLabels } from "../supabase";
 import { callerCompanyId } from "../channelPartners";
+import { ensureDealCompany, findExistingCompany, isChannelPartnerMissing } from "../../crm/companyReuse";
 import { DATABASE_SIDE_EFFECTS, prepareCreateDeal, runPostCreateEffects, type CreateDealInput } from "../dealCreate";
 
 const uuid = z.string().uuid();
@@ -33,12 +34,12 @@ export default defineTool({
     notes: z.string().trim().min(1).max(2000).optional().describe("Initial Status Note (the form requires one)."),
     narrative: z.string().max(20000).optional(),
     referred_by: text(200).optional().describe("Referral source display name (filled from referred_by_contact_id when omitted)."),
-    referred_by_contact_id: uuid.optional().describe("CRM contact who referred the deal."),
+    referred_by_contact_id: uuid.optional().describe("CRM contact who referred the deal / made the intro. When omitted and channel_partner_id is given, defaults to that partner's primary contact (and referred_by_crm_company_id to the partner's company)."),
     referred_by_crm_company_id: uuid.optional(),
     referral_source_id: uuid.optional(),
     referral_source_contact_id: uuid.optional(),
     channel_partner_id: uuid.optional().describe("Channel partner that brought the deal (list_channel_partners). Defaults sourced_via to Channel Partner when sourced_via is omitted."),
-    crm_company_id: uuid.optional().describe("CRM company to link (same workspace)."),
+    crm_company_id: uuid.optional().describe("CRM company to link (same workspace). When omitted, the client company is found by company_url domain, then by the deal name, and created only when nothing matches; see client_company in the result."),
     company_url: text(500).optional(),
     contact: text(200).optional().describe("Primary contact name (defaults to the first client contact)."),
     contact_info: text(300).optional(),
@@ -148,8 +149,17 @@ export default defineTool({
         database_side_effects: DATABASE_SIDE_EFFECTS,
       };
       if (res.idempotent_replay || dryRun || !deal) {
+        // Preview of the client company step: which company would be reused, or that one would be created.
+        let clientCompanyPlan: Record<string, unknown> | undefined;
+        if (dryRun && !res.idempotent_replay && deal && !deal.crm_company_id) {
+          const match = await findExistingCompany(sb, { name: input.company, website_url: input.company_url ?? null, orgId: companyId });
+          clientCompanyPlan = match
+            ? { action: "link_existing", reused_existing: true, crm_company_id: match.id, company_name: match.name, matched_on: match.matched_on }
+            : { action: "create_and_link", reused_existing: false, company_name: input.company };
+        }
         return textResult({
           ...base,
+          ...(clientCompanyPlan ? { client_company_planned: clientCompanyPlan } : {}),
           ...(dryRun && !res.idempotent_replay ? {
             note: "Preview only: the deal was built inside a transaction and rolled back, so nothing was saved and no emails, webhooks, workflows or follow-ups were queued. The id and timestamps are illustrative.",
             post_create_effects_planned: ["user activity log", "new_deal workflows", "HubSpot deal sync", "Outstanding Items (Active Pipeline deal-type rounds)", "data-room checklist", "Outstanding Items (deal-type or Standard Checklist; Distressed Debt deals get only their Needs List + Q&A)", "Demo-tenant funding-source seed (Demo Access only)"],
@@ -157,12 +167,22 @@ export default defineTool({
         }, { created: false, dry_run: dryRun, idempotent_replay: !!res.idempotent_replay, deal_id: (deal?.id as string) ?? (res.deal_id as string) ?? null });
       }
       const effects = await runPostCreateEffects(sb, userId, companyId, deal, prepared.dealTypes);
+      // Every new deal gets a client company: reuse the one matching the website or name, else create it.
+      let clientCompany: Record<string, unknown> | null = null;
+      if (!deal.crm_company_id) {
+        try {
+          clientCompany = await ensureDealCompany(sb, { id: deal.id as string, name: deal.company as string, website: input.company_url ?? null }, { userId, orgId: companyId });
+        } catch (e) {
+          clientCompany = { status: "failed", error: e instanceof Error ? e.message : String(e) };
+        }
+      }
       const { data: fresh } = await sb.from("deals").select("*").eq("id", deal.id as string).maybeSingle();
       const [labeled] = await withStageLabels(sb, [(fresh ?? deal) as { stage?: string | null; pipeline_id?: string | null }]);
       const failed = effects.filter((e) => e.status === "failed");
       return textResult({
         ...base,
-        deal: labeled,
+        deal: { ...labeled, channel_partner_missing: isChannelPartnerMissing(labeled as { sourced_via?: string | null; channel_partner_id?: string | null }) },
+        ...(clientCompany ? { client_company: clientCompany } : {}),
         post_create_effects: effects,
         ...(failed.length ? { partial_failure: `The deal was created, but ${failed.length} follow-on step(s) failed; the deal was kept. See post_create_effects.` } : {}),
       }, { created: true, dry_run: false, deal_id: deal.id as string, failed_effects: failed.length });

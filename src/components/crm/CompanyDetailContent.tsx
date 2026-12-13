@@ -1,4 +1,5 @@
 import { useEngagementsBy } from '@/hooks/useLenderEngagements';
+import { parseAdditionalDomains } from '@/lib/crm/companyReuse';
 import { useState, useEffect, useRef } from 'react';
 import { useNavigate } from 'react-router-dom';
 import {
@@ -601,6 +602,14 @@ export function CompanyDetailContent({ companyId, headerExtra, hideBackButton, o
                   )}
                   {!snapshotFields.isDisabled('domain') && (
                     <EditableKV label="Website" value={company.domain} link onSave={(v) => handleQuickUpdate('domain', v)} />
+                  )}
+                  {!snapshotFields.isDisabled('domain') && (
+                    <EditableKV
+                      label="Other domains"
+                      placeholder="e.g. second-domain.com, third-domain.com"
+                      value={((company as any).additional_domains ?? []).join(', ')}
+                      onSave={(v) => handleQuickUpdate('additional_domains', parseAdditionalDomains(v, company.domain))}
+                    />
                   )}
                   {!snapshotFields.isDisabled('linkedin_url') && (
                   <EditableKV

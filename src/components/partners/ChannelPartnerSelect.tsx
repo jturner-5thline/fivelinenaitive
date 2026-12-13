@@ -5,6 +5,8 @@ import { supabase } from '@/integrations/supabase/client';
 import { useCompany } from '@/hooks/useCompany';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { isChannelPartnerSource } from '@/lib/channelPartnerDisplay';
+import { isChannelPartnerMissing } from '@/lib/crm/companyReuse';
+import { AlertTriangle } from 'lucide-react';
 
 type Option = { id: string; name: string };
 const NONE = '__none__';
@@ -75,6 +77,11 @@ export function DealChannelPartnerField({ dealId, sourcedVia }: { dealId: string
     <div className="flex flex-col gap-1 mt-2">
       <span className="text-muted-foreground text-xs font-medium">Channel Partner</span>
       <ChannelPartnerSelect value={partnerId} onChange={save} disabled={isLoading} />
+      {!isLoading && isChannelPartnerMissing({ sourced_via: sourcedVia, channel_partner_id: partnerId }) && (
+        <p role="alert" className="flex items-center gap-1 text-xs font-medium text-amber-400">
+          <AlertTriangle className="h-3.5 w-3.5 shrink-0" aria-hidden /> Pick the channel partner
+        </p>
+      )}
     </div>
   );
 }

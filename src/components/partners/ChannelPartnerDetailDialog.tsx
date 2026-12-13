@@ -89,6 +89,7 @@ export function ChannelPartnerDetailDialog({ partnerId, crmCompanyId, name, onOp
     setSavingContact(null);
     if (error) { toast.error('Could not save the contact setting'); return; }
     await queryClient.invalidateQueries({ queryKey: flagsKey });
+    queryClient.invalidateQueries({ queryKey: ['channel_partners'] });
   };
 
   const { data: openTasks = [], isLoading: tasksLoading } = useQuery({

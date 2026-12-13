@@ -136,7 +136,8 @@ describe("create_deal tool", () => {
     expect(rpc.mock.calls[0][1].p_row).toMatchObject({ dd_sale_type: "Note Sale", dd_ebitda: -250000 });
     expect(JSON.stringify(dd.warnings)).not.toContain("No deal_type");
     const std = (await invoke({ company: "Acme", pipeline_id: ACTIVE }) as { data: { warnings: string[] } }).data;
-    expect(rpc.mock.calls[1][1].p_milestones).toHaveLength(1);
+    const creates = rpc.mock.calls.filter((c) => c[0] === "mcp_create_deal");
+    expect(creates[1][1].p_milestones).toHaveLength(1);
     expect(JSON.stringify(std.warnings)).toContain("No deal_type");
   });
   it("ignores deal_type for the Distressed Debt checklists", async () => {
@@ -160,5 +161,30 @@ describe("create_deal tool", () => {
     expect(rpc.mock.calls[0][1]).toMatchObject({ p_dry_run: false, p_idempotency_key: "k2" });
     expect(runPostCreateEffects).toHaveBeenCalledTimes(1);
     expect(res.data.post_create_effects).toBeDefined();
+  });
+
+  it("previews the client company step: reuses a matching company, otherwise plans to create one", async () => {
+    rpc.mockImplementation(async (fn: string, args: Record<string, unknown>) => fn === "crm_find_existing_company"
+      ? { data: { id: "co-1", name: "Acme", domain: "acme.com", matched_on: "domain" }, error: null }
+      : { data: { created: false, dry_run: true, deal: { id: "new-deal", ...(args.p_row as object) } }, error: null });
+    const reuse = (await invoke({ company: "Acme Inc", pipeline_id: ACTIVE, company_url: "https://acme.com" }) as { data: { client_company_planned: Record<string, unknown> } }).data;
+    expect(reuse.client_company_planned).toMatchObject({ action: "link_existing", reused_existing: true, crm_company_id: "co-1" });
+    expect(rpc.mock.calls.some((c) => c[0] === "crm_auto_link_deal_company")).toBe(false);
+    rpc.mockImplementation(async (fn: string, args: Record<string, unknown>) => fn === "crm_find_existing_company"
+      ? { data: null, error: null }
+      : { data: { created: false, dry_run: true, deal: { id: "new-deal", ...(args.p_row as object) } }, error: null });
+    const create = (await invoke({ company: "Brand New", pipeline_id: ACTIVE }) as { data: { client_company_planned: Record<string, unknown> } }).data;
+    expect(create.client_company_planned).toMatchObject({ action: "create_and_link", reused_existing: false });
+  });
+  it("links the matching client company after a real create when crm_company_id was not passed", async () => {
+    rpc.mockImplementation(async (fn: string, args: Record<string, unknown>) => {
+      if (fn === "crm_find_existing_company") return { data: { id: "co-1", name: "Acme", domain: null, matched_on: "name" }, error: null };
+      if (fn === "crm_auto_link_deal_company") return { data: { linked: true, crm_company_id: "co-1" }, error: null };
+      return { data: { created: true, dry_run: false, deal: { id: "new-deal", ...(args.p_row as object) } }, error: null };
+    });
+    tables.crm_companies = [{ id: "co-1", name: "Acme" }];
+    const res = (await invoke({ company: "Acme", pipeline_id: ACTIVE, dry_run: false }) as { data: { client_company: Record<string, unknown> } }).data;
+    expect(res.client_company).toMatchObject({ status: "linked", crm_company_id: "co-1", reused_existing: true });
+    expect(rpc).toHaveBeenCalledWith("crm_auto_link_deal_company", expect.objectContaining({ p_deal_id: "new-deal", p_crm_company_id: "co-1" }));
   });
 });

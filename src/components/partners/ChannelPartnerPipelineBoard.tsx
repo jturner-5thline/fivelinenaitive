@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { DndContext, DragOverlay, PointerSensor, useDraggable, useDroppable, useSensor, useSensors, pointerWithin, type DragEndEvent, type DragStartEvent } from '@dnd-kit/core';
-import { Plus, Building2, Trash2 } from 'lucide-react';
+import { Plus, Building2, Trash2, AlertTriangle } from 'lucide-react';
 import { toast } from 'sonner';
 import { supabase } from '@/integrations/supabase/client';
 import { useAuth } from '@/contexts/AuthContext';
@@ -18,11 +18,12 @@ import { cn } from '@/lib/utils';
 import { ChannelPartnerDetailDialog } from './ChannelPartnerDetailDialog';
 import { useChannelPartnerSignals, type ChannelPartnerSignal } from '@/hooks/useChannelPartnerSignals';
 import { lastContactLabel, nextCheckInLabel } from '@/lib/channelPartnerDisplay';
+import { findOrCreateCompany, isMissingPrimaryContact } from '@/lib/crm/companyReuse';
 
 const norm = (s: string) => s.trim().toLowerCase();
 const STAGE_KEYS = new Set<string>(CHANNEL_PARTNER_STAGES.map(s => s.key));
 
-type Row = { id: string; stage: string; owner_user_id: string | null; crm_company_id: string; name: string };
+type Row = { id: string; stage: string; owner_user_id: string | null; crm_company_id: string; name: string; missingPrimary: boolean };
 type CompanyHit = { id: string; name: string; domain: string | null };
 
 const cardClass = 'rounded-md border border-[rgba(126,184,247,0.22)] bg-[#0b1226] px-2.5 py-2';
@@ -33,6 +34,11 @@ function CardBody({ r, ownerLabel, signal }: { r: Row; ownerLabel: string; signa
     <>
       <p className="text-xs font-medium text-foreground leading-tight truncate">{r.name}</p>
       <p className="text-[10px] text-muted-foreground truncate mt-0.5">{ownerLabel}</p>
+      {r.missingPrimary && (
+        <p className="mt-1 flex items-center gap-1 text-[10px] font-medium text-amber-400" title="Open the partner and mark one of its contacts as primary">
+          <AlertTriangle className="h-3 w-3 shrink-0" aria-hidden /> No primary contact
+        </p>
+      )}
       <dl className="mt-1.5 space-y-0.5 text-[10px]">
         <div className="flex items-baseline justify-between gap-2">
           <dt className="text-muted-foreground shrink-0">Next check-in</dt>
@@ -134,15 +140,12 @@ function AddChannelPartnerDialog({ open, onOpenChange, existing }: { open: boole
   };
 
   const createAndAdd = () => run(async () => {
-    const { data, error } = await supabase
-      .from('crm_companies')
-      .insert({ name: q.trim(), company_type: 'partner', created_by: user?.id ?? null, org_company_id: company!.id } as never)
-      .select('id')
-      .single();
-    if (error) throw error;
+    // Reuse a company with the same name instead of creating a duplicate.
+    const { company: found } = await findOrCreateCompany(supabase, { name: q.trim(), company_type: 'partner' }, { userId: user?.id ?? null, orgId: company!.id, select: 'id, name' });
+    if (existing.has(found.id)) throw new Error(`${found.name} is already a channel partner`);
     queryClient.invalidateQueries({ queryKey: ['crm-companies'] });
     queryClient.invalidateQueries({ queryKey: ['crm-companies-infinite'] });
-    await add((data as { id: string }).id);
+    await add(found.id);
   });
 
   const exact = hits.some(h => norm(h.name) === norm(q));
@@ -197,11 +200,12 @@ export function ChannelPartnerPipelineBoard({ search = '', searchSlot, toggleSlo
     queryFn: async () => {
       const { data, error } = await supabase
         .from('channel_partners')
-        .select('id, stage, owner_user_id, crm_company_id, crm_companies(name)')
+        .select('id, stage, owner_user_id, crm_company_id, crm_companies(name), channel_partner_contacts(is_primary)')
         .eq('company_id', company!.id);
       if (error) throw error;
-      return ((data ?? []) as Array<Omit<Row, 'name'> & { crm_companies: { name: string } | null }>).map(r => ({
+      return ((data ?? []) as unknown as Array<Omit<Row, 'name' | 'missingPrimary'> & { crm_companies: { name: string } | null; channel_partner_contacts: Array<{ is_primary: boolean }> | null }>).map(r => ({
         id: r.id, stage: r.stage, owner_user_id: r.owner_user_id, crm_company_id: r.crm_company_id, name: r.crm_companies?.name ?? 'Unknown company',
+        missingPrimary: isMissingPrimaryContact(r.channel_partner_contacts ?? []),
       })) as Row[];
     },
   });

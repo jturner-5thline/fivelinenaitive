@@ -19,6 +19,14 @@ describe("connector tool catalog", () => {
     const updateDeal = catalog.tools.find((t) => t.name === "update_deal");
     expect(Object.keys(updateDeal?.inputSchema ?? {})).toEqual(expect.arrayContaining(["deal_type", "deal_type_mode", "deal_type_updates", "dry_run", "response_mode"]));
   });
+  it("registers the link health tool and the deal source / intro arguments", () => {
+    expect(names).toContain("get_crm_link_health");
+    const args = (name: string) => Object.keys(catalog.tools.find((t) => t.name === name)?.inputSchema ?? {});
+    expect(args("update_deal")).toEqual(expect.arrayContaining(["sourced_via", "referred_by_contact_id", "referral_source_contact_id", "channel_partner_id"]));
+    expect(args("create_deal")).toEqual(expect.arrayContaining(["referred_by_contact_id", "referral_source_contact_id", "channel_partner_id", "crm_company_id"]));
+    expect(args("create_channel_partner")).toEqual(expect.arrayContaining(["crm_company_id", "company_name", "domain"]));
+    expect(args("update_company")).toContain("additional_domains");
+  });
   it("only names registered tools in the instructions", () => {
     const verbs = "get|list|add|create|update|delete|bulk|write|log|search|upsert|recalculate|manage|set|remove|link|unlink|complete|merge|query|refresh|reorder|describe";
     const mentioned = Array.from(new Set(catalog.instructions.match(new RegExp(`\\b(?:${verbs})_[a-z_]+\\b`, "g")) ?? []));
