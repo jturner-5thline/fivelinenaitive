@@ -187,6 +187,12 @@ export async function prepareCreateDeal(sb: SupabaseClient, userId: string, inpu
     if (!c) errors.push({ field: "referred_by_contact_id", value: row.referred_by_contact_id, message: "Contact not found in your workspace." });
     else if (row.referred_by === undefined) row.referred_by = contactName(c);
   }
+  if (typeof row.referred_by_crm_company_id === "string") {
+    const { data: company, error } = await sb.from("crm_companies").select("id")
+      .eq("id", row.referred_by_crm_company_id).eq("org_company_id", companyId).maybeSingle();
+    if (error) throw new Error(error.message);
+    if (!company) errors.push({ field: "referred_by_crm_company_id", value: row.referred_by_crm_company_id, message: "Company not found in your workspace." });
+  }
   // Form: a prefilled referral source defaults Sourced Via to "Referral".
   if (row.sourced_via === undefined && (row.referred_by || row.referred_by_contact_id)) {
     const options = dealOptionList("sourced_via", settings).values;

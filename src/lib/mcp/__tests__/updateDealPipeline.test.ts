@@ -116,3 +116,35 @@ describe("update_deal source and intro links", () => {
     expect(res.data.channel_partner_missing).toBe(true);
   });
 });
+
+
+describe("update_deal referring company", () => {
+  const company = "55555555-5555-4555-8555-555555555555";
+  const query = (found: boolean) => {
+    const update = vi.fn().mockReturnThis();
+    const b = { select: vi.fn().mockReturnThis(), eq: vi.fn().mockReturnThis(), update,
+      maybeSingle: vi.fn(async () => ({ data: { id: deal_id, company_id: "ws-1" }, error: null })) };
+    from.mockImplementation((table: string) => table === "crm_companies"
+      ? { ...b, maybeSingle: vi.fn(async () => ({ data: found ? { id: company } : null, error: null })) } : b);
+    vi.mocked(withStageLabels).mockImplementation(async (_sb, rows) => rows as never);
+    return b;
+  };
+  it("validates and saves a same-workspace company", async () => {
+    const b = query(true);
+    await invoke({ deal_id, referred_by_crm_company_id: company });
+    expect(b.eq).toHaveBeenCalledWith("org_company_id", "ws-1");
+    expect(b.update).toHaveBeenCalledWith({ referred_by_crm_company_id: company });
+  });
+  it("rejects another workspace company without writing", async () => {
+    const b = query(false);
+    expect(await invoke({ deal_id, referred_by_crm_company_id: company })).toMatchObject({ isError: true, message: expect.stringContaining("company not found in this deal's workspace") });
+    expect(b.update).not.toHaveBeenCalled();
+  });
+  it("allows an explicit null clear without a company lookup", async () => {
+    const b = query(true);
+    expect(tool.inputSchema.referred_by_crm_company_id.safeParse(null).success).toBe(true);
+    await invoke({ deal_id, referred_by_crm_company_id: null });
+    expect(b.update).toHaveBeenCalledWith({ referred_by_crm_company_id: null });
+    expect(from).not.toHaveBeenCalledWith("crm_companies");
+  });
+});

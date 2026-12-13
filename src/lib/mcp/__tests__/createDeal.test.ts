@@ -188,3 +188,24 @@ describe("create_deal tool", () => {
     expect(rpc).toHaveBeenCalledWith("crm_auto_link_deal_company", expect.objectContaining({ p_deal_id: "new-deal", p_crm_company_id: "co-1" }));
   });
 });
+
+
+describe("create_deal referring company", () => {
+  const id = "55555555-5555-4555-8555-555555555555";
+  it("accepts a workspace company and passes it to the audited create", async () => {
+    tables.crm_companies = [{ id, org_company_id: COMPANY }];
+    await invoke({ company: "Acme", referred_by_crm_company_id: id });
+    expect(rpc).toHaveBeenCalledWith("mcp_create_deal", expect.objectContaining({ p_row: expect.objectContaining({ referred_by_crm_company_id: id }) }));
+  });
+  it("rejects a company in another workspace without writing", async () => {
+    tables.crm_companies = [{ id, org_company_id: USER }];
+    const body = parse(await invoke({ company: "Acme", referred_by_crm_company_id: id }));
+    expect(body.field_errors).toEqual(expect.arrayContaining([expect.objectContaining({ field: "referred_by_crm_company_id" })]));
+    expect(rpc).not.toHaveBeenCalled();
+  });
+  it("accepts null and leaves automatic defaults to the transactional create", async () => {
+    expect(tool.inputSchema.referred_by_crm_company_id.safeParse(null).success).toBe(true);
+    await invoke({ company: "Acme", referred_by_crm_company_id: null });
+    expect(rpc).toHaveBeenCalledWith("mcp_create_deal", expect.objectContaining({ p_row: expect.objectContaining({ referred_by_crm_company_id: null }) }));
+  });
+});

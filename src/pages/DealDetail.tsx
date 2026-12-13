@@ -956,6 +956,7 @@ export default function DealDetail() {
           isFlagged: dbDeal.is_flagged || false,
           flagNotes: dbDeal.flag_notes || undefined,
           referredBy: toReferrer(dbDeal.referred_by),
+          referralSourceContactId: dbDeal.referral_source_contact_id || dbDeal.referred_by_contact_id || null,
           lender: dealLenders[0]?.name || '',
           value: Number(dbDeal.value),
           totalFee: Number(dbDeal.total_fee || 0),

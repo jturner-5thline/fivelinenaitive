@@ -1,3 +1,4 @@
+import { dealReferralContactFields } from '@/lib/deals/referralContactFields';
 import { DISTRESSED_FIELDS, mapDistressedFieldsFromRow } from '@/config/pipelineFieldSchemas';
 import { useState, useEffect, useCallback, useRef } from 'react';
 import { supabase } from '@/integrations/supabase/client';
@@ -256,7 +257,7 @@ export function useDealsDatabase() {
       isFlagged: dbDeal.is_flagged || false,
       flagNotes: dbDeal.flag_notes || undefined,
       referredBy: toReferrer(dbDeal.referred_by),
-      referralSourceContactId: (dbDeal as any).referral_source_contact_id || null,
+      referralSourceContactId: (dbDeal as any).referral_source_contact_id || (dbDeal as any).referred_by_contact_id || null,
       lender: dedupedDealLenders[0]?.name || '',
       value: Number(dbDeal.value),
       totalFee: Number(dbDeal.total_fee || 0),
@@ -528,6 +529,7 @@ export function useDealsDatabase() {
           manager: dealData.manager || null,
           deal_owner: dealData.dealOwner || null,
           referred_by: dealData.referredBy?.name || null,
+          ...dealReferralContactFields(dealData.referralSourceContactId || dealData.referredBy?.id),
           notes: dealData.notes || null,
           notes_updated_at: dealData.notes ? new Date().toISOString() : null,
           narrative: dealData.narrative || null,
@@ -794,7 +796,7 @@ export function useDealsDatabase() {
         dbUpdates.referred_by = updates.referredBy?.name ?? null;
       }
       if (Object.prototype.hasOwnProperty.call(updates, 'referralSourceContactId')) {
-        dbUpdates.referral_source_contact_id = (updates as any).referralSourceContactId ?? null;
+        Object.assign(dbUpdates, dealReferralContactFields(updates.referralSourceContactId));
       }
       if (updates.dealTypes !== undefined) {
         dbUpdates.deal_type = updates.dealTypes.length > 0 ? JSON.stringify(updates.dealTypes) : null;

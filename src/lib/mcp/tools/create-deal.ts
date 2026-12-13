@@ -35,7 +35,7 @@ export default defineTool({
     narrative: z.string().max(20000).optional(),
     referred_by: text(200).optional().describe("Referral source display name (filled from referred_by_contact_id when omitted)."),
     referred_by_contact_id: uuid.optional().describe("CRM contact who referred the deal / made the intro. When omitted and channel_partner_id is given, defaults to that partner's primary contact (and referred_by_crm_company_id to the partner's company)."),
-    referred_by_crm_company_id: uuid.optional(),
+    referred_by_crm_company_id: uuid.nullable().optional().describe("Referring CRM company in the same workspace; null leaves it empty unless an intro contact supplies a company. When omitted, defaults to the intro contact’s company for any Sourced Via."),
     referral_source_id: uuid.optional(),
     referral_source_contact_id: uuid.optional(),
     channel_partner_id: uuid.optional().describe("Channel partner that brought the deal (list_channel_partners). Defaults sourced_via to Channel Partner when sourced_via is omitted."),

@@ -218,3 +218,10 @@
 ## Connector calendar failures (401 Invalid token)
 - [x] calendar-meetings-all verifies the token signature (deployed); connector errors now carry the real status and message. Tests pass.
 - [ ] Publish and retry from Claude: confirm list_calendar_meetings and the meetings tile for 2026-08..11, then report old vs new totals for 2026-08..10 — needs a connector sign-in, not available here.
+
+## CRM referral-company follow-up
+- [x] Add validated nullable connector referral-company fields and shared form/trigger defaults.
+- [x] Extend link-health reporting and backfill 2 deals (Slab, Dandelion Energy), with automatic audit rows and no outbound notices. Zero eligible deals remain; the 16 open health findings have contacts with no company.
+- [x] 437 connector/form-mapping tests and rolled-back authenticated database assertions passed; desktop 1280×1800 and phone 390×844 selection/reload verified with intercepted saves. Catalog regenerated (192 tools), automatic build and connector lint passed; form lint counts unchanged from HEAD (306 errors, 21 warnings).
+- [x] Broader suite: 1252 passed, 19 failures in untouched files (same pre-existing failures); no dependencies or code removed.
+- [ ] Publish updated MCP schema and form changes — requires user publication; published UI and real connector writes remain unverified.
