@@ -1,6 +1,7 @@
 import { defineTool } from "@lovable.dev/mcp-js";
 import { z } from "zod";
 import { isChannelPartnerMissing } from "../../crm/companyReuse";
+import { presentDealRow } from "../dealFieldOptions";
 import { supabaseForUser, requireAuth, textResult, errorResult, assertDealAccess, withStageLabels } from "../supabase";
 
 function contactName(contact: {
@@ -257,7 +258,7 @@ export default defineTool({
     }
 
     return textResult({
-      deal: { ...dealWithLabels, qualifiers: qualifiersRes.data, channel_partner_missing: isChannelPartnerMissing(dealWithLabels as { sourced_via?: string | null; channel_partner_id?: string | null }) },
+      deal: { ...presentDealRow(dealWithLabels as Record<string, unknown>), qualifiers: qualifiersRes.data, channel_partner_missing: isChannelPartnerMissing(dealWithLabels as { sourced_via?: string | null; channel_partner_id?: string | null }) },
       qualifiers: qualifiersRes.data,
       client_contacts: clientContacts,
       crm_company: companyRes.data ?? null,

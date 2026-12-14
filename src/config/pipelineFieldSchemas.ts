@@ -25,7 +25,9 @@ export type PipelineFieldType =
   | 'date'
   | 'select'
   | 'multi-select'
-  | 'switch';
+  | 'switch'
+  /** A CRM contact picked from the workspace; the stored value is the contact id. */
+  | 'contact';
 
 export interface PipelineFieldDef {
   /** camelCase key on the `Deal` object (also the prop name we read/write). */
@@ -49,6 +51,8 @@ export interface PipelineSchema {
   sectionLabel: string;
   /** Show sectionLabel as a heading above the fields. */
   showSectionLabel?: boolean;
+  /** Lay fields out label-above-control in field order (fits the narrow deal panel). */
+  stacked?: boolean;
   fields: PipelineFieldDef[];
 }
 
@@ -100,7 +104,9 @@ export const DISTRESSED_SALE_TYPES = ['Note Sale', 'Article 9 Auction', 'Recap',
 export const DISTRESSED_DEFAULT_STATUSES = ['Current', 'In Default', 'Forbearance / Waiver'] as const;
 /** Our Fee (success fee %) a new Distressed Debt deal starts with. */
 export const DISTRESSED_DEFAULT_FEE_PERCENT = 3;
-export const DISTRESSED_DEAL_SIZE_LABEL = 'Deal Size (Loan Balance)';
+/** Deal Size (`value`) is called Total Claim on Distressed Debt deals. */
+export const DISTRESSED_DEAL_SIZE_LABEL = 'Total Claim';
+export const DISTRESSED_EXPECTED_FEE_LABEL = 'Expected Fee';
 export const DISTRESSED_FEE_LABEL = 'Our Fee';
 
 export interface DistressedFieldDef extends PipelineFieldDef {
@@ -113,7 +119,7 @@ export interface DistressedFieldDef extends PipelineFieldDef {
  * the deal page, create form, list columns and the connector.
  */
 export const DISTRESSED_FIELDS: readonly DistressedFieldDef[] = [
-  { key: 'ddSaleType', dbColumn: 'dd_sale_type', label: 'Sale Type', type: 'select', options: DISTRESSED_SALE_TYPES, column: 'left' },
+  { key: 'ddSaleType', dbColumn: 'dd_sale_types', label: 'Sale Type', type: 'multi-select', options: DISTRESSED_SALE_TYPES, column: 'full' },
   { key: 'ddTotalDebt', dbColumn: 'dd_total_debt', label: 'Total Debt', type: 'currency', column: 'right' },
   { key: 'ddDefaultStatus', dbColumn: 'dd_default_status', label: 'Default Status', type: 'select', options: DISTRESSED_DEFAULT_STATUSES, column: 'left' },
   { key: 'ddAskingPrice', dbColumn: 'dd_asking_price', label: 'Asking Price / Expected Recovery', type: 'currency', column: 'right' },
@@ -121,14 +127,32 @@ export const DISTRESSED_FIELDS: readonly DistressedFieldDef[] = [
   { key: 'ddNetRetention', dbColumn: 'dd_net_retention', label: 'Net Retention', type: 'percent', column: 'right' },
   { key: 'ddEbitda', dbColumn: 'dd_ebitda', label: 'EBITDA / Burn', type: 'currency', allowNegative: true, helperText: 'Negative = cash burn', column: 'left' },
   { key: 'ddMonthsOfCash', dbColumn: 'dd_months_of_cash', label: 'Months of Cash', type: 'number', column: 'right' },
+  { key: 'ddPrincipal', dbColumn: 'dd_principal', label: 'Principal', type: 'currency', column: 'left' },
+  { key: 'ddExpectedPrice', dbColumn: 'dd_expected_price', label: 'Expected Price', type: 'currency', helperText: 'Our Fee is charged on this', column: 'right' },
+  { key: 'ddCreditBid', dbColumn: 'dd_credit_bid', label: 'Lender Credit Bid', type: 'currency', helperText: 'Used for the fee when there is no Expected Price', column: 'left' },
+  { key: 'ddBidDeadline', dbColumn: 'dd_bid_deadline', label: 'Bid Deadline', type: 'date', column: 'right' },
+  { key: 'ddAuctionDate', dbColumn: 'dd_auction_date', label: 'Auction Date', type: 'date', column: 'left' },
+  { key: 'ddCloseDeadline', dbColumn: 'dd_close_deadline', label: 'Close Deadline', type: 'date', column: 'right' },
+  { key: 'ddIntermediaryName', dbColumn: 'dd_intermediary_name', label: 'Sale Agent', type: 'text', column: 'left' },
+  { key: 'ddIntermediaryContactId', dbColumn: 'dd_intermediary_contact_id', label: 'Sale Agent Contact', type: 'contact', column: 'right' },
 ];
+export type DistressedFieldValue = string | number | string[] | null;
+/** A stored Sale Type as a list: the list column, or the retired single value as a one-item list. */
+export function normalizeSaleTypes(value: unknown): string[] | null {
+  const list = Array.isArray(value) ? value : typeof value === 'string' ? [value] : [];
+  const out = [...new Set(list.map((v) => String(v ?? '').trim()).filter(Boolean))];
+  return out.length ? out : null;
+}
 /** Reads the Distressed Debt fields from a `deals` row into Deal (camelCase) keys. */
-export function mapDistressedFieldsFromRow(row: Record<string, unknown> | null | undefined): Record<string, string | number | null> {
-  const out: Record<string, string | number | null> = {};
+export function mapDistressedFieldsFromRow(row: Record<string, unknown> | null | undefined): Record<string, DistressedFieldValue> {
+  const out: Record<string, DistressedFieldValue> = {};
   for (const f of DISTRESSED_FIELDS) {
     const v = row?.[f.dbColumn];
-    if (v === null || v === undefined || v === '') out[f.key] = null;
-    else out[f.key] = f.type === 'select' ? String(v) : Number(v);
+    if (f.type === 'multi-select') out[f.key] = normalizeSaleTypes(v ?? (f.dbColumn === 'dd_sale_types' ? row?.dd_sale_type : null));
+    else if (v === null || v === undefined || v === '') out[f.key] = null;
+    else if (f.type === 'date') out[f.key] = String(v).slice(0, 10);
+    else if (f.type === 'select' || f.type === 'text' || f.type === 'contact') out[f.key] = String(v);
+    else out[f.key] = Number(v);
   }
   return out;
 }
@@ -138,6 +162,7 @@ export const PIPELINE_FIELD_SCHEMAS: Record<string, PipelineSchema> = {
   distressed: {
     sectionLabel: 'Distressed Debt',
     showSectionLabel: true,
+    stacked: true,
     fields: [
       // Existing deal fields, relabelled for this pipeline only.
       { key: 'value', label: DISTRESSED_DEAL_SIZE_LABEL, type: 'currency', emptyAsZero: true, column: 'left' },

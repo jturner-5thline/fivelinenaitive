@@ -19,6 +19,9 @@ type Row = {
   success_fee_minimum: number | null;
   pre_signing_hours: number | null;
   post_signing_hours: number | null;
+  deal_class?: string | null;
+  dd_expected_price?: number | null;
+  dd_credit_bid?: number | null;
 };
 
 export default defineTool({
@@ -41,7 +44,7 @@ export default defineTool({
     if (authErr) return authErr;
     const sb = supabaseForUser(ctx);
     const select =
-      "id, company, stage, status, pipeline_id, manager, value, total_fee, retainer_fee, milestone_fee, success_fee_percent, success_fee_minimum, pre_signing_hours, post_signing_hours";
+      "id, company, stage, status, pipeline_id, manager, value, total_fee, retainer_fee, milestone_fee, success_fee_percent, success_fee_minimum, pre_signing_hours, post_signing_hours, deal_class, dd_expected_price, dd_credit_bid";
 
     const rows: Row[] = [];
     for (let offset = 0; ; offset += 1000) {

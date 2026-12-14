@@ -1,5 +1,5 @@
 import { format, parse, isValid } from 'date-fns';
-import { useEffect, useRef, useState } from 'react';
+import { Fragment, useEffect, useRef, useState } from 'react';
 import { CalendarIcon } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { Button } from '@/components/ui/button';
@@ -18,9 +18,12 @@ import { useDebouncedFieldValue, flushOnEnterOrTab } from '@/hooks/useDebouncedF
 import {
   getPipelineSchema,
   PIPELINE_FIELD_SCHEMAS,
+  DISTRESSED_EXPECTED_FEE_LABEL,
   type PipelineFieldDef,
 } from '@/config/pipelineFieldSchemas';
+import { distressedExpectedFee, FEE_TBD_LABEL } from '@/lib/fees';
 import type { Deal } from '@/types/deal';
+import { SaleAgentContactField } from '@/components/distressed/SaleAgentContactField';
 
 interface PipelineSpecificFieldsProps {
   deal: Deal;
@@ -132,6 +135,13 @@ function renderPipelineFieldInput(
         <Switch
           checked={Boolean(value)}
           onCheckedChange={(v) => onUpdate(field.key as keyof Deal, v)}
+        />
+      );
+    case 'contact':
+      return (
+        <SaleAgentContactField
+          contactId={value || null}
+          onChange={(contactId) => onUpdate(field.key as keyof Deal, contactId)}
         />
       );
     default:
@@ -581,6 +591,7 @@ export function PipelineSpecificFields({ deal, onUpdate }: PipelineSpecificField
       case 'currency':
       case 'percent':
       case 'number':
+      case 'contact':
         return renderPipelineFieldInput(field, deal, onUpdate);
 
       case 'date': {
@@ -685,6 +696,40 @@ export function PipelineSpecificFields({ deal, onUpdate }: PipelineSpecificField
       </div>
     );
   };
+
+  if (schema.stacked) {
+    const isDistressed = deal.dealClass === 'distressed';
+    const expectedFee = isDistressed ? distressedExpectedFee(deal.successFeePercent, deal.ddExpectedPrice, deal.ddCreditBid) : null;
+    return (
+      <div className="space-y-3">
+        {schema.showSectionLabel && (
+          <h4 className="pt-3 text-xs font-semibold uppercase tracking-wide text-muted-foreground">{schema.sectionLabel}</h4>
+        )}
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+          {schema.fields.map((f) => (
+            <Fragment key={f.key}>
+              <div className={cn('flex min-w-0 flex-col gap-1', f.column === 'full' && 'sm:col-span-2')}>
+                <span className="text-muted-foreground text-xs font-medium break-words">{f.label}</span>
+                <div className="w-full min-w-0">{renderField(f)}</div>
+                {f.helperText && <p className="text-[11px] text-muted-foreground">{f.helperText}</p>}
+              </div>
+              {isDistressed && f.key === 'successFeePercent' && (
+                <div className="flex min-w-0 flex-col gap-1 sm:col-span-2" data-testid="dd-expected-fee">
+                  <span className="text-muted-foreground text-xs font-medium">{DISTRESSED_EXPECTED_FEE_LABEL}</span>
+                  <span
+                    className="flex h-8 items-center text-sm font-medium tabular-nums"
+                    title="Our Fee × Expected Price, or the Lender Credit Bid when there is no Expected Price"
+                  >
+                    {expectedFee === null ? FEE_TBD_LABEL : `$${Math.round(expectedFee).toLocaleString()}`}
+                  </span>
+                </div>
+              )}
+            </Fragment>
+          ))}
+        </div>
+      </div>
+    );
+  }
 
   return (
     <div className="space-y-3">

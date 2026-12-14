@@ -11,7 +11,7 @@ import { DEMO_COMPANY_ID } from "../demoAccount";
 import { seedDemoDealFundingSourcesWith } from "../deals/demoDealFundingSources";
 import { insertUserActivity } from "../activityLogInsert";
 import { closestMatches } from "./fieldOptions";
-import { distressedFieldErrors, DEAL_OPTION_FIELDS, dealOptionList, loadDealSettings, validateDealOption, type DealOptionField, type DealSettings, type OptionFieldError } from "./dealFieldOptions";
+import { distressedFieldErrors, saleTypeToStorage, DEAL_OPTION_FIELDS, dealOptionList, loadDealSettings, validateDealOption, type DealOptionField, type DealSettings, type OptionFieldError } from "./dealFieldOptions";
 import { NAITIVE_MAX_WHY_NOT } from "../../config/naitivePipelineOptions";
 import { DISTRESSED_DEFAULT_FEE_PERCENT } from "../../config/pipelineFieldSchemas";
 import { toHtml } from "./statusNotes";
@@ -149,6 +149,13 @@ export async function prepareCreateDeal(sb: SupabaseClient, userId: string, inpu
       row[field] = res.value;
       if (res.added) warnings.push(`${field}: saved value(s) not in the app's list because allow_new_options is true: ${res.added.join(", ")}. The workspace option list itself was not changed.`);
     }
+  }
+  // Sale Type (Distressed Debt) is stored as a list in its own column.
+  saleTypeToStorage(row);
+  if (typeof row.dd_intermediary_contact_id === "string") {
+    const { data: agent, error: agentErr } = await sb.from("contacts").select("id").eq("id", row.dd_intermediary_contact_id).eq("org_company_id", companyId).maybeSingle();
+    if (agentErr) throw new Error(agentErr.message);
+    if (!agent) errors.push({ field: "dd_intermediary_contact_id", value: row.dd_intermediary_contact_id, message: "Contact not found in your workspace (see search_contacts)." });
   }
   if (Array.isArray(row.why_not_moving_forward) && row.why_not_moving_forward.length > NAITIVE_MAX_WHY_NOT) {
     errors.push({ field: "why_not_moving_forward", value: row.why_not_moving_forward, message: `Pick up to ${NAITIVE_MAX_WHY_NOT} reasons (same limit as the form).` });

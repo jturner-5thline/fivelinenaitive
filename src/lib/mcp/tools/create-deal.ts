@@ -3,12 +3,14 @@ import { z } from "zod";
 import { supabaseForUser, requireAuth, textResult, errorResult, withStageLabels } from "../supabase";
 import { callerCompanyId } from "../channelPartners";
 import { ensureDealCompany, findExistingCompany, isChannelPartnerMissing } from "../../crm/companyReuse";
+import { presentDealRow } from "../dealFieldOptions";
 import { DATABASE_SIDE_EFFECTS, prepareCreateDeal, runPostCreateEffects, type CreateDealInput } from "../dealCreate";
 
 const uuid = z.string().uuid();
 const text = (max: number) => z.string().trim().max(max);
 const isoDate = z.string().regex(/^\d{4}-\d{2}-\d{2}/, "Use an ISO date (YYYY-MM-DD).");
 const money = z.number().nonnegative().max(1e12);
+const isoDay = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "Use an ISO date (YYYY-MM-DD).");
 
 export default defineTool({
   name: "create_deal",
@@ -19,7 +21,7 @@ export default defineTool({
     company: z.string().trim().min(1).max(300).describe("Deal / client company name (the deal title)."),
     pipeline_id: uuid.optional().describe("Pipeline UUID (list_pipelines). Default: the workspace default (Active) pipeline."),
     stage: z.string().trim().min(1).max(100).optional().describe("Stage id or display label within the chosen pipeline. Default: workspace default stage, else the pipeline's first stage."),
-    value: money.optional().describe("Deal amount in dollars (the form requires a non-zero amount)."),
+    value: money.optional().describe("Deal amount in dollars (the form requires a non-zero amount). On Distressed Debt deals this is Total Claim and is never used for the fee."),
     status: z.string().trim().max(40).nullable().optional().describe("Deal status id or label (list_field_options deals.status); omit or null = No status."),
     deal_type: z.array(z.string().trim().min(1).max(100)).max(20).optional().describe("Deal Type ids or labels (deals.deal_type). Drives the default checklists."),
     engagement_type: text(100).optional().describe("Engagement id or label (deals.engagement_type). Default: first workspace option."),
@@ -91,7 +93,7 @@ export default defineTool({
     key_signal: z.string().max(2000).optional(),
     product_gap_flagged: z.string().max(2000).optional(),
     // Distressed Debt pipeline fields (only accepted for deals in that pipeline)
-    dd_sale_type: text(60).nullable().optional().describe("Sale Type (list_field_options deals.dd_sale_type)."),
+    dd_sale_type: z.union([z.string().trim().min(1).max(60), z.array(z.string().trim().min(1).max(60)).max(10)]).nullable().optional().describe("Sale Type, multi-select: an array of options (list_field_options deals.dd_sale_type); a single string is also accepted. null or [] clears. Returned as an array."),
     dd_total_debt: money.nullable().optional().describe("Total Debt in dollars."),
     dd_default_status: text(60).nullable().optional().describe("Default Status (list_field_options deals.dd_default_status)."),
     dd_asking_price: money.nullable().optional().describe("Asking Price / Expected Recovery in dollars."),
@@ -99,6 +101,14 @@ export default defineTool({
     dd_net_retention: z.number().min(0).max(1000).nullable().optional().describe("Net Retention in percentage points (105 = 105%)."),
     dd_ebitda: z.number().min(-1e12).max(1e12).nullable().optional().describe("EBITDA / Burn in dollars; negative = cash burn."),
     dd_months_of_cash: z.number().min(0).max(1000).nullable().optional().describe("Months of Cash."),
+    dd_principal: money.nullable().optional().describe("Principal in dollars."),
+    dd_expected_price: money.nullable().optional().describe("Expected Price in dollars. Our Fee is charged on this (else on dd_credit_bid); with neither set the expected fee is TBD."),
+    dd_credit_bid: money.nullable().optional().describe("Lender Credit Bid in dollars."),
+    dd_bid_deadline: isoDay.nullable().optional().describe("Bid Deadline (YYYY-MM-DD)."),
+    dd_auction_date: isoDay.nullable().optional().describe("Auction Date (YYYY-MM-DD)."),
+    dd_close_deadline: isoDay.nullable().optional().describe("Close Deadline (YYYY-MM-DD)."),
+    dd_intermediary_name: z.string().trim().min(1).max(300).nullable().optional().describe("Sale Agent name."),
+    dd_intermediary_contact_id: uuid.nullable().optional().describe("Sale Agent Contact: a contact in the deal's workspace (search_contacts); null clears."),
     // controls
     allow_new_options: z.boolean().optional().describe("Save values outside workspace-configurable option lists (list unchanged)."),
     allow_duplicate: z.boolean().optional().describe("Create even when a deal with the same name or alias exists."),
@@ -142,6 +152,7 @@ export default defineTool({
       const deal = res.deal as Record<string, unknown> | null;
       const base = {
         ...res,
+        ...(deal ? { deal: presentDealRow(deal) } : {}),
         pipeline: prepared.pipeline,
         stage: prepared.stage,
         deal_types: prepared.dealTypes,
@@ -181,7 +192,7 @@ export default defineTool({
       const failed = effects.filter((e) => e.status === "failed");
       return textResult({
         ...base,
-        deal: { ...labeled, channel_partner_missing: isChannelPartnerMissing(labeled as { sourced_via?: string | null; channel_partner_id?: string | null }) },
+        deal: { ...presentDealRow(labeled as Record<string, unknown>), channel_partner_missing: isChannelPartnerMissing(labeled as { sourced_via?: string | null; channel_partner_id?: string | null }) },
         ...(clientCompany ? { client_company: clientCompany } : {}),
         post_create_effects: effects,
         ...(failed.length ? { partial_failure: `The deal was created, but ${failed.length} follow-on step(s) failed; the deal was kept. See post_create_effects.` } : {}),

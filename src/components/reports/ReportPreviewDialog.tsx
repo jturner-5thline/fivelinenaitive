@@ -59,6 +59,7 @@ import {
 } from '@/components/ui/table';
 import { format } from 'date-fns';
 import { cn } from '@/lib/utils';
+import { feeBasisValue } from '@/lib/fees';
 import { ReportAISummaryBlock } from './ReportAISummaryBlock';
 
 interface ReportPreviewDialogProps {
@@ -107,7 +108,7 @@ export function ReportPreviewDialog({ open, onOpenChange, report }: ReportPrevie
       case 'retainer_fees':
         return deals.reduce((sum, d) => sum + (d.retainerFee || 0), 0);
       case 'success_fees':
-        return deals.reduce((sum, d) => sum + ((d.successFeePercent || 0) * (d.value || 0) / 100), 0);
+        return deals.reduce((sum, d) => sum + ((d.successFeePercent || 0) * (feeBasisValue(d) ?? 0) / 100), 0);
       case 'activity_count':
         return deals.length; // approximate
       default:

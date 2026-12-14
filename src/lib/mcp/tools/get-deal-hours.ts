@@ -28,7 +28,7 @@ export default defineTool({
 
     const { data: deal, error: dealErr } = await sb
       .from("deals")
-      .select("id, company, company_id, stage, status, value, total_fee, retainer_fee, milestone_fee, success_fee_percent, success_fee_minimum, pre_signing_hours, post_signing_hours")
+      .select("id, company, company_id, stage, status, value, total_fee, retainer_fee, milestone_fee, success_fee_percent, success_fee_minimum, pre_signing_hours, post_signing_hours, deal_class, dd_expected_price, dd_credit_bid")
       .eq("id", deal_id)
       .maybeSingle();
     if (dealErr || !deal) return errorResult(dealErr?.message ?? "Deal not found or access denied");

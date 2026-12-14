@@ -37,7 +37,7 @@ describe("update_deal Distressed Debt fields", () => {
     from.mockReturnValueOnce(dealRow("distressed")).mockReturnValue({ update });
     vi.mocked(withStageLabels).mockImplementation(async (_sb, rows) => rows as never);
     await invoke({ deal_id, success_fee_percent: 4, dd_ebitda: -5000, dd_sale_type: null });
-    expect(update).toHaveBeenCalledWith({ success_fee_percent: 4, dd_ebitda: -5000, dd_sale_type: null });
+    expect(update).toHaveBeenCalledWith({ success_fee_percent: 4, dd_ebitda: -5000, dd_sale_types: null });
   });
 });
 describe("update_deal target pipeline", () => {

@@ -9,10 +9,11 @@ import { useCompanyFeesVisibility } from '@/hooks/useCompanyFeesVisibility';
 import { supabase } from '@/integrations/supabase/client';
 import type { Deal } from '@/types/deal';
 import { agreementTotalFee } from '@/lib/agreementTerms';
+import { distressedExpectedFee, FEE_TBD_LABEL } from '@/lib/fees';
 import { ResponsiveContainer, BarChart, Bar, XAxis, Tooltip as RTooltip } from 'recharts';
 
 interface DealHoursFeesCardProps {
-  deal: Pick<Deal, 'id' | 'value' | 'totalFee' | 'retainerFee' | 'milestoneFee' | 'successFeePercent' | 'successFeeMinimum' | 'preSigningHours' | 'postSigningHours'>;
+  deal: Pick<Deal, 'id' | 'value' | 'totalFee' | 'retainerFee' | 'milestoneFee' | 'successFeePercent' | 'successFeeMinimum' | 'preSigningHours' | 'postSigningHours' | 'dealClass' | 'ddExpectedPrice' | 'ddCreditBid'>;
   updateDeal: (field: string, value: number | null) => void;
   onHoursChanged?: () => void;
 }
@@ -41,7 +42,7 @@ export function DealHoursFeesCard({ deal, updateDeal, onHoursChanged, compact }:
   const pre = deal.preSigningHours ?? 0;
   const post = deal.postSigningHours ?? 0;
   const totalHours = pre + post;
-  const totalFee = agreementTotalFee(deal.value, deal.successFeePercent, deal.successFeeMinimum);
+  const { feeTbd, totalFee } = dealFeeState(deal);
   const hasHours = totalHours > 0;
   const hasFees = totalFee > 0 || (deal.retainerFee ?? 0) > 0 || (deal.milestoneFee ?? 0) > 0 || (deal.successFeePercent ?? 0) > 0;
 
@@ -83,7 +84,7 @@ export function DealHoursFeesCard({ deal, updateDeal, onHoursChanged, compact }:
           <p className="text-[10px] uppercase tracking-wide text-foreground">Rev / Hour</p>
           <p className="text-2xl leading-none font-semibold tabular-nums font-mono text-primary truncate max-w-full">{rph !== null ? fmtMoney(rph) : '—'}</p>
           <div className="flex items-center gap-2 text-[11px] text-muted-foreground tabular-nums font-mono whitespace-nowrap">
-            <span title="Total Fee">{hasFees ? fmtMoney(totalFee) : '—'} fee</span>
+            <span title="Total Fee">{feeTbd ? FEE_TBD_LABEL : hasFees ? fmtMoney(totalFee) : '—'} fee</span>
             <span aria-hidden>·</span>
             <span title="Total Hours">{totalHours.toLocaleString(undefined, { maximumFractionDigits: 1 })} hrs</span>
           </div>
@@ -113,7 +114,7 @@ export function DealHoursFeesCard({ deal, updateDeal, onHoursChanged, compact }:
           <div className="flex items-end justify-between gap-3">
             <div className="min-w-0 text-left">
               <p className="text-[11px] uppercase tracking-wide text-muted-foreground">Total Fee</p>
-              <p className="text-lg font-medium tabular-nums font-mono text-foreground truncate">{hasFees ? fmtMoney(totalFee) : '—'}</p>
+              <p className="text-lg font-medium tabular-nums font-mono text-foreground truncate">{feeTbd ? FEE_TBD_LABEL : hasFees ? fmtMoney(totalFee) : '—'}</p>
             </div>
             <div className="min-w-0 text-right">
               <p className="text-[11px] uppercase tracking-wide text-muted-foreground">Total Hours</p>
@@ -205,7 +206,20 @@ function DraftNumberInput({ value, onCommit, money, ...rest }: { value: number |
   );
 }
 
+/**
+ * One fee calculation for the card and its editor. Distressed Debt: Our Fee ×
+ * Expected Price (else Lender Credit Bid), never Total Claim; unknown = TBD.
+ */
+function dealFeeState(deal: DealHoursFeesCardProps['deal']) {
+  const isDistressed = deal.dealClass === 'distressed';
+  const known = isDistressed
+    ? distressedExpectedFee(deal.successFeePercent, deal.ddExpectedPrice, deal.ddCreditBid)
+    : agreementTotalFee(deal.value, deal.successFeePercent, deal.successFeeMinimum);
+  return { isDistressed, feeTbd: known === null, totalFee: known ?? 0 };
+}
+
 function HoursFeesInputs({ deal, updateDeal, onChanged }: { deal: DealHoursFeesCardProps['deal']; updateDeal: DealHoursFeesCardProps['updateDeal']; onChanged: () => void }) {
+  const { isDistressed, feeTbd, totalFee } = dealFeeState(deal);
   const feesVisibility = useCompanyFeesVisibility();
   const refreshDeals = onChanged;
   return (
@@ -251,8 +265,8 @@ function HoursFeesInputs({ deal, updateDeal, onChanged }: { deal: DealHoursFeesC
               <span className="text-sm font-medium h-8 flex items-center">
                 {(() => {
                   const totalHours = (deal.preSigningHours ?? 0) + (deal.postSigningHours ?? 0);
-                  if (totalHours === 0) return '-';
-                  const revenuePerHour = agreementTotalFee(deal.value, deal.successFeePercent, deal.successFeeMinimum) / totalHours;
+                  if (totalHours === 0 || feeTbd) return '-';
+                  const revenuePerHour = totalFee / totalHours;
                   return `$${revenuePerHour.toLocaleString(undefined, { maximumFractionDigits: 0 })}`;
                 })()}
               </span>
@@ -306,7 +320,8 @@ function HoursFeesInputs({ deal, updateDeal, onChanged }: { deal: DealHoursFeesC
                   <TooltipTrigger asChild>
                      <span className="text-sm text-muted-foreground whitespace-nowrap flex-1 text-right cursor-help">
                       <span className="font-medium text-foreground">{(() => {
-                        const total = agreementTotalFee(deal.value, deal.successFeePercent, deal.successFeeMinimum);
+                        if (feeTbd) return FEE_TBD_LABEL;
+                        const total = totalFee;
                         const milestone = deal.milestoneFee ?? 0;
                         const retainer = deal.retainerFee ?? 0;
                         const closing = Math.max(0, total - milestone - retainer);
@@ -332,9 +347,9 @@ function HoursFeesInputs({ deal, updateDeal, onChanged }: { deal: DealHoursFeesC
                 <span className="absolute left-2 top-1/2 -translate-y-1/2 text-muted-foreground text-sm">$</span>
                 <Input
                   type="text"
-                  value={Math.round(agreementTotalFee(deal.value, deal.successFeePercent, deal.successFeeMinimum)).toLocaleString()}
+                  value={feeTbd ? FEE_TBD_LABEL : Math.round(totalFee).toLocaleString()}
                   readOnly
-                  title="Greater of the percentage fee or minimum success fee"
+                  title={isDistressed ? 'Our Fee × Expected Price, or the Lender Credit Bid when there is no Expected Price' : 'Greater of the percentage fee or minimum success fee'}
                   placeholder="0"
                   className="pl-5 h-8 text-sm w-full bg-muted/40 cursor-not-allowed"
                 />

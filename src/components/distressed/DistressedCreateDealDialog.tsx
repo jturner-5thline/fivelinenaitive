@@ -9,18 +9,22 @@ import { supabase } from '@/integrations/supabase/client';
 import { FIFTH_LINE_COMPANY_ID } from '@/hooks/useNaitivePipelineAccess';
 import { parseAmountToNumber, formatAmountWithCommas } from '@/utils/currencyFormat';
 import { CurrentLenderPicker } from './CurrentLenderPicker';
+import { SaleAgentContactField } from './SaleAgentContactField';
+import { cn } from '@/lib/utils';
 import { DISTRESSED_DEAL_CLASS, DISTRESSED_DEFAULT_STAGE_ID } from '@/lib/distressedDebtPipeline';
 import { applyDistressedDebtOpenItemsWith } from '@/lib/distressedDebtOpenItems';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import {
-  DISTRESSED_DEAL_SIZE_LABEL, DISTRESSED_DEFAULT_FEE_PERCENT, DISTRESSED_FEE_LABEL, DISTRESSED_FIELDS, type DistressedFieldDef,
+  DISTRESSED_DEAL_SIZE_LABEL, DISTRESSED_DEFAULT_FEE_PERCENT, DISTRESSED_FEE_LABEL, DISTRESSED_FIELDS, normalizeSaleTypes, type DistressedFieldDef, type DistressedFieldValue,
 } from '@/config/pipelineFieldSchemas';
 
-/** Turns what was typed into the value saved for a Distressed Debt field; blank or unreadable = not set. */
-export function parseDistressedFieldInput(field: DistressedFieldDef, raw: string): string | number | null {
-  const t = raw.trim();
+/** Turns what was typed or picked into the value saved for a Distressed Debt field; blank or unreadable = not set. */
+export function parseDistressedFieldInput(field: DistressedFieldDef, raw: string | string[]): DistressedFieldValue {
+  if (field.type === 'multi-select') return normalizeSaleTypes(raw);
+  const t = (Array.isArray(raw) ? raw[0] ?? '' : raw).trim();
   if (!t) return null;
-  if (field.type === 'select') return t;
+  if (field.type === 'select' || field.type === 'text' || field.type === 'contact') return t;
+  if (field.type === 'date') return /^\d{4}-\d{2}-\d{2}$/.test(t) ? t : null;
   const n = Number(t.replace(/[$,%\s]/g, ''));
   if (!Number.isFinite(n)) return null;
   if (n < 0 && !field.allowNegative) return null;
@@ -37,7 +41,7 @@ export function DistressedCreateDealDialog({ pipelineId, onCreated, trigger }: P
   const [narrative, setNarrative] = useState('');
   const [lender, setLender] = useState<{ id: string; name: string } | null>(null);
   const [fee, setFee] = useState(String(DISTRESSED_DEFAULT_FEE_PERCENT));
-  const [extra, setExtra] = useState<Record<string, string>>({});
+  const [extra, setExtra] = useState<Record<string, string | string[]>>({});
   const [saving, setSaving] = useState(false);
 
   const reset = () => { setCompany(''); setAmount(''); setOwner(''); setNarrative(''); setLender(null); setFee(String(DISTRESSED_DEFAULT_FEE_PERCENT)); setExtra({}); };
@@ -47,7 +51,7 @@ export function DistressedCreateDealDialog({ pipelineId, onCreated, trigger }: P
     if (!pipelineId) { toast.error('Pipeline is still loading'); return; }
     const feeNumber = fee.trim() === '' ? DISTRESSED_DEFAULT_FEE_PERCENT : Number(fee);
     if (!Number.isFinite(feeNumber) || feeNumber < 0 || feeNumber > 100) { toast.error('Our Fee must be between 0 and 100%'); return; }
-    const extraColumns: Record<string, string | number | null> = {};
+    const extraColumns: Record<string, DistressedFieldValue> = {};
     for (const f of DISTRESSED_FIELDS) extraColumns[f.dbColumn] = parseDistressedFieldInput(f, extra[f.key] ?? '');
     setSaving(true);
     const { data: { user } } = await supabase.auth.getUser();
@@ -100,16 +104,50 @@ export function DistressedCreateDealDialog({ pipelineId, onCreated, trigger }: P
             <div key={f.key} className="space-y-1">
               <Label htmlFor={`dd-${f.key}`}>{f.label}{f.type === 'percent' ? ' (%)' : ''}</Label>
               {f.type === 'select' ? (
-                <Select value={extra[f.key] ?? ''} onValueChange={(v) => setExtra((prev) => ({ ...prev, [f.key]: v }))}>
+                <Select value={(extra[f.key] as string) ?? ''} onValueChange={(v) => setExtra((prev) => ({ ...prev, [f.key]: v }))}>
                   <SelectTrigger id={`dd-${f.key}`}><SelectValue placeholder="Select..." /></SelectTrigger>
                   <SelectContent>
                     {(f.options ?? []).map((o) => <SelectItem key={o} value={o}>{o}</SelectItem>)}
                   </SelectContent>
                 </Select>
+              ) : f.type === 'multi-select' ? (
+                <div id={`dd-${f.key}`} role="group" aria-label={f.label} className="flex flex-wrap gap-1.5">
+                  {(f.options ?? []).map((o) => {
+                    const selected = Array.isArray(extra[f.key]) ? (extra[f.key] as string[]) : [];
+                    const checked = selected.includes(o);
+                    return (
+                      <button
+                        key={o}
+                        type="button"
+                        aria-pressed={checked}
+                        onClick={() => setExtra((prev) => ({ ...prev, [f.key]: checked ? selected.filter((x) => x !== o) : [...selected, o] }))}
+                        className={cn(
+                          'min-h-7 rounded-full border px-2.5 py-1 text-xs font-medium transition-colors',
+                          checked ? 'border-primary bg-primary text-primary-foreground' : 'border-input bg-background text-foreground hover:bg-muted',
+                        )}
+                      >
+                        {o}
+                      </button>
+                    );
+                  })}
+                </div>
+              ) : f.type === 'contact' ? (
+                <SaleAgentContactField
+                  id={`dd-${f.key}`}
+                  contactId={(extra[f.key] as string) || null}
+                  onChange={(contactId) => setExtra((prev) => ({ ...prev, [f.key]: contactId ?? '' }))}
+                />
+              ) : f.type === 'date' || f.type === 'text' ? (
+                <Input
+                  id={`dd-${f.key}`}
+                  type={f.type === 'date' ? 'date' : 'text'}
+                  value={(extra[f.key] as string) ?? ''}
+                  onChange={(e) => setExtra((prev) => ({ ...prev, [f.key]: e.target.value }))}
+                />
               ) : (
                 <Input
                   id={`dd-${f.key}`}
-                  value={extra[f.key] ?? ''}
+                  value={(extra[f.key] as string) ?? ''}
                   inputMode="decimal"
                   placeholder={f.type === 'currency' ? '$0' : '0'}
                   onChange={(e) => {

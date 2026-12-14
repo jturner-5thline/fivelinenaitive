@@ -17,7 +17,7 @@ import WhatWorkingSections from './WhatWorkingSections';
 import { TtmPerHeadChart } from './TtmPerHeadChart';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useQuickBooksMetrics } from '@/hooks/useQuickBooksMetrics';
-import { computeClosingFee } from '@/lib/fees';
+import { computeClosingFee, feeBasisValue } from '@/lib/fees';
 import { useMetricsData } from '@/hooks/useMetricsData';
 import { useInsightsTimeframe, useInsightsTimeframeOptional } from '@/contexts/InsightsTimeframeContext';
 import { usePipelineContext } from '@/contexts/PipelineContext';
@@ -2805,7 +2805,7 @@ export function ManagementReviewDashboard({ isEditMode = false, onExitEditMode }
     let dollarVolume = 0, potentialRevenue = 0, closingCount = 0, closingDollars = 0, closingRevenue = 0;
     for (const d of activeDealsList as any[]) {
       const value = Number(d.value || 0);
-      const fee = computeClosingFee(d.value, d.success_fee_percent, d.milestone_fee) || Number(d.total_fee || 0);
+      const fee = computeClosingFee(feeBasisValue(d), d.success_fee_percent, d.milestone_fee) || Number(d.total_fee || 0);
       dollarVolume += value;
       potentialRevenue += fee;
       if (d.projected_close_date) {
@@ -4078,7 +4078,7 @@ export function ManagementReviewDashboard({ isEditMode = false, onExitEditMode }
                               </Tooltip>
                             </td>
                             <td style={{ padding: '6px 8px', textAlign: 'right', color: 'hsl(0,0%,100%)' }}>{(() => {
-                              const closing = computeClosingFee(d.value, d.success_fee_percent, d.milestone_fee);
+                              const closing = computeClosingFee(feeBasisValue(d), d.success_fee_percent, d.milestone_fee);
                               return closing > 0 ? fmtUSD(closing) : '—';
                             })()}</td>
                             <td style={{ padding: '6px 8px', textAlign: 'right', color: 'hsl(0,0%,100%)' }}>{formatCloseMonth(resolveDealCloseDate(d))}</td>

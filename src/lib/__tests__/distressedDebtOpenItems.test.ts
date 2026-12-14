@@ -26,14 +26,32 @@ function fakeDb(deal: { deal_class: string; created_at: string }) {
 }
 
 describe('Distressed Debt starting open items', () => {
-  it('builds 12 Needs List items then 11 Q&A items, in order', () => {
+  it('builds 12 Needs List items then 14 Q&A items, in order', () => {
     const list = buildDistressedOpenItems(new Date(2026, 5, 1));
-    expect(list.map((i) => i.group)).toEqual([...Array(12).fill('Needs List'), ...Array(11).fill('Q&A')]);
+    expect(list.map((i) => i.group)).toEqual([...Array(12).fill('Needs List'), ...Array(14).fill('Q&A')]);
     expect(list[0].label).toBe('Pitch Deck or Executive Summary');
     expect(list[11].label).toBe('Debt Schedule (all debt, including insider loans)');
     expect(list[12].label).toBe('Maturity date of the loan?');
     expect(list[22].label).toBe('Is there a sales agent / intermediary (e.g. Resolute)? Who?');
-    expect(new Set(list.map((i) => i.key)).size).toBe(23);
+    expect(list.slice(23).map((i) => [i.key, i.label])).toEqual([
+      ['qa-credit-bid', 'Will the lender credit bid at an auction, and up to what amount?'],
+      ['qa-bid-process', 'Sale process: bid deadlines, auction date, deposit requirements and closing date?'],
+      ['qa-other-secured-claims', 'Any other secured obligations in the claim (warrant puts, fees, prepayment penalties)?'],
+    ]);
+    expect(new Set(list.map((i) => i.key)).size).toBe(26);
+  });
+
+  it('adds only the three new Q&A items to a deal that already has the earlier 23', async () => {
+    const { sb, items } = fakeDb({ deal_class: 'distressed', created_at: '2026-06-01T12:00:00Z' });
+    await applyDistressedDebtOpenItemsWith(sb, 'deal-1', 'user-1', new Date(2026, 5, 1));
+    const added = ['qa-credit-bid', 'qa-bid-process', 'qa-other-secured-claims'];
+    const kept = items.filter((i) => !added.includes(String((i.source_metadata as Record<string, unknown>).source_item_key)));
+    items.splice(0, items.length, ...kept);
+    expect(items).toHaveLength(23);
+    const r = await applyDistressedDebtOpenItemsWith(sb, 'deal-1', 'user-1', new Date(2026, 5, 1));
+    expect(r).toEqual({ inserted: 3, skipped: 23, error: null });
+    expect(items.slice(23).map((i) => (i.source_metadata as Record<string, unknown>).source_item_key)).toEqual(added);
+    expect(items.slice(23).map((i) => i.position)).toEqual([23, 24, 25]);
   });
 
   it('fills the two prior years from the creation date', () => {
@@ -44,8 +62,8 @@ describe('Distressed Debt starting open items', () => {
   it('creates open items with no due date or assignee, tagged with their list', async () => {
     const { sb, items } = fakeDb({ deal_class: 'distressed', created_at: '2026-06-01T12:00:00Z' });
     const r = await applyDistressedDebtOpenItemsWith(sb, 'deal-1', 'user-1', new Date(2026, 5, 1));
-    expect(r).toEqual({ inserted: 23, skipped: 0, error: null });
-    expect(items.map((i) => i.position)).toEqual([...Array(23).keys()]);
+    expect(r).toEqual({ inserted: 26, skipped: 0, error: null });
+    expect(items.map((i) => i.position)).toEqual([...Array(26).keys()]);
     for (const i of items) {
       expect(JSON.parse(String(i.status))).toMatchObject({ received: false, approved: false });
       expect(i.due_date).toBeUndefined();
@@ -61,20 +79,20 @@ describe('Distressed Debt starting open items', () => {
     const { sb, items } = fakeDb({ deal_class: 'distressed', created_at: '2026-06-01T12:00:00Z' });
     await applyDistressedDebtOpenItemsWith(sb, 'deal-1', 'user-1', new Date(2026, 5, 1));
     const again = await applyDistressedDebtOpenItemsWith(sb, 'deal-1', 'user-1', new Date(2027, 5, 1));
-    expect(again).toEqual({ inserted: 0, skipped: 23, error: null });
-    expect(items).toHaveLength(23);
+    expect(again).toEqual({ inserted: 0, skipped: 26, error: null });
+    expect(items).toHaveLength(26);
   });
 
   it('gives a Distressed Debt deal only these lists, never the standard checklist', async () => {
     const { sb, items, touched } = fakeDb({ deal_class: 'distressed', created_at: '2026-06-01T12:00:00Z' });
     const r = await applyDefaultChecklistToOutstandingItemsWith(sb, 'deal-1', ['Growth Capital'], 'co-1', 'user-1');
-    expect(r.inserted).toBe(23);
-    expect(items).toHaveLength(23);
+    expect(r.inserted).toBe(26);
+    expect(items).toHaveLength(26);
     expect(touched).not.toContain('data_room_checklist_items');
     expect(touched).not.toContain('company_settings');
     const phase2 = await applyDefaultChecklistToOutstandingItemsWith(sb, 'deal-1', [], 'co-1', 'user-1', 2);
     expect(phase2.inserted).toBe(0);
-    expect(items).toHaveLength(23);
+    expect(items).toHaveLength(26);
   });
 
   it('leaves other pipelines on their existing checklist', async () => {

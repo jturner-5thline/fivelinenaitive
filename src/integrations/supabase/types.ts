@@ -13397,11 +13397,20 @@ export type Database = {
           dashboard_closing_date: string | null
           dd_arr: number | null
           dd_asking_price: number | null
+          dd_auction_date: string | null
+          dd_bid_deadline: string | null
+          dd_close_deadline: string | null
+          dd_credit_bid: number | null
           dd_default_status: string | null
           dd_ebitda: number | null
+          dd_expected_price: number | null
+          dd_intermediary_contact_id: string | null
+          dd_intermediary_name: string | null
           dd_months_of_cash: number | null
           dd_net_retention: number | null
+          dd_principal: number | null
           dd_sale_type: string | null
+          dd_sale_types: string[] | null
           dd_total_debt: number | null
           deal_class: string
           deal_owner: string | null
@@ -13507,11 +13516,20 @@ export type Database = {
           dashboard_closing_date?: string | null
           dd_arr?: number | null
           dd_asking_price?: number | null
+          dd_auction_date?: string | null
+          dd_bid_deadline?: string | null
+          dd_close_deadline?: string | null
+          dd_credit_bid?: number | null
           dd_default_status?: string | null
           dd_ebitda?: number | null
+          dd_expected_price?: number | null
+          dd_intermediary_contact_id?: string | null
+          dd_intermediary_name?: string | null
           dd_months_of_cash?: number | null
           dd_net_retention?: number | null
+          dd_principal?: number | null
           dd_sale_type?: string | null
+          dd_sale_types?: string[] | null
           dd_total_debt?: number | null
           deal_class?: string
           deal_owner?: string | null
@@ -13616,11 +13634,20 @@ export type Database = {
           dashboard_closing_date?: string | null
           dd_arr?: number | null
           dd_asking_price?: number | null
+          dd_auction_date?: string | null
+          dd_bid_deadline?: string | null
+          dd_close_deadline?: string | null
+          dd_credit_bid?: number | null
           dd_default_status?: string | null
           dd_ebitda?: number | null
+          dd_expected_price?: number | null
+          dd_intermediary_contact_id?: string | null
+          dd_intermediary_name?: string | null
           dd_months_of_cash?: number | null
           dd_net_retention?: number | null
+          dd_principal?: number | null
           dd_sale_type?: string | null
+          dd_sale_types?: string[] | null
           dd_total_debt?: number | null
           deal_class?: string
           deal_owner?: string | null
@@ -13725,6 +13752,13 @@ export type Database = {
             columns: ["current_lender_id"]
             isOneToOne: false
             referencedRelation: "master_lenders"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "deals_dd_intermediary_contact_id_fkey"
+            columns: ["dd_intermediary_contact_id"]
+            isOneToOne: false
+            referencedRelation: "contacts"
             referencedColumns: ["id"]
           },
           {

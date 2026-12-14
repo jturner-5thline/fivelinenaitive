@@ -133,7 +133,15 @@ export interface Deal {
   currentLenderId?: string;
   currentLenderName?: string;
   /** Distressed Debt-only fields — see DISTRESSED_FIELDS in src/config/pipelineFieldSchemas.ts. */
-  ddSaleType?: string | null;
+  ddSaleType?: string[] | null;
+  ddPrincipal?: number | null;
+  ddExpectedPrice?: number | null;
+  ddCreditBid?: number | null;
+  ddBidDeadline?: string | null;
+  ddAuctionDate?: string | null;
+  ddCloseDeadline?: string | null;
+  ddIntermediaryName?: string | null;
+  ddIntermediaryContactId?: string | null;
   ddTotalDebt?: number | null;
   ddDefaultStatus?: string | null;
   ddAskingPrice?: number | null;

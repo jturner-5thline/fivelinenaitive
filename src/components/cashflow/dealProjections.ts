@@ -4,7 +4,7 @@
  * produce identical entries. No React or IO here.
  */
 import type { ScheduledCashFlow } from './scheduledCashFlows';
-import { computeClosingFee, normalizeSuccessFeePercent } from '../../lib/fees';
+import { computeClosingFee, feeBasisValue, normalizeSuccessFeePercent } from '../../lib/fees';
 
 export interface DealCashflowOverride {
   deal_entry_id: string;
@@ -67,7 +67,7 @@ function fmtDate(d: Date): string {
 }
 
 export const DEAL_PROJECTION_SELECT =
-  'id, company, value, stage, stage_entered_at, retainer_fee, milestone_fee, success_fee_percent, projected_close_date, contract_start_date';
+  'id, company, value, stage, stage_entered_at, retainer_fee, milestone_fee, success_fee_percent, projected_close_date, contract_start_date, deal_class, dd_expected_price, dd_credit_bid';
 
 export interface StageHistoryRow { deal_id: string; to_stage: string | null; to_stage_id: string | null; changed_at: string | null }
 
@@ -105,7 +105,8 @@ export function buildDealProjectedCashFlows(
     // advance payments credited against the success fee, so they reduce
     // what is collected at closing. Retainers are tracked separately and
     // are NOT deducted here. See src/lib/fees.ts.
-    const dealValue = Number(d.value) || 0;
+    // Distressed Debt: fee basis is the expected price / credit bid (0 = not known, no projection).
+    const dealValue = feeBasisValue(d) ?? 0;
     const sfPct = Number(d.success_fee_percent);
     const milestoneFee = Number(d.milestone_fee) || 0;
     const closingAmount = computeClosingFee(dealValue, sfPct, milestoneFee);

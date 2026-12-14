@@ -88,7 +88,7 @@ function StageColumn({
           <span className={cn("h-2.5 w-2.5 rounded-full flex-shrink-0", stage.color)} />
           <h3 className="font-medium text-sm truncate min-w-0">{stage.label}</h3>
           <span className="ml-auto flex items-center gap-1 shrink-0">
-            <span className="text-xs font-medium tabular-nums text-foreground/80 whitespace-nowrap">
+            <span className="text-xs font-medium tabular-nums text-foreground/80 whitespace-nowrap" title="Total Claim">
               {formatCurrencyValue(stageTotal)}
             </span>
             <span className="text-xs text-muted-foreground bg-background px-1.5 py-0.5 rounded">

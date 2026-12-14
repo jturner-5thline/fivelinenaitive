@@ -1,6 +1,7 @@
 import { defineTool } from "@lovable.dev/mcp-js";
 import { z } from "zod";
 import { isChannelPartnerMissing } from "../../crm/companyReuse";
+import { presentDealRow } from "../dealFieldOptions";
 import { supabaseForUser, requireAuth, textResult, errorResult, withStageLabels, resolveStageInput } from "../supabase";
 import { describeSourcedVia, parseSourcedVia, sourcedViaInput, sourcedViaMatchInput, sourcedViaOrExpression } from "../sourcedVia";
 
@@ -60,6 +61,10 @@ export default defineTool({
         for (const required of ["id", "stage", "pipeline_id"]) {
           if (!cols.includes(required)) cols.push(required);
         }
+        // Sale Type is stored as a list in dd_sale_types and returned as dd_sale_type.
+        if (cols.includes("dd_sale_type") && !cols.includes("dd_sale_types")) cols.push("dd_sale_types");
+        // The expected-fee flag needs the deal class next to the fee.
+        if (cols.includes("total_fee") && !cols.includes("deal_class")) cols.push("deal_class");
         selection = cols.join(", ");
       }
     }
@@ -88,7 +93,8 @@ export default defineTool({
     if (error) return errorResult(error.message);
     const labelled = await withStageLabels(sb, (data ?? []) as unknown as { stage?: string; pipeline_id?: string }[]);
     // Flag deals marked Channel Partner that do not say which partner (only when both columns were selected).
-    const rows = labelled.map((r) => {
+    const rows = labelled.map((r0) => {
+      const r = presentDealRow(r0 as Record<string, unknown>) as typeof r0;
       const d = r as { sourced_via?: string | null; channel_partner_id?: string | null };
       return "sourced_via" in d && "channel_partner_id" in d ? { ...r, channel_partner_missing: isChannelPartnerMissing(d) } : r;
     });

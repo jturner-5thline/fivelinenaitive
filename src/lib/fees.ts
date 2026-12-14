@@ -41,3 +41,52 @@ export function computeClosingFee(
   const milestone = Number.isFinite(m) && m > 0 ? m : 0;
   return Math.max(0, total - milestone);
 }
+
+/* ── Distressed Debt ───────────────────────────────────────────────────────
+ * Our Fee is charged on the expected sale price (else the lender's credit
+ * bid), never on Total Claim (`value`). With neither set the fee is unknown
+ * ("TBD") and the deal stays out of fee totals. The database `total_fee`
+ * generated column applies the same rule.
+ */
+export const FEE_TBD_LABEL = 'TBD';
+
+type FeeBasisDeal = {
+  deal_class?: string | null; dealClass?: string | null;
+  value?: number | string | null;
+  dd_expected_price?: number | string | null; ddExpectedPrice?: number | null;
+  dd_credit_bid?: number | string | null; ddCreditBid?: number | null;
+};
+
+const numOrNull = (v: unknown): number | null => {
+  if (v === null || v === undefined || v === '') return null;
+  const n = Number(v);
+  return Number.isFinite(n) ? n : null;
+};
+
+export function isDistressedDeal(d: FeeBasisDeal | null | undefined): boolean {
+  return (d?.deal_class ?? d?.dealClass) === 'distressed';
+}
+
+/** Expected Price, else Lender Credit Bid, else null. */
+export function distressedFeeBasis(expectedPrice: unknown, creditBid: unknown): number | null {
+  return numOrNull(expectedPrice) ?? numOrNull(creditBid);
+}
+
+/**
+ * The amount a deal's success fee is charged on: the deal value, except on
+ * Distressed Debt deals, where it is the expected price / credit bid or null
+ * (fee not known yet). Accepts database rows and Deal objects.
+ */
+export function feeBasisValue(d: FeeBasisDeal | null | undefined): number | null {
+  if (!d) return null;
+  if (isDistressedDeal(d)) return distressedFeeBasis(d.dd_expected_price ?? d.ddExpectedPrice, d.dd_credit_bid ?? d.ddCreditBid);
+  return numOrNull(d.value) ?? 0;
+}
+
+/** Distressed Debt expected fee = Our Fee % (percentage points) × expected price / credit bid; null = TBD. */
+export function distressedExpectedFee(feePercent: unknown, expectedPrice: unknown, creditBid: unknown): number | null {
+  const basis = distressedFeeBasis(expectedPrice, creditBid);
+  const pct = numOrNull(feePercent);
+  if (basis === null || pct === null) return null;
+  return (basis * pct) / 100;
+}

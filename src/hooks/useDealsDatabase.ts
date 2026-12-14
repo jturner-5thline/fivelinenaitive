@@ -850,7 +850,7 @@ export function useDealsDatabase() {
       // Pipeline-specific (Distressed Debt) fields — empty means "not set".
       for (const f of DISTRESSED_FIELDS) {
         const v = (updates as any)[f.key];
-        if (v !== undefined) (dbUpdates as any)[f.dbColumn] = v === '' ? null : v;
+        if (v !== undefined) (dbUpdates as any)[f.dbColumn] = v === '' || (Array.isArray(v) && v.length === 0) ? null : v;
       }
 
       // Pipeline-specific (Naitive) fields — mirrors CreateNaitiveDealDialog.

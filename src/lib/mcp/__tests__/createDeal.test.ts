@@ -133,7 +133,8 @@ describe("create_deal tool", () => {
   it("gives Distressed Debt deals no default milestones and no Deal Type warning; other pipelines keep both", async () => {
     const dd = (await invoke({ company: "Acme", pipeline_id: DISTRESSED, dd_sale_type: "Note Sale", dd_ebitda: -250000 }) as { data: { warnings: string[] } }).data;
     expect(rpc.mock.calls[0][1].p_milestones).toEqual([]);
-    expect(rpc.mock.calls[0][1].p_row).toMatchObject({ dd_sale_type: "Note Sale", dd_ebitda: -250000 });
+    expect(rpc.mock.calls[0][1].p_row).toMatchObject({ dd_sale_types: ["Note Sale"], dd_ebitda: -250000 });
+    expect(rpc.mock.calls[0][1].p_row).not.toHaveProperty("dd_sale_type");
     expect(JSON.stringify(dd.warnings)).not.toContain("No deal_type");
     const std = (await invoke({ company: "Acme", pipeline_id: ACTIVE }) as { data: { warnings: string[] } }).data;
     const creates = rpc.mock.calls.filter((c) => c[0] === "mcp_create_deal");

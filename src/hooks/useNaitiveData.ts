@@ -1,4 +1,5 @@
 import { supabase } from '@/integrations/supabase/client';
+import { feeBasisValue } from '@/lib/fees';
 import { Grain, TimeWindow } from '@/components/widget-editor/widgetTypes';
 
 // ────────────────────────────────────────────────────────────────────────────
@@ -57,7 +58,7 @@ function toPeriodLabel(dateStr: string, grain: Grain | undefined): string {
 // Deal fetcher (shared across many metrics)
 // ────────────────────────────────────────────────────────────────────────────
 async function fetchDeals(dateRange: { start: string; end: string } | null, dateCol: string = 'created_at') {
-  let query = supabase.from('deals').select('id, value, total_fee, status, stage, deal_type, deal_owner, company, created_at, closing_date, updated_at, pipeline_id, success_fee_percent, retainer_fee, milestone_fee').order(dateCol, { ascending: true });
+  let query = supabase.from('deals').select('id, value, total_fee, status, stage, deal_type, deal_owner, company, created_at, closing_date, updated_at, pipeline_id, success_fee_percent, retainer_fee, milestone_fee, deal_class, dd_expected_price, dd_credit_bid').order(dateCol, { ascending: true });
   if (dateRange) query = query.gte(dateCol, dateRange.start).lte(dateCol, dateRange.end);
   const { data } = await query;
   return data ?? [];
@@ -169,7 +170,8 @@ export async function fetchNaitiveField(opts: NaitiveFetchOpts): Promise<Naitive
     case 'n-weighted-pipeline': {
       const deals = await fetchDeals(null);
       const active = deals.filter(d => d.status === 'active');
-      const total = active.reduce((s, d) => s + (d.value ?? 0) * ((d.success_fee_percent ?? 50) / 100), 0);
+      // Distressed Debt deals weight their expected price (never Total Claim) and drop out when it is not known.
+      const total = active.reduce((s, d) => s + (feeBasisValue(d) ?? 0) * ((d.success_fee_percent ?? 50) / 100), 0);
       return singleValue(total, 'Weighted Pipeline');
     }
     case 'n-pipeline-growth': {

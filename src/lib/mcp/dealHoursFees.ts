@@ -1,4 +1,5 @@
 import { agreementTotalFee } from '../agreementTerms';
+import { distressedExpectedFee } from '../fees';
 /** Pure hours & fees math, mirroring the deal page's Hours & Fees widget. */
 export type FeeDealInput = {
   total_fee: number | null;
@@ -9,12 +10,19 @@ export type FeeDealInput = {
   success_fee_percent: number | null;
   pre_signing_hours: number | null;
   post_signing_hours: number | null;
+  /** Distressed Debt deals: the fee is Our Fee × expected price / credit bid, never the deal value. */
+  deal_class?: string | null;
+  dd_expected_price?: number | null;
+  dd_credit_bid?: number | null;
 };
 
 const n = (v: unknown) => Number(v) || 0;
 
 export function computeDealHoursFees(d: FeeDealInput) {
-  const total_fee = d.value === undefined ? Math.max(n(d.total_fee), n(d.success_fee_minimum)) : agreementTotalFee(d.value, d.success_fee_percent, d.success_fee_minimum);
+  const distressed = d.deal_class === 'distressed';
+  const expected = distressed ? distressedExpectedFee(d.success_fee_percent, d.dd_expected_price, d.dd_credit_bid) : null;
+  const total_fee = distressed ? expected ?? 0
+    : d.value === undefined ? Math.max(n(d.total_fee), n(d.success_fee_minimum)) : agreementTotalFee(d.value, d.success_fee_percent, d.success_fee_minimum);
   const retainer_fee = n(d.retainer_fee);
   const milestone_fee = n(d.milestone_fee);
   // Closing fee = amount due at close, less fees already paid (matches UI).
@@ -33,6 +41,8 @@ export function computeDealHoursFees(d: FeeDealInput) {
     post_signing_hours: post,
     total_hours,
     revenue_per_hour: total_hours > 0 && total_fee > 0 ? total_fee / total_hours : null,
+    /** Distressed Debt only: true when there is no Expected Price or Lender Credit Bid yet, so the fee is TBD and counts as 0 in totals. */
+    expected_fee_tbd: distressed && expected === null,
     missing_fee_information: total_fee <= 0 && retainer_fee <= 0 && milestone_fee <= 0 && n(d.success_fee_percent) <= 0,
   };
 }

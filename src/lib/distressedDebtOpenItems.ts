@@ -48,6 +48,9 @@ const QA_LIST: Array<[string, string]> = [
   ['qa-latest-financials-date', 'Date of the latest financials?'],
   ['qa-revenue-verified', 'Has revenue been verified against bank records?'],
   ['qa-sales-agent', 'Is there a sales agent / intermediary (e.g. Resolute)? Who?'],
+  ['qa-credit-bid', 'Will the lender credit bid at an auction, and up to what amount?'],
+  ['qa-bid-process', 'Sale process: bid deadlines, auction date, deposit requirements and closing date?'],
+  ['qa-other-secured-claims', 'Any other secured obligations in the claim (warrant puts, fees, prepayment penalties)?'],
 ];
 
 /** The two lists in order, with the financial years filled in from the deal's creation date. */

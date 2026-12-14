@@ -28,6 +28,7 @@ import { supabase } from '@/integrations/supabase/client';
 import { useCompanyFeatures } from '@/hooks/useCompanyFeatures';
 import { useCompanyFeesVisibility, formatComputedTotal } from '@/hooks/useCompanyFeesVisibility';
 import { agreementTotalFee } from '@/lib/agreementTerms';
+import { distressedExpectedFee } from '@/lib/fees';
 import {
   loadPersistedDealOrigin,
   persistDealOrigin,
@@ -74,7 +75,7 @@ import { PipelineSpecificFields, PipelineFieldRow, PipelineFullFieldRow } from '
 import { CurrentLenderPicker } from '@/components/distressed/CurrentLenderPicker';
 import { RelatedPartiesField } from '@/components/distressed/RelatedPartiesField';
 import { allowedMoveTargets, DISTRESSED_ON_HOLD_STAGE_ID, genericStageId } from '@/lib/distressedDebtPipeline';
-import { mapDistressedFieldsFromRow } from '@/config/pipelineFieldSchemas';
+import { mapDistressedFieldsFromRow, DISTRESSED_DEAL_SIZE_LABEL } from '@/config/pipelineFieldSchemas';
 import { Checkbox } from '@/components/ui/checkbox';
 import { useDealsContext } from '@/contexts/DealsContext';
 import { useAuth } from '@/contexts/AuthContext';
@@ -3168,7 +3169,12 @@ export default function DealDetail() {
       //   total_fee = greatest(value * success_fee_percent / 100, success_fee_minimum)
       // Recompute locally via the shared helper so the UI stays in sync
       // until the next refetch.
-      if (field === 'successFeePercent' || field === 'value' || field === 'successFeeMinimum') {
+      if (updated.dealClass === 'distressed') {
+        // Distressed Debt: Our Fee × Expected Price (else Lender Credit Bid), never Total Claim.
+        if (field === 'successFeePercent' || (field as string) === 'ddExpectedPrice' || (field as string) === 'ddCreditBid') {
+          updated.totalFee = distressedExpectedFee(updated.successFeePercent, updated.ddExpectedPrice, updated.ddCreditBid) ?? 0;
+        }
+      } else if (field === 'successFeePercent' || field === 'value' || field === 'successFeeMinimum') {
         const dealValue = field === 'value' ? (value as number | undefined) : prev.value;
         const successPercent = field === 'successFeePercent' ? (value as number | undefined) : prev.successFeePercent;
         updated.totalFee = agreementTotalFee(dealValue, successPercent, updated.successFeeMinimum);
@@ -3946,7 +3952,7 @@ export default function DealDetail() {
                 editValue={formatAmountWithCommas(String(deal.value ?? 0))}
                 sanitizeInput={(next) => next.replace(/[^0-9.,]/g, '')}
                 manualCommit
-                fieldName="Deal amount"
+                fieldName={isDistressedDeal ? DISTRESSED_DEAL_SIZE_LABEL : "Deal amount"}
                 onSave={(value) => updateDeal('value' as any, (parseCurrencyInputValue(value) ?? 0) as any)}
                 className="deal-header-identity-field w-auto shrink-0"
                 displayClassName="text-[2rem] md:text-[2.7rem] font-bold leading-none text-primary"

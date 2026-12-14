@@ -74,6 +74,9 @@ interface DbDeal {
   projected_close_date: string | null;
   closing_date: string | null;
   dashboard_closing_date: string | null;
+  deal_class?: string | null;
+  dd_expected_price?: number | null;
+  dd_credit_bid?: number | null;
 }
 
 export function useMetricsData() {
@@ -82,7 +85,7 @@ export function useMetricsData() {
     queryFn: async () => {
       const startedAt = Date.now();
       const pageSize = 1000;
-      const dealSelect = 'id, company, value, total_fee, retainer_fee, milestone_fee, success_fee_percent, on_hold, status, stage, deal_type, manager, created_at, updated_at, pipeline_id, projected_close_date, closing_date, dashboard_closing_date';
+      const dealSelect = 'id, company, value, total_fee, retainer_fee, milestone_fee, success_fee_percent, on_hold, status, stage, deal_type, manager, created_at, updated_at, pipeline_id, projected_close_date, closing_date, dashboard_closing_date, deal_class, dd_expected_price, dd_credit_bid';
 
       const queryPromise = (async () => {
         const rows: DbDeal[] = [];

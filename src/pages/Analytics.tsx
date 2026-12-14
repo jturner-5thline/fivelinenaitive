@@ -82,6 +82,7 @@ import {
 } from 'recharts';
 import { cn } from '@/lib/utils';
 import { ScrollArea } from '@/components/ui/scroll-area';
+import { feeBasisValue } from '@/lib/fees';
 import { Tooltip as UITooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
 
 interface DateRange {
@@ -279,8 +280,9 @@ const getChartData = (dataSource: string, allDeals: Deal[], dateRange?: DateRang
       const totalRetainer = filteredDeals.reduce((sum, deal) => sum + (deal.retainerFee ?? 0), 0);
       const totalMilestone = filteredDeals.reduce((sum, deal) => sum + (deal.milestoneFee ?? 0), 0);
       const totalSuccessFee = filteredDeals.reduce((sum, deal) => {
-        if (deal.successFeePercent && deal.value) {
-          return sum + (deal.value * deal.successFeePercent / 100);
+        const basis = feeBasisValue(deal);
+        if (deal.successFeePercent && basis) {
+          return sum + (basis * deal.successFeePercent / 100);
         }
         return sum;
       }, 0);

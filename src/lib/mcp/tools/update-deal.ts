@@ -2,7 +2,9 @@ import { defineTool } from "@lovable.dev/mcp-js";
 import { z } from "zod";
 import { supabaseForUser, requireAuth, textResult, errorResult, withStageLabels, resolveStageInput } from "../supabase";
 import { writeDealStatusNote } from "../statusNotes";
-import { dealOptionList, distressedFieldsIn, loadDealSettings, validateDealOption } from "../dealFieldOptions";
+import { dealOptionList, distressedFieldsIn, loadDealSettings, presentDealRow, saleTypeToStorage, validateDealOption } from "../dealFieldOptions";
+
+const ddDate = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "Use an ISO date (YYYY-MM-DD).");
 import { closestMatches } from "../fieldOptions";
 import { loadWorkspaceDealTypes } from "../dealTypeFilter";
 import { applyDealTypeChanges, planDealTypeChange, resolveDealTypeList, dealTypeListSchema, dealTypeUpdatesSchema, runBulkDealTypeUpdate } from "../dealTypeWrites";
@@ -13,13 +15,13 @@ export default defineTool({
   name: "update_deal",
   title: "Update deal",
   description:
-    "Update a deal's stage and/or high-level fields (value, closing_date, deal_owner, manager, narrative, is_flagged, flag_notes, notes = the Status Note box, replaced). Optional deal_type sets the Deal Type (array of ids or labels from list_field_options deals.deal_type, case-insensitive; unknown values are rejected with the valid list); deal_type_mode replace (default) stores exactly that list ([] clears), add merges into the current types; the old and new values are written to the deal activity and audit log and the response returns deal_type as an array of ids (use bulk_set_deal_types for many deals). Bulk through this tool: pass deal_type_updates (array or JSON string of up to 200 { deal_id, deal_type, mode }) to run the same operation as bulk_set_deal_types; dry_run then defaults to TRUE, the top-level deal_id is ignored (pass the first deal's id), only Deal Types change and every other argument is ignored, and the result is the compact bulk result (summary counts plus one short row per item: deal_id, company, old_deal_type, new_deal_type, status, error), or counts plus failed rows with response_mode summary. response_mode summary on a normal single-deal call returns only id, company, pipeline_name, stage_label, deal_type and deal_type_change instead of the whole record (full, the default). Optional channel_partner_id links (or with null, unlinks) the channel partner that brought the deal; when the deal has no intro person yet, the partner's primary contact becomes referred_by_contact_id and the partner's company becomes referred_by_crm_company_id (recorded in the deal audit log as automatic). Optional sourced_via corrects the lead source (workspace Sourced Via option, case-insensitive; e.g. a deal mislabeled Referral can be set to Channel Partner), referred_by_contact_id / referral_source_contact_id set or fix the person who made the intro (a contact in the deal's workspace; null clears) and referred_by sets or clears the referral source display name (deals with a referred_by name count in Referral Source tiers); referred_by_crm_company_id sets a same-workspace referring company (null clears); setting an intro contact defaults its company when empty, regardless of sourced_via. Each of these changes is written to the deal audit log with old and new values. The returned deal carries channel_partner_missing: true when Sourced Via is Channel Partner but no partner is linked. Optional crm_company_id links an accessible CRM company in the same workspace, with atomic MCP deal activity and no-op identical retries. Optional pipeline_id requires stage (id or display label) from the accessible target pipeline in the same workspace; pipeline and stage update atomically with history and activity. Only fields you pass are changed; omitted new fields retain existing behavior. Distressed Debt deals also accept dd_sale_type, dd_total_debt, dd_default_status, dd_asking_price, dd_arr, dd_net_retention, dd_ebitda, dd_months_of_cash and success_fee_percent (Our Fee; null clears; all rejected on deals outside that pipeline; each change is written to the deal audit log). Returns the updated deal with crm_company_id, pipeline_id, pipeline_name, stage and stage_label. Requires user approval.",
+    "Update a deal's stage and/or high-level fields (value, closing_date, deal_owner, manager, narrative, is_flagged, flag_notes, notes = the Status Note box, replaced). Optional deal_type sets the Deal Type (array of ids or labels from list_field_options deals.deal_type, case-insensitive; unknown values are rejected with the valid list); deal_type_mode replace (default) stores exactly that list ([] clears), add merges into the current types; the old and new values are written to the deal activity and audit log and the response returns deal_type as an array of ids (use bulk_set_deal_types for many deals). Bulk through this tool: pass deal_type_updates (array or JSON string of up to 200 { deal_id, deal_type, mode }) to run the same operation as bulk_set_deal_types; dry_run then defaults to TRUE, the top-level deal_id is ignored (pass the first deal's id), only Deal Types change and every other argument is ignored, and the result is the compact bulk result (summary counts plus one short row per item: deal_id, company, old_deal_type, new_deal_type, status, error), or counts plus failed rows with response_mode summary. response_mode summary on a normal single-deal call returns only id, company, pipeline_name, stage_label, deal_type and deal_type_change instead of the whole record (full, the default). Optional channel_partner_id links (or with null, unlinks) the channel partner that brought the deal; when the deal has no intro person yet, the partner's primary contact becomes referred_by_contact_id and the partner's company becomes referred_by_crm_company_id (recorded in the deal audit log as automatic). Optional sourced_via corrects the lead source (workspace Sourced Via option, case-insensitive; e.g. a deal mislabeled Referral can be set to Channel Partner), referred_by_contact_id / referral_source_contact_id set or fix the person who made the intro (a contact in the deal's workspace; null clears) and referred_by sets or clears the referral source display name (deals with a referred_by name count in Referral Source tiers); referred_by_crm_company_id sets a same-workspace referring company (null clears); setting an intro contact defaults its company when empty, regardless of sourced_via. Each of these changes is written to the deal audit log with old and new values. The returned deal carries channel_partner_missing: true when Sourced Via is Channel Partner but no partner is linked. Optional crm_company_id links an accessible CRM company in the same workspace, with atomic MCP deal activity and no-op identical retries. Optional pipeline_id requires stage (id or display label) from the accessible target pipeline in the same workspace; pipeline and stage update atomically with history and activity. Only fields you pass are changed; omitted new fields retain existing behavior. Distressed Debt deals also accept dd_sale_type (multi-select array; a single string is also accepted), dd_principal, dd_expected_price, dd_credit_bid, dd_bid_deadline, dd_auction_date, dd_close_deadline, dd_intermediary_name (Sale Agent), dd_intermediary_contact_id (Sale Agent Contact, same workspace), dd_total_debt, dd_default_status, dd_asking_price, dd_arr, dd_net_retention, dd_ebitda, dd_months_of_cash and success_fee_percent (Our Fee; null clears; all rejected on deals outside that pipeline; each change is written to the deal audit log). Returns the updated deal with crm_company_id, pipeline_id, pipeline_name, stage and stage_label. Requires user approval.",
   inputSchema: {
     deal_id: z.string().uuid(),
     crm_company_id: z.string().uuid().optional().describe("Accessible CRM company UUID in this deal's workspace; only sets deals.crm_company_id."),
     pipeline_id: z.string().uuid().optional().describe("Target pipeline UUID. Requires stage in the same call, resolved only against this pipeline's stages."),
     stage: z.string().trim().min(1).max(100).optional().describe("Stage id or the stage display label from the deal's pipeline; labels are resolved to the correct id."),
-    value: z.number().nonnegative().optional(),
+    value: z.number().nonnegative().optional().describe("Deal Size in dollars; called Total Claim on Distressed Debt deals (never used for their fee)."),
     closing_date: z.string().nullable().optional().describe("ISO date, or null to clear."),
     deal_owner: z.string().trim().max(200).optional(),
     manager: z.string().trim().max(200).optional(),
@@ -28,7 +30,7 @@ export default defineTool({
     flag_notes: z.string().max(2000).nullable().optional(),
     notes: z.string().trim().min(1).max(2000).optional().describe("Replaces the Status Note text; previous note is archived and the change is logged. Use add_deal_status_note to prepend."),
     // Distressed Debt pipeline fields: only for deals in that pipeline; null clears; each change is written to the deal audit log.
-    dd_sale_type: z.string().trim().min(1).max(60).nullable().optional().describe("Sale Type (list_field_options deals.dd_sale_type)."),
+    dd_sale_type: z.union([z.string().trim().min(1).max(60), z.array(z.string().trim().min(1).max(60)).max(10)]).nullable().optional().describe("Sale Type, multi-select: an array of options (list_field_options deals.dd_sale_type); a single string is also accepted. null or [] clears. Returned as an array."),
     dd_total_debt: z.number().nonnegative().nullable().optional().describe("Total Debt in dollars."),
     dd_default_status: z.string().trim().min(1).max(60).nullable().optional().describe("Default Status (list_field_options deals.dd_default_status)."),
     dd_asking_price: z.number().nonnegative().nullable().optional().describe("Asking Price / Expected Recovery in dollars."),
@@ -36,6 +38,14 @@ export default defineTool({
     dd_net_retention: z.number().min(0).max(1000).nullable().optional().describe("Net Retention in percentage points (105 = 105%)."),
     dd_ebitda: z.number().min(-1e12).max(1e12).nullable().optional().describe("EBITDA / Burn in dollars; negative = cash burn."),
     dd_months_of_cash: z.number().min(0).max(1000).nullable().optional().describe("Months of Cash."),
+    dd_principal: z.number().nonnegative().nullable().optional().describe("Principal in dollars."),
+    dd_expected_price: z.number().nonnegative().nullable().optional().describe("Expected Price in dollars. Our Fee is charged on this (else on dd_credit_bid); with neither set the expected fee is TBD."),
+    dd_credit_bid: z.number().nonnegative().nullable().optional().describe("Lender Credit Bid in dollars."),
+    dd_bid_deadline: ddDate.nullable().optional().describe("Bid Deadline (YYYY-MM-DD)."),
+    dd_auction_date: ddDate.nullable().optional().describe("Auction Date (YYYY-MM-DD)."),
+    dd_close_deadline: ddDate.nullable().optional().describe("Close Deadline (YYYY-MM-DD)."),
+    dd_intermediary_name: z.string().trim().min(1).max(300).nullable().optional().describe("Sale Agent name."),
+    dd_intermediary_contact_id: z.string().uuid().nullable().optional().describe("Sale Agent Contact: a contact in the deal's workspace (search_contacts); null clears."),
     channel_partner_id: z.string().uuid().nullable().optional().describe("Channel partner that brought the deal (list_channel_partners), same workspace; null clears. Does not change sourced_via."),
     sourced_via: z.string().trim().min(1).max(120).optional().describe("Sourced Via (list_field_options deals.sourced_via), case-insensitive. Audited."),
     referred_by_contact_id: z.string().uuid().nullable().optional().describe("Contact who made the intro; must be in the deal's workspace. null clears."),
@@ -94,7 +104,8 @@ export default defineTool({
       } catch (e) { return e instanceof Error ? e.message : String(e); }
     };
     // Adds the resulting Deal Type (array of ids) to the returned deal when deal_type was passed.
-    const withDealType = <T extends Record<string, unknown>>(row0: T): T & { channel_partner_missing?: boolean } => {
+    const withDealType = <T extends Record<string, unknown>>(rowIn: T): T & { channel_partner_missing?: boolean } => {
+      const row0 = presentDealRow(rowIn);
       const row = "sourced_via" in row0 && "channel_partner_id" in row0 ? { ...row0, channel_partner_missing: isChannelPartnerMissing(row0 as { sourced_via?: string | null; channel_partner_id?: string | null }) } : row0;
       return typeChange ? { ...row, deal_type: typeChange.ids, deal_type_change: { status: typeChange.changed ? "changed" : "no_change", ...(typeChange.note ? { note: typeChange.note } : {}) } } : row;
     };
@@ -129,6 +140,17 @@ export default defineTool({
         if (res.error) return errorResult(`${field}: "${res.error.invalid.join(", ")}" is not an allowed value. Allowed: ${dealOptionList(field, null).values.join(", ")}.`);
         patch[field] = res.value;
       }
+      if (typeof patch.dd_intermediary_contact_id === "string") {
+        const { data: dealRow, error: wsErr } = await sb.from("deals").select("company_id").eq("id", deal_id).maybeSingle();
+        if (wsErr) return errorResult(wsErr.message);
+        const { data: agent, error: agentErr } = await sb.from("contacts").select("id")
+          .eq("id", patch.dd_intermediary_contact_id).eq("org_company_id", (dealRow as { company_id?: string | null } | null)?.company_id ?? "").maybeSingle();
+        if (agentErr) return errorResult(agentErr.message);
+        if (!agent) return errorResult("dd_intermediary_contact_id: contact not found in this deal's workspace (see search_contacts).");
+      }
+      // Sale Type is stored as a list in its own column.
+      saleTypeToStorage(patch);
+      ddKeys.splice(0, ddKeys.length, ...distressedFieldsIn(patch), ...(patch.success_fee_percent !== undefined ? ["success_fee_percent"] : []));
       // The pipeline / company routines accept a fixed field list, so these go in their own update first.
       if (crm_company_id !== undefined || pipeline_id !== undefined) {
         const ddPatch: Record<string, unknown> = {};
