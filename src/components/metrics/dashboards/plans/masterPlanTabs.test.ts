@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { VISIBLE_ENTRIES } from './masterPlanTabs';
+import { VISIBLE_ENTRIES, ytdRowFor } from './masterPlanTabs';
 
 const labels = (k: string) => VISIBLE_ENTRIES.find(([d]) => d === k)![1].widgets.map((w) => w.label);
 
@@ -20,5 +20,20 @@ describe('Master Plan KPI rows', () => {
   });
   it('FinServ shows only the four listed metrics', () => {
     expect(labels('finserv-financial-metrics')).toEqual(['Active Clients', 'New Clients', 'MRR', 'Revenue Run Rate']);
+  });
+});
+
+describe('Sales Dashboard YTD rows', () => {
+  const ytd = (k: string) => VISIBLE_ENTRIES.find(([d]) => d === k)![1].widgets.flatMap((w) => { const y = ytdRowFor(k, w); return y ? [y.label] : []; });
+  it('exist only for the 12 Debt Advisory flow rows and FinServ New Clients', () => {
+    expect(ytd('consolidated-debt-pipeline')).toEqual(['Deals on Board', 'Dollars on Board', 'Proposals Issued #', 'Dollars Proposed', 'Deals Signed', 'Dollars Signed', 'Terms Signed', 'Deals Closed', 'Dollars Funded', 'Retainer Revenue', 'Consulting / Milestone Revenue', 'Fee Revenue'].map((l) => `YTD ${l}`));
+    expect(ytd('finserv-financial-metrics')).toEqual(['YTD New Clients']);
+    expect(ytdRowFor('consolidated-debt-pipeline', { key: 'deals-signed', label: 'Deals Signed' })?.key).toBe('ytd-sum-deals-signed');
+  });
+  it('are never added to excluded rows or other tabs', () => {
+    for (const key of ['clients-receiving-terms', 'dollars-terms-issued', 'volume-of-terms-signed', 'conv-days-onboard-proposal', 'conv-rate-terms-funded', 'proposals-pending', 'agreements-pending-value', 'active-deals', 'revenue-in-diligence'])
+      expect(ytdRowFor('consolidated-debt-pipeline', { key, label: key })).toBeNull();
+    for (const key of ['active-clients', 'total-mrr', 'revenue-run-rate']) expect(ytdRowFor('finserv-financial-metrics', { key, label: key })).toBeNull();
+    expect(ytdRowFor('sales-bd-roi', { key: 'deals-signed', label: 'Deals Signed' })).toBeNull();
   });
 });

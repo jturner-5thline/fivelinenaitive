@@ -10,16 +10,16 @@ import { cn } from '@/lib/utils';
 import {
   financialRowsFor, FINANCIAL_SEGMENTS, type FinancialRowPart, FINANCIAL_YEARS,
   financialMetricKey, financialPeriods, formatFinancial, parseFinancialInput,
-  FINANCIAL_TTM_SUM_ROWS, computeTtmSum, deriveQuarterValue, linkedSourceLabel, readLinkedSource, type FinancialRowDef,
+  FINANCIAL_CALC_ROWS, computeTtmSum, computeYtdSum, YTD_CALC_TITLE, deriveQuarterValue, linkedSourceLabel, readLinkedSource, type FinancialRowDef,
 } from './financialsPlan';
 import { DEFAULT_PLAN_SCENARIO, planScenarioLabel, planSaveErrorMessage, readAllPlanRows, type PlanScenario } from '@/lib/planScenario';
 
 type Mode = 'monthly' | 'quarterly';
-type GridRow = FinancialRowDef & { source?: string };
-/** Calculated TTM sums stay below P&L on Financials; KPIs & Metrics contains efficiency rows only. */
+type GridRow = FinancialRowDef & { source?: string; calc?: 'ttm' | 'ytd' };
+/** Calculated YTD and TTM sums stay below P&L on Financials; KPIs & Metrics contains efficiency rows only. */
 const gridRows = (seg: string, part: FinancialRowPart): GridRow[] => part === 'ttm'
   ? financialRowsFor(seg, part)
-  : [...financialRowsFor(seg, part), ...FINANCIAL_TTM_SUM_ROWS];
+  : [...financialRowsFor(seg, part), ...FINANCIAL_CALC_ROWS];
 const cellId = (seg: string, row: string, period: string) => `${seg}|${row}|${period}`;
 
 /** Spreadsheet-style editor for Consolidated, FinServ and Debt Services plan financials. */
@@ -184,9 +184,9 @@ export const FinancialsPlanGrid = forwardRef<FinancialsPlanGridHandle, { canEdit
                   {expanded.has(seg.key) && gridRows(seg.key, part).map((row, ri) => {
                     const r = FINANCIAL_SEGMENTS.slice(0, si).reduce((n, x) => n + gridRows(x.key, part).length, 0) + ri;
                     return (
-                      <tr key={row.key} className={cn('hover:bg-muted/20', row.source && 'sheet-ttm-row', row.key === 'ttm-sum-revenue' && 'sheet-ttm-start')}>
+                      <tr key={row.key} className={cn('hover:bg-muted/20', row.source && 'sheet-ttm-row', row.key === FINANCIAL_CALC_ROWS[0].key && 'sheet-ttm-start')}>
                         <td className={SHEET_TITLE_TD}>
-                          <span className={row.format === 'percent' ? 'pl-3 text-muted-foreground' : 'font-medium'}>{row.label}</span>
+                          <span title={row.calc === 'ytd' ? YTD_CALC_TITLE : undefined} className={row.format === 'percent' ? 'pl-3 text-muted-foreground' : 'font-medium'}>{row.label}</span>
                           {row.linked && (
                             <span title={`${linkedSourceLabel(row.linked)}. Read-only: this row will fill in from the liquidity chart once it is connected.`} className="block text-[10px] font-normal leading-tight text-muted-foreground">{linkedSourceLabel(row.linked)}</span>
                           )}
@@ -194,9 +194,10 @@ export const FinancialsPlanGrid = forwardRef<FinancialsPlanGridHandle, { canEdit
                         {periods.map((p, c) => {
                           const k = cellId(seg.key, row.key, p.key);
                           const num = (rowKey: string) => (pk: string) => { const v = values[cellId(seg.key, rowKey, pk)]; if (!v?.trim()) return null; try { return parseFinancialInput(v); } catch { return null; } };
-                          // Read-only cells: calculated TTM sums, linked rows, and quarters derived from their months.
+                          // Read-only cells: calculated YTD and TTM sums, linked rows, and quarters derived from their months.
                           let calc: { value: number | null; title: string } | null = null;
-                          if (row.source) calc = { value: computeTtmSum(num(row.source), p.key), title: 'Calculated: sum of trailing 12 months' };
+                          if (row.source && row.calc === 'ytd') calc = { value: computeYtdSum(num(row.source), p.key), title: YTD_CALC_TITLE };
+                          else if (row.source) calc = { value: computeTtmSum(num(row.source), p.key), title: 'Calculated: sum of trailing 12 months' };
                           else if (row.linked) {
                             // No source is wired yet, so every cell is blank; a quarter will show its last month.
                             const link = row.linked; const src = (pk: string) => readLinkedSource(link, { scenario, segment: seg.key, period: pk });

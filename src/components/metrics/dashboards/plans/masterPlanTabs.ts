@@ -53,6 +53,20 @@ export const MASTER_PLAN_ROW_OVERRIDES: Partial<Record<PlannableDashboardKey, [k
   ],
 };
 
+/**
+ * Sales Dashboard rows that get a calculated, read-only "YTD <label>" row directly after them.
+ * Flow rows only: point-in-time, pending, rate and timing rows have no year-to-date sum.
+ */
+export const MASTER_PLAN_YTD_SOURCES: Partial<Record<PlannableDashboardKey, string[]>> = {
+  'consolidated-debt-pipeline': ['deals-on-board', 'deals-on-board-value', 'proposals-issued', 'dollars-proposed', 'deals-signed', 'dollars-signed', 'terms-signed', 'deals-closed', 'dollars-funded', 'retainer-revenue', 'consulting-milestone-revenue', 'fee-revenue'],
+  'finserv-financial-metrics': ['new-clients'],
+};
+/** The YTD row that follows a Sales Dashboard row, or null when the row has none. Never stored. */
+export function ytdRowFor(dashboard: string, w: { key: string; label: string; format?: unknown }) {
+  if (!MASTER_PLAN_YTD_SOURCES[dashboard as PlannableDashboardKey]?.includes(w.key)) return null;
+  return { key: `ytd-sum-${w.key}`, label: `YTD ${w.label}`, format: w.format as 'currency' | 'percent' | 'number' | undefined, source: w.key };
+}
+
 /** Label fixes for rows shown on other tabs that share a key with the entity sections. */
 const MASTER_PLAN_LABEL_FIXES: Record<string, string> = {
   'clients-receiving-terms': 'Terms Issued',

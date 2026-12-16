@@ -76,3 +76,27 @@ describe('Cashflow from Ops and Ending Cash Balance rows', () => {
     expect(linkedSourceLabel(row.linked!)).toBe('Linked: Liquidity chart (coming soon)');
   });
 });
+
+import { computeYtdSum, yearToDateMonths, FINANCIAL_CALC_ROWS, FINANCIAL_YTD_SUM_ROWS } from './financialsPlan';
+describe('calculated YTD sums', () => {
+  const v: Record<string, number> = { '2026-12': 1000, '2027-01': 10, '2027-02': 20, '2027-03': 30, '2027-06': 5, '2028-01': 7 };
+  it('covers January through the month, or through the quarter\'s last month', () => {
+    expect(yearToDateMonths('2027-03')).toEqual(['2027-01', '2027-02', '2027-03']);
+    expect(yearToDateMonths('2027-Q2')).toEqual(['2027-01', '2027-02', '2027-03', '2027-04', '2027-05', '2027-06']);
+    expect(yearToDateMonths('2028-01')).toEqual(['2028-01']);
+  });
+  it('sums only the entered months and resets every January', () => {
+    expect(computeYtdSum((m) => v[m], '2027-03')).toBe(60);
+    expect(computeYtdSum((m) => v[m], '2027-Q2')).toBe(65);
+    expect(computeYtdSum((m) => v[m], '2027-12')).toBe(65);
+    expect(computeYtdSum((m) => v[m], '2028-01')).toBe(7);
+  });
+  it('is blank when no month in the window has a value', () => {
+    expect(computeYtdSum(() => null, '2027-12')).toBeNull();
+    expect(computeYtdSum((m) => v[m], '2026-11')).toBeNull();
+  });
+  it('lists six YTD rows, each before its TTM pair and Cashflow from Ops last', () => {
+    expect(FINANCIAL_YTD_SUM_ROWS.map((r) => r.key)).toEqual(['ytd-sum-revenue', 'ytd-sum-gross-margin', 'ytd-sum-total-opex', 'ytd-sum-total-expenses', 'ytd-sum-net-operating-income', 'ytd-sum-cashflow-from-ops']);
+    expect(FINANCIAL_CALC_ROWS.map((r) => r.key)).toEqual(['ytd-sum-revenue', 'ttm-sum-revenue', 'ytd-sum-gross-margin', 'ttm-sum-gross-margin', 'ytd-sum-total-opex', 'ttm-sum-total-opex', 'ytd-sum-total-expenses', 'ttm-sum-total-expenses', 'ytd-sum-net-operating-income', 'ttm-sum-net-operating-income', 'ytd-sum-cashflow-from-ops']);
+  });
+});

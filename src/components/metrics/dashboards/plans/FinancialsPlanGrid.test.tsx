@@ -38,4 +38,26 @@ describe('Financials grid scenarios', () => {
     fireEvent.click(await screen.findByRole('button', { name: 'Expand all' }));
     expect(screen.getByRole('textbox', { name: 'Consolidated / Parent Revenue Jan-27' })).toHaveValue('');
   });
+  it('shows YTD rows as read-only cells that follow the source row and ignore typing and paste', async () => {
+    delete pending.conservative;
+    render(<FinancialsPlanGrid canEdit year={2027} mode="monthly" scenario="conservative" />);
+    await waitFor(() => expect(pending.conservative).toBeDefined());
+    await act(async () => { pending.conservative([
+      { metric_key: 'plan:financials:consolidated:revenue', period_month: '2027-01', target_value: 100 },
+      { metric_key: 'plan:financials:consolidated:revenue', period_month: '2027-03', target_value: 25 },
+    ]); });
+    fireEvent.click(await screen.findByRole('button', { name: 'Expand all' }));
+    const ytd = screen.getByRole('textbox', { name: 'Consolidated / Parent YTD Revenue Mar-27' });
+    expect(ytd).toHaveValue('$125');
+    expect(ytd).toHaveAttribute('readonly');
+    expect(ytd).toHaveAttribute('title', 'Calculated: sum of year-to-date months');
+    expect(screen.getByRole('textbox', { name: 'Consolidated / Parent YTD Cashflow from Ops Mar-27' })).toHaveValue('—');
+    fireEvent.change(ytd, { target: { value: '999' } });
+    fireEvent.paste(ytd, { clipboardData: { getData: () => '1\t2\n3\t4' } });
+    expect(screen.getByRole('textbox', { name: 'Consolidated / Parent YTD Revenue Mar-27' })).toHaveValue('$125');
+    // Typing in the source row moves the YTD; pasting a block over calculated rows leaves them calculated.
+    fireEvent.change(screen.getByRole('textbox', { name: 'Consolidated / Parent Revenue Feb-27' }), { target: { value: '10' } });
+    expect(screen.getByRole('textbox', { name: 'Consolidated / Parent YTD Revenue Mar-27' })).toHaveValue('$135');
+    expect(screen.getByRole('textbox', { name: 'Consolidated / Parent YTD Revenue Jan-27' })).toHaveValue('$100');
+  });
 });

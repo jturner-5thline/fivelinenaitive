@@ -95,6 +95,43 @@ export function computeTtmSum(get: (period: string) => number | null | undefined
   return any ? total : null;
 }
 
+/** Calculated (read-only) year-to-date rows: each period sums the source row's months from January through that period. */
+export const FINANCIAL_YTD_SUM_ROWS: { key: string; label: string; format: FinancialFormat; source: string }[] = [
+  { key: 'ytd-sum-revenue', label: 'YTD Revenue', format: 'currency', source: 'revenue' },
+  { key: 'ytd-sum-gross-margin', label: 'YTD Gross Margin', format: 'currency', source: 'gross-margin' },
+  { key: 'ytd-sum-total-opex', label: 'YTD Operating Expenses', format: 'currency', source: 'total-opex' },
+  { key: 'ytd-sum-total-expenses', label: 'YTD Total Expenses', format: 'currency', source: 'total-firm-expenses' },
+  { key: 'ytd-sum-net-operating-income', label: 'YTD Net Operating Income', format: 'currency', source: 'net-operating-income' },
+  { key: 'ytd-sum-cashflow-from-ops', label: 'YTD Cashflow from Ops', format: 'currency', source: 'cashflow-from-ops' },
+];
+export const YTD_ROW_PREFIX = 'ytd-sum-';
+export const YTD_CALC_TITLE = 'Calculated: sum of year-to-date months';
+export const YTD_CALC_DESCRIPTION = 'Year to date: sum of the source row\'s entered months from January of that year through the month (monthly) or through the quarter\'s last month (quarterly); resets each January; blank when no month in the window has a value';
+
+/** Month keys from January through `period` (YYYY-MM), or through the last month of a YYYY-Qn quarter. */
+export function yearToDateMonths(period: string): string[] {
+  const y = period.slice(0, 4);
+  const q = /Q(\d)$/.exec(period);
+  const last = q ? Number(q[1]) * 3 : Number(period.slice(5, 7));
+  return Array.from({ length: last }, (_, i) => `${y}-${String(i + 1).padStart(2, '0')}`);
+}
+/** YTD sum of the entered months; null when no month in the window has a value. `get` reads monthly values. */
+export function computeYtdSum(get: (month: string) => number | null | undefined, period: string): number | null {
+  let total = 0; let any = false;
+  for (const m of yearToDateMonths(period)) { const v = get(m); if (v != null && Number.isFinite(v)) { total += v; any = true; } }
+  return any ? total : null;
+}
+
+export type FinancialCalcRow = { key: string; label: string; format: FinancialFormat; source: string; calc: 'ttm' | 'ytd' };
+/** The calculated block under each Financials section: every YTD row directly before its TTM pair, unpaired YTD rows last. */
+export const FINANCIAL_CALC_ROWS: FinancialCalcRow[] = [
+  ...FINANCIAL_TTM_SUM_ROWS.flatMap((t) => [
+    ...FINANCIAL_YTD_SUM_ROWS.filter((y) => y.source === t.source).map((y) => ({ ...y, calc: 'ytd' as const })),
+    { ...t, calc: 'ttm' as const },
+  ]),
+  ...FINANCIAL_YTD_SUM_ROWS.filter((y) => !FINANCIAL_TTM_SUM_ROWS.some((t) => t.source === y.source)).map((y) => ({ ...y, calc: 'ytd' as const })),
+];
+
 export type FinancialRowPart = 'all' | 'base' | 'ttm';
 /** Rows for one segment. Consolidated adds TTM Avg Headcount; segment units label total expenses as unit expenses.
  *  'base' = P&L rows (Financials tab), 'ttm' = TTM rows (KPIs & Metrics tab); storage keys are the same either way. */

@@ -27,14 +27,14 @@ import { Link2 } from 'lucide-react';
 import { supabase } from '@/integrations/supabase/client';
 import { useAuth } from '@/contexts/AuthContext';
 import { useCompany } from '@/hooks/useCompany';
-import { monthHeaderLabel, FINANCIAL_YEARS, financialPeriods } from './financialsPlan';
+import { monthHeaderLabel, FINANCIAL_YEARS, financialPeriods, computeYtdSum, formatFinancial, YTD_CALC_TITLE } from './financialsPlan';
 import { PlanPeriodToggles } from './PlanPeriodToggles';
 import { PlanScenarioToggle, PlanScenarioBadge } from './PlanScenarioToggle';
 import { DEFAULT_PLAN_SCENARIO, planScenarioLabel, planSaveErrorMessage, readAllPlanRows, type PlanScenario } from '@/lib/planScenario';
 import { FinancialsPlanGrid, type FinancialsPlanGridHandle } from './FinancialsPlanGrid';
 import { HeadcountGrid, type HeadcountGridHandle } from '@/components/insights/HeadcountGrid';
 import { HEADCOUNT_COMPANY_ID } from '@/lib/monthlyHeadcount';
-import { VISIBLE_ENTRIES, ENTITY_TAB, ENTITY_TAB_KEYS, ENTITY_TAB_LABELS, ENTITY_TAB_TITLE, KPI_TTM_TAB } from './masterPlanTabs';
+import { ytdRowFor, VISIBLE_ENTRIES, ENTITY_TAB, ENTITY_TAB_KEYS, ENTITY_TAB_LABELS, ENTITY_TAB_TITLE, KPI_TTM_TAB } from './masterPlanTabs';
 import { useQueryClient } from '@tanstack/react-query';
 import { toast } from 'sonner';
 import {
@@ -607,7 +607,11 @@ export function MasterPlanDialog({ open, onOpenChange, initialTab }: Props) {
             metricKeys.push(buildPlanMetricKey(dk as PlannableDashboardKey, w.key));
           }
         }
-        const periodKeys = periods.map((p) => p.key);
+        // Quarterly view also reads the months: YTD rows sum monthly cells through the quarter's last month.
+        const periodKeys = Array.from(new Set([
+          ...periods.map((p) => p.key),
+          ...(mode === 'quarterly' ? FINANCIAL_YEARS.flatMap((y) => monthPeriodKeys(y).map((p) => p.key)) : []),
+        ]));
         // PostgREST caps the URL length; chunk metric keys defensively.
         const chunks: string[][] = [];
         const size = 200;
@@ -648,7 +652,7 @@ export function MasterPlanDialog({ open, onOpenChange, initialTab }: Props) {
       }
     })();
     return () => { cancelled = true; };
-  }, [open, year, company?.id, periods, salesScenario]);
+  }, [open, year, company?.id, periods, salesScenario, mode]);
 
   /** True when the current Financials/Headcount tab holds edits that would be lost on unmount. */
   function confirmDiscardSubgrid(): boolean {
@@ -1089,8 +1093,13 @@ export function MasterPlanDialog({ open, onOpenChange, initialTab }: Props) {
                         : [];
                       rowIdx += 1;
                       const ri = rowIdx;
+                      // Calculated year-to-date row, directly after its source row.
+                      const ytd = ytdRowFor(group.key, w);
+                      const ytdRi = ytd ? (rowIdx += 1) : -1;
+                      const monthValue = (m: string) => { const raw = values[`${w.key}|${m}`]; if (!raw?.trim()) return null; const n = parseInput(raw); return n != null && Number.isFinite(n) ? n : null; };
                       return (
-                        <tr key={`${group.key}-${w.key}`} className={`hover:bg-muted/20 ${activeTab === ENTITY_TAB && group.key === 'consolidated-debt-pipeline' ? w.key === 'conv-days-onboard-proposal' ? 'sheet-conversion-start' : w.key === 'conv-rate-terms-funded' ? 'sheet-conversion-end' : '' : ''}`}>
+                        <Fragment key={`${group.key}-${w.key}`}>
+                        <tr className={`hover:bg-muted/20 ${activeTab === ENTITY_TAB && group.key === 'consolidated-debt-pipeline' ? w.key === 'conv-days-onboard-proposal' ? 'sheet-conversion-start' : w.key === 'conv-rate-terms-funded' ? 'sheet-conversion-end' : '' : ''}`}>
                           <td
                             className={SHEET_TITLE_TD}
                           >
@@ -1215,6 +1224,29 @@ export function MasterPlanDialog({ open, onOpenChange, initialTab }: Props) {
                             );
                           })}
                         </tr>
+                        {ytd && (
+                          <tr data-testid={`plan-ytd-row-${ytd.key}`} className="hover:bg-muted/20 sheet-ttm-row">
+                            <td className={SHEET_TITLE_TD}>
+                              <div className="flex items-start justify-between gap-2">
+                                <div className="flex-1 font-medium text-foreground/90 whitespace-nowrap" title={YTD_CALC_TITLE}>{ytd.label}</div>
+                                <span className="text-[10px] font-semibold text-muted-foreground w-4 text-center shrink-0">{ytd.format === 'currency' ? '$' : '#'}</span>
+                              </div>
+                            </td>
+                            {periods.map((p, ci) => {
+                              const v = computeYtdSum(monthValue, p.key);
+                              const shown = v == null ? '—' : ytd.format === 'currency' ? formatCurrencyDisplay(String(v)) : formatFinancial(v, 'number');
+                              return (
+                                <td key={p.key} className="p-0 align-top">
+                                  <input readOnly tabIndex={0} aria-label={`${group.label} ${ytd.label} ${p.label}`} title={YTD_CALC_TITLE} value={shown} data-row={ytdRi} data-col={ci}
+                                    onFocus={sheetFocus} onPaste={(e) => e.preventDefault()}
+                                    onKeyDown={(e) => { if (e.key.length === 1 || e.key === 'Delete' || e.key === 'Backspace' || e.key === 'F2') { e.preventDefault(); return; } sheetKeyDown(e); }}
+                                    className={`${SHEET_INPUT} text-foreground cursor-default ${shown.startsWith('-') ? 'text-destructive' : ''}`} />
+                                </td>
+                              );
+                            })}
+                          </tr>
+                        )}
+                        </Fragment>
                       );
                     })}
                   </Fragment>

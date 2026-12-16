@@ -37,7 +37,7 @@ describe('Master Plan catalog and calculations', () => {
     expect(kpis.sections[0].rows.filter(r => r.editable)[0].metric_key).toBe('plan:financials:consolidated:ttm-avg-headcount');
     const sales = cat.find(t => t.key === 'sales-dashboard')!;
     expect(sales.sections.map(s => s.label)).toEqual(['FinServ', 'Debt Advisory']);
-    expect(sales.sections.flatMap(s => s.rows)).toHaveLength(39);
+    expect(sales.sections.flatMap(s => s.rows)).toHaveLength(52); // 39 entered rows + 13 calculated YTD rows
   });
   it('reports conversion timing rows in months under their original keys', () => {
     const rows = masterPlanCatalog().find(t => t.key === 'sales-dashboard')!.sections.flatMap(s => s.rows).filter(r => r.key.startsWith('conv-days-'));
@@ -168,7 +168,7 @@ describe('Cashflow from Ops and Ending Cash Balance', () => {
     for (const group of ['consolidated', 'finserv', 'debt', 'tech']) {
       const keys = section(group).rows.map(r => r.key);
       const i = keys.indexOf('margin-pct');
-      expect(keys.slice(i, i + 4)).toEqual(['margin-pct', 'cashflow-from-ops', 'ending-cash-balance', 'ttm-sum-revenue']);
+      expect(keys.slice(i, i + 4)).toEqual(['margin-pct', 'cashflow-from-ops', 'ending-cash-balance', 'ytd-sum-revenue']);
     }
   });
   it('Cashflow from Ops: monthly editable, quarterly derived as the sum, never rolled up into Consolidated', () => {
@@ -259,5 +259,63 @@ describe('plan scenarios', () => {
     expect(readTool.inputSchema.scenario.parse(undefined)).toBe('conservative');
     expect(targetTool.inputSchema.scenario.parse(undefined)).toBe('conservative');
     expect(targetTool.inputSchema.scenario.safeParse('aggressive').success).toBe(false);
+  });
+});
+
+describe('calculated YTD rows', () => {
+  const rev = 'plan:financials:debt:revenue'; const cfo = 'plan:financials:debt:cashflow-from-ops'; const ds = 'plan:consolidated-debt-pipeline:deals-signed';
+  const t = (metric_key: string, period_month: string, target_value: number, scenario = 'conservative') => ({ metric_key, period_month, target_value, scenario });
+  const saved = [t(rev, '2027-01', 100), t(rev, '2027-02', 50), t(rev, '2027-03', 25), t(rev, '2027-05', 5), t(rev, '2028-01', 7), t(rev, '2027-01', 900, 'operating'), t(cfo, '2027-02', 20), t(ds, '2027-01', 3), t(ds, '2027-04', 2), t(ds, '2027-02', 9, 'reach')];
+  const row = (plan: ReturnType<typeof buildMasterPlan>, tab: string, section: string, key: string) => plan.tabs.find(x => x.key === tab)!.sections.find(s => s.key === section)!.rows.find(r => r.key === key)!;
+  const val = (plan: ReturnType<typeof buildMasterPlan>, tab: string, section: string, key: string, period: string) => row(plan, tab, section, key).cells.find(c => c.period === period)!.value;
+  it('pairs each Financials YTD row directly before its TTM row, with YTD Cashflow from Ops last, in all four sections', () => {
+    for (const s of masterPlanCatalog()[0].sections) {
+      const calc = s.rows.filter(r => r.derived && !r.linked_source);
+      expect(calc.map(r => r.label)).toEqual(['YTD Revenue', 'TTM Revenue', 'YTD Gross Margin', 'TTM Gross Margin', 'YTD Operating Expenses', 'TTM Operating Expenses', 'YTD Total Expenses', 'TTM Total Expenses', 'YTD Net Operating Income', 'TTM Net Operating Income', 'YTD Cashflow from Ops']);
+      expect(s.rows.at(-1)!.key).toBe('ytd-sum-cashflow-from-ops');
+      expect(s.rows.some(r => r.key === 'ttm-sum-cashflow-from-ops' || /ytd-sum-.*(pct|ending-cash)/.test(r.key))).toBe(false);
+      const ytd = s.rows.find(r => r.key === 'ytd-sum-total-expenses')!;
+      expect(ytd).toMatchObject({ editable: false, derived: true, metric_keys: [], source_metric_key: `plan:financials:${s.key}:total-firm-expenses` });
+      expect(ytd.calculation).toMatch(/Year to date/);
+    }
+  });
+  it('adds Sales Dashboard YTD rows directly after only the 12 Debt Advisory rows and New Clients', () => {
+    const sales = masterPlanCatalog().find(x => x.key === 'sales-dashboard')!;
+    const debt = sales.sections.find(s => s.key === 'consolidated-debt-pipeline')!.rows;
+    const ytd = debt.filter(r => r.key.startsWith('ytd-sum-'));
+    expect(ytd.map(r => r.label)).toEqual(['Deals on Board', 'Dollars on Board', 'Proposals Issued #', 'Dollars Proposed', 'Deals Signed', 'Dollars Signed', 'Terms Signed', 'Deals Closed', 'Dollars Funded', 'Retainer Revenue', 'Consulting / Milestone Revenue', 'Fee Revenue'].map(l => `YTD ${l}`));
+    for (const r of ytd) { const i = debt.indexOf(r); expect(`ytd-sum-${debt[i - 1].key}`).toBe(r.key); expect(r).toMatchObject({ editable: false, derived: true, source_metric_key: debt[i - 1].metric_key, format: debt[i - 1].format }); }
+    const fin = sales.sections.find(s => s.key === 'finserv-financial-metrics')!.rows;
+    expect(fin.map(r => r.key)).toEqual(['active-clients', 'new-clients', 'ytd-sum-new-clients', 'total-mrr', 'revenue-run-rate']);
+  });
+  it('sums January through the month or the quarter end, skips blanks, and resets each January', () => {
+    const plan = buildMasterPlan(saved, [], undefined, 'both');
+    expect(val(plan, 'financials', 'debt', 'ytd-sum-revenue', '2027-03')).toBe(175);
+    expect(val(plan, 'financials', 'debt', 'ytd-sum-revenue', '2027-04')).toBe(175);
+    expect(val(plan, 'financials', 'debt', 'ytd-sum-revenue', '2027-Q2')).toBe(180);
+    expect(val(plan, 'financials', 'debt', 'ytd-sum-revenue', '2027-12')).toBe(180);
+    expect(val(plan, 'financials', 'debt', 'ytd-sum-revenue', '2028-01')).toBe(7);
+    expect(val(plan, 'financials', 'debt', 'ytd-sum-revenue', '2028-Q1')).toBe(7);
+    expect(val(plan, 'financials', 'debt', 'ytd-sum-revenue', '2026-12')).toBeNull();
+    expect(val(plan, 'financials', 'debt', 'ytd-sum-cashflow-from-ops', '2027-01')).toBeNull();
+    expect(val(plan, 'financials', 'debt', 'ytd-sum-cashflow-from-ops', '2027-Q1')).toBe(20);
+    expect(val(plan, 'financials', 'tech', 'ytd-sum-revenue', '2027-12')).toBeNull();
+    expect(val(plan, 'sales-dashboard', 'consolidated-debt-pipeline', 'ytd-sum-deals-signed', '2027-03')).toBe(3);
+    expect(val(plan, 'sales-dashboard', 'consolidated-debt-pipeline', 'ytd-sum-deals-signed', '2027-Q2')).toBe(5);
+    expect(row(plan, 'financials', 'debt', 'ytd-sum-revenue').cells[0]).toMatchObject({ editable: false, derived: true });
+  });
+  it('calculates within the requested scenario only', () => {
+    const op = buildMasterPlan(saved, [], 2027, 'both', undefined, 'operating');
+    expect(val(op, 'financials', 'debt', 'ytd-sum-revenue', '2027-03')).toBe(900);
+    expect(val(op, 'sales-dashboard', 'consolidated-debt-pipeline', 'ytd-sum-deals-signed', '2027-12')).toBeNull();
+    const reach = buildMasterPlan(saved, [], 2027, 'both', undefined, 'reach');
+    expect(val(reach, 'financials', 'debt', 'ytd-sum-revenue', '2027-12')).toBeNull();
+    expect(val(reach, 'sales-dashboard', 'consolidated-debt-pipeline', 'ytd-sum-deals-signed', '2027-12')).toBe(9);
+  });
+  it('rejects writes to every ytd-sum-* key as a calculated row', () => {
+    for (const metric_key of ['plan:financials:debt:ytd-sum-revenue', 'plan:financials:tech:ytd-sum-cashflow-from-ops', 'plan:consolidated-debt-pipeline:ytd-sum-deals-signed', 'plan:finserv-financial-metrics:ytd-sum-new-clients'])
+      for (const scenario of ['conservative', 'operating'] as const)
+        expect(() => normalizeTargetUpdates([{ metric_key, period: '2027-01', value: 1 }], scenario)).toThrow(/calculated row/);
+    expect(() => normalizeTargetUpdates([{ metric_key: 'plan:consolidated-debt-pipeline:ytd-sum-active-deals', period: '2027-01', value: 1 }])).toThrow(/Unknown/);
   });
 });
