@@ -1,6 +1,9 @@
 import { assertEquals } from "https://deno.land/std@0.224.0/assert/mod.ts";
 import {
+  isClosedMonthEnd,
   localDate,
+  monthEndsBetween,
+  planMonthEndBackfill,
   monthEndOf,
   needsAgingReport,
   planBalanceSheetDates,
@@ -104,4 +107,34 @@ Deno.test("cash flow: the last day of a month waits for the next day's closed-mo
     { start_date: "2026-01-01", end_date: "2026-12-31" },
     { start_date: "2027-01-01", end_date: "2027-01-01" },
   ]);
+});
+
+
+Deno.test("month-ends run oldest first and respect leap years", () => {
+  assertEquals(monthEndsBetween("2025-01-31", "2025-04-30"), ["2025-01-31", "2025-02-28", "2025-03-31", "2025-04-30"]);
+  assertEquals(monthEndsBetween("2027-12-31", "2028-02-29"), ["2027-12-31", "2028-01-31", "2028-02-29"]);
+  assertEquals(monthEndsBetween("2026-12-31", "2026-11-30"), []);
+});
+
+Deno.test("a month-end sheet counts only when taken after the month closed", () => {
+  // Stored on April 1 for April 30: a future-dated sheet, not the closed month.
+  assertEquals(isClosedMonthEnd({ period_end: "2026-04-30", synced_at: "2026-04-01T11:46:00Z" }, "2026-04-30"), false);
+  // 01:08 UTC on Sep 1 is still Aug 31 in Chicago.
+  assertEquals(isClosedMonthEnd({ period_end: "2026-08-31", synced_at: "2026-09-01T01:08:26Z" }, "2026-08-31"), false);
+  assertEquals(isClosedMonthEnd({ period_end: "2026-11-30", synced_at: "2026-12-10T18:52:31Z" }, "2026-11-30"), true);
+  assertEquals(isClosedMonthEnd({ period_end: "2026-11-14", synced_at: "2026-12-10T18:52:31Z" }, "2026-11-30"), false);
+});
+
+Deno.test("backfill skips stored closed month-ends, stops at the last closed month and batches", () => {
+  const now = new Date("2026-12-16T22:00:00Z");
+  const stored = [
+    { period_end: "2026-11-30", synced_at: "2026-12-10T18:52:31Z" },
+    { period_end: "2026-10-31", synced_at: "2026-10-20T10:00:00Z" },
+  ];
+  assertEquals(planMonthEndBackfill(now, stored, "2026-09-30"), { dates: ["2026-09-30", "2026-10-31"], remaining: 0 });
+  assertEquals(planMonthEndBackfill(now, stored, "2026-09-30", 1), { dates: ["2026-09-30"], remaining: 1 });
+  const all = planMonthEndBackfill(now, stored);
+  assertEquals(all.dates.length, 22);
+  assertEquals(all.dates[0], "2025-01-31");
+  assertEquals(all.dates.includes("2026-12-31"), false);
 });

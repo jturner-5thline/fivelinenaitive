@@ -27,6 +27,11 @@ describe("connector tool catalog", () => {
     expect(args("create_channel_partner")).toEqual(expect.arrayContaining(["crm_company_id", "company_name", "domain"]));
     expect(args("update_company")).toContain("additional_domains");
   });
+  it("registers the read-only cash balance series", () => {
+    const tool = (server as unknown as { tools: Array<{ name: string; annotations?: { readOnlyHint?: boolean } }> }).tools.find((t) => t.name === "get_cash_balance_by_entity");
+    expect(tool?.annotations?.readOnlyHint).toBe(true);
+    expect(catalog.instructions).toContain("get_cash_balance_by_entity");
+  });
   it("only names registered tools in the instructions", () => {
     const verbs = "get|list|add|create|update|delete|bulk|write|log|search|upsert|recalculate|manage|set|remove|link|unlink|complete|merge|query|refresh|reorder|describe";
     const mentioned = Array.from(new Set(catalog.instructions.match(new RegExp(`\\b(?:${verbs})_[a-z_]+\\b`, "g")) ?? []));

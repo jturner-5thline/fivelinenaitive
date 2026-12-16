@@ -31,6 +31,7 @@ import {
   OTHER_INDIVIDUALS_LABEL,
 } from '@/lib/qboClientName';
 import { useLocalStorageState } from '@/hooks/useLocalStorageState';
+import { MonthlyCashBalanceCard } from './MonthlyCashBalanceCard';
 
 const DEBT_REALM_ID = '193514877331929';
 const FINSERV_REALM_ID = '9341451968897660';
@@ -496,6 +497,9 @@ function ControllerDashboardInner() {
           </ResponsiveContainer>
         </div>
       </ChartCard>
+
+      {/* Month-end cash per entity from stored QBO balance sheets (own range, not the header selector). */}
+      <MonthlyCashBalanceCard />
 
       {/* Firm Liquidity — current snapshot. */}
       <ChartCard

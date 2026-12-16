@@ -117,3 +117,53 @@ export function planCashFlowPeriods(
   }
   return candidates.filter((p) => !has(p));
 }
+
+
+/** First month-end the cash history covers. */
+export const MONTH_END_HISTORY_START = "2025-01-31";
+/** Missed month-ends a scheduled run picks up, beside the previous month-end. */
+export const CATCH_UP_PER_RUN = 3;
+
+/** Every month-end from the month of `from` through `through`, oldest first. */
+export function monthEndsBetween(from: string, through: string): string[] {
+  const out: string[] = [];
+  let [year, month] = from.split("-").map(Number);
+  for (;;) {
+    const end = new Date(Date.UTC(year, month, 0)).toISOString().slice(0, 10);
+    if (end > through) return out;
+    out.push(end);
+    month += 1;
+    if (month > 12) { month = 1; year += 1; }
+  }
+}
+
+/** True when the row is a month-end balance sheet taken after that month closed. */
+export function isClosedMonthEnd(
+  row: StoredBalanceSheet,
+  monthEnd: string,
+  timeZone: string = BUSINESS_TIME_ZONE,
+): boolean {
+  if (row.period_end !== monthEnd || !row.synced_at) return false;
+  const syncedAt = new Date(row.synced_at);
+  return !Number.isNaN(syncedAt.getTime()) && localDate(syncedAt, timeZone) > monthEnd;
+}
+
+/**
+ * Closed month-ends since `from` that still have no balance sheet taken after
+ * the month closed, oldest first. `dates` is cut to `limit`; `remaining`
+ * counts the ones left for a later run.
+ */
+export function planMonthEndBackfill(
+  now: Date,
+  stored: StoredBalanceSheet[],
+  from: string = MONTH_END_HISTORY_START,
+  limit: number = Number.POSITIVE_INFINITY,
+  timeZone: string = BUSINESS_TIME_ZONE,
+): { dates: string[]; remaining: number } {
+  const lastClosed = previousMonthEnd(localDate(now, timeZone));
+  const missing = monthEndsBetween(from, lastClosed).filter(
+    (monthEnd) => !stored.some((row) => isClosedMonthEnd(row, monthEnd, timeZone)),
+  );
+  const dates = missing.slice(0, Math.max(0, limit));
+  return { dates, remaining: missing.length - dates.length };
+}

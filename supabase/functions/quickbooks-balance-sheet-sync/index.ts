@@ -9,7 +9,11 @@ import { z } from "npm:zod@3.23.8";
 import { authenticateCronRequest } from "../_shared/cron-auth.ts";
 import { requireInternal } from "../_shared/requestAuth.ts";
 import {
+  CATCH_UP_PER_RUN,
+  MONTH_END_HISTORY_START,
   localDate,
+  monthEndsBetween,
+  planMonthEndBackfill,
   needsAgingReport,
   planBalanceSheetDates,
   planCashFlowPeriods,
@@ -19,7 +23,19 @@ import {
 const SUPABASE_URL = Deno.env.get("SUPABASE_URL")!;
 const SUPABASE_SERVICE_ROLE_KEY = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!;
 
-const BodySchema = z.object({ dry_run: z.boolean().optional() }).strict();
+// `backfill` runs only the month-end balance sheets missing since `from`, at
+// most `max_per_realm` per realm per call; call again while `remaining` > 0.
+const BodySchema = z.object({
+  dry_run: z.boolean().optional(),
+  backfill: z.object({
+    from: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
+    max_per_realm: z.number().int().min(1).max(12).optional(),
+  }).strict().optional(),
+}).strict();
+
+const BACKFILL_DEFAULT_PER_REALM = 6;
+const BACKFILL_PAUSE_MS = 400;
+const pause = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
 const json = (body: unknown, status = 200) =>
   new Response(JSON.stringify(body), {
@@ -39,6 +55,7 @@ Deno.serve(async (req) => {
   const parsed = BodySchema.safeParse(rawBody ?? {});
   if (!parsed.success) return json({ error: parsed.error.flatten() }, 400);
   const dryRun = parsed.data.dry_run === true;
+  const backfill = parsed.data.backfill;
 
   try {
     const supabase = createClient(SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY, {
@@ -66,12 +83,29 @@ Deno.serve(async (req) => {
         .eq("realm_id", realmId)
         .eq("report_type", reportType);
 
+    const historyStart = backfill?.from ?? MONTH_END_HISTORY_START;
+    const remaining = new Map<string, number>();
+
     const planFor = async (realmId: string): Promise<Task[]> => {
       const tasks: Task[] = [];
 
-      const bs = await reportRows(realmId, "balance_sheet").in("period_end", [today, monthEnd]);
+      const bs = await reportRows(realmId, "balance_sheet")
+        .in("period_end", [...new Set([today, ...monthEndsBetween(historyStart, monthEnd)])]);
       if (bs.error) throw bs.error;
-      for (const date of planBalanceSheetDates(now, bs.data ?? [])) {
+
+      if (backfill) {
+        const plan = planMonthEndBackfill(now, bs.data ?? [], historyStart, backfill.max_per_realm ?? BACKFILL_DEFAULT_PER_REALM);
+        remaining.set(realmId, plan.remaining);
+        return plan.dates.map((date) => ({ report: "balance_sheet" as const, start_date: date, end_date: date }));
+      }
+
+      const planned = planBalanceSheetDates(now, bs.data ?? []);
+      // Older month-ends that were missed (a failed run, a new realm) are
+      // picked up a few at a time so the cash history fills itself.
+      const missed = planMonthEndBackfill(now, bs.data ?? [], historyStart).dates
+        .filter((date) => !planned.includes(date))
+        .slice(0, CATCH_UP_PER_RUN);
+      for (const date of [...missed, ...planned]) {
         tasks.push({ report: "balance_sheet", start_date: date, end_date: date });
       }
 
@@ -150,6 +184,7 @@ Deno.serve(async (req) => {
       try {
         const tasks = await planFor(token.realm_id);
         entry.planned = tasks.map(label);
+        if (backfill) entry.remaining = remaining.get(token.realm_id) ?? 0;
         if (dryRun) return entry;
 
         const stored: string[] = [];
@@ -178,6 +213,7 @@ Deno.serve(async (req) => {
           const problem = await confirmStored(token.realm_id, task);
           if (problem) failed.push({ report: label(task), error: problem });
           else stored.push(label(task));
+          if (backfill) await pause(BACKFILL_PAUSE_MS);
         }
         entry.stored = stored;
         if (failed.length) entry.failed = failed;
@@ -188,7 +224,7 @@ Deno.serve(async (req) => {
     }));
 
     const failures = realms.filter((r) => r.error || r.failed).length;
-    const summary = { ok: failures === 0, dry_run: dryRun, today, month_end: monthEnd, realms };
+    const summary = { ok: failures === 0, dry_run: dryRun, ...(backfill ? { backfill: { from: historyStart } } : {}), today, month_end: monthEnd, realms };
     console.log("[quickbooks-balance-sheet-sync]", JSON.stringify(summary));
     return json(summary, failures === 0 ? 200 : 207);
   } catch (err) {

@@ -12,7 +12,7 @@
   "mcp": {
     "server": {
       "name": "naitive",
-      "version": "0.8.0",
+      "version": "0.9.0",
       "title": "naitive"
     },
     "tools": [
@@ -9636,6 +9636,34 @@
               "type": "string",
               "pattern": "^\\d{4}-\\d{2}$",
               "description": "Last month YYYY-MM inclusive."
+            }
+          },
+          "additionalProperties": false,
+          "$schema": "http://json-schema.org/draft-07/schema#"
+        },
+        "outputSchema": null
+      },
+      {
+        "name": "get_cash_balance_by_entity",
+        "title": "Get monthly cash balance by entity",
+        "description": "Read-only. Month-end cash for each QuickBooks entity (5th Line Capital, Capital Advisors, Technologies, Financial Services), as shown in the Controller Dashboard chart \"Monthly Cash Balance by Entity\": cash is the \"Total Bank Accounts\" line of the stored QBO Balance Sheet dated the last day of the month and taken after that month closed. Returns one row per month and entity (month, realm_id, entity_name, cash, source_period_end) from Jan 2025, plus the current month as month_to_date from the most recent synced balance sheet, and a total per month. Nothing is estimated or carried forward: a month without a stored balance sheet has cash null and a note. Never syncs or changes QuickBooks data.",
+        "annotations": {
+          "readOnlyHint": true,
+          "idempotentHint": true,
+          "openWorldHint": false
+        },
+        "inputSchema": {
+          "type": "object",
+          "properties": {
+            "from_month": {
+              "type": "string",
+              "pattern": "^\\d{4}-\\d{2}$",
+              "description": "First month YYYY-MM (default and earliest: 2025-01)."
+            },
+            "to_month": {
+              "type": "string",
+              "pattern": "^\\d{4}-\\d{2}$",
+              "description": "Last month YYYY-MM inclusive (default: the current month)."
             }
           },
           "additionalProperties": false,
