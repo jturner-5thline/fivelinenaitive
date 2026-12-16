@@ -29,6 +29,8 @@ import { useAuth } from '@/contexts/AuthContext';
 import { useCompany } from '@/hooks/useCompany';
 import { monthHeaderLabel, FINANCIAL_YEARS, financialPeriods } from './financialsPlan';
 import { PlanPeriodToggles } from './PlanPeriodToggles';
+import { PlanScenarioToggle, PlanScenarioBadge } from './PlanScenarioToggle';
+import { DEFAULT_PLAN_SCENARIO, planScenarioLabel, planSaveErrorMessage, readAllPlanRows, type PlanScenario } from '@/lib/planScenario';
 import { FinancialsPlanGrid, type FinancialsPlanGridHandle } from './FinancialsPlanGrid';
 import { HeadcountGrid, type HeadcountGridHandle } from '@/components/insights/HeadcountGrid';
 import { HEADCOUNT_COMPANY_ID } from '@/lib/monthlyHeadcount';
@@ -270,6 +272,14 @@ export function MasterPlanDialog({ open, onOpenChange, initialTab }: Props) {
   const [saving, setSaving] = useState(false);
   const [search, setSearch] = useState('');
   const [activeTab, setActiveTab] = useState<string>('financials');
+  // Each scenario tab keeps its own selection; both start on Conservative every time the pop-up opens.
+  const [finScenario, setFinScenario] = useState<PlanScenario>(DEFAULT_PLAN_SCENARIO);
+  const [salesScenario, setSalesScenario] = useState<PlanScenario>(DEFAULT_PLAN_SCENARIO);
+  useEffect(() => { if (open) { setFinScenario(DEFAULT_PLAN_SCENARIO); setSalesScenario(DEFAULT_PLAN_SCENARIO); } }, [open]);
+  const salesScenarioRef = useRef(salesScenario);
+  useEffect(() => { salesScenarioRef.current = salesScenario; }, [salesScenario]);
+  /** Sales Dashboard sections are stored under the selected scenario; every other widget tab is Conservative. */
+  const scenarioForDashboard = (dk: string, selected: PlanScenario): PlanScenario => (ENTITY_TAB_KEYS.includes(dk) ? selected : DEFAULT_PLAN_SCENARIO);
   // Entity sections on the merged tab start collapsed each time the dialog opens.
   const [expandedEntities, setExpandedEntities] = useState<Set<string>>(() => new Set());
   useEffect(() => { if (open) setExpandedEntities(new Set()); }, [open]);
@@ -294,6 +304,7 @@ export function MasterPlanDialog({ open, onOpenChange, initialTab }: Props) {
     period: string;       // "Mar 2026"
     from: string;         // previous displayed value ('' == blank)
     to: string;           // new displayed value ('' == cleared)
+    scenario?: PlanScenario; // set for Sales Dashboard rows
   };
   type HistoryEntry = {
     id: string;
@@ -401,11 +412,14 @@ export function MasterPlanDialog({ open, onOpenChange, initialTab }: Props) {
             period_month?: string | null;
             target_value?: number | null;
             company_id?: string | null;
+            scenario?: string | null;
           } | undefined;
           if (!row?.metric_key || !row.period_month) return;
           if ((company?.id ?? null) !== (row.company_id ?? null)) return;
           const widgetKey = metricKeyToWidgetKey.get(row.metric_key);
           if (!widgetKey) return; // not a plan:* key managed by this dialog
+          // Another scenario's cell never lands in the one being edited.
+          if ((row.scenario ?? DEFAULT_PLAN_SCENARIO) !== scenarioForDashboard(row.metric_key.split(':')[1], salesScenarioRef.current)) return;
           const cellKey = `${widgetKey}|${row.period_month}`;
           const local = valuesRef.current[cellKey] ?? '';
           const initial = initialValuesRef.current[cellKey] ?? '';
@@ -602,17 +616,21 @@ export function MasterPlanDialog({ open, onOpenChange, initialTab }: Props) {
         }
         const next: Record<string, string> = {};
         for (const chunk of chunks) {
-          let q = supabase
-            .from('insights_metric_targets' as any)
-            .select('metric_key, period_month, target_value')
-            .in('metric_key', chunk)
-            .in('period_month', periodKeys);
-          q = company?.id ? q.eq('company_id', company.id) : q.is('company_id', null);
-          const { data, error } = await q;
-          if (error) throw error;
-          for (const row of (data ?? []) as any[]) {
+          // Paged: two scenarios of the same rows can exceed one response.
+          const data = await readAllPlanRows<{ metric_key: string; period_month: string; target_value: number | null; scenario: string }>((from, to) => {
+            let q = supabase
+              .from('insights_metric_targets' as any)
+              .select('metric_key, period_month, target_value, scenario')
+              .in('metric_key', chunk)
+              .in('period_month', periodKeys)
+              .in('scenario', Array.from(new Set([DEFAULT_PLAN_SCENARIO, salesScenario])));
+            q = company?.id ? q.eq('company_id', company.id) : q.is('company_id', null);
+            return q.order('id').range(from, to);
+          });
+          for (const row of data) {
             // metric_key format: plan:{dashboard}:{widgetKey}
             const parts = String(row.metric_key).split(':');
+            if (row.scenario !== scenarioForDashboard(parts[1], salesScenario)) continue;
             const widgetKey = parts.slice(2).join(':');
             const shared = `${widgetKey}|${row.period_month}`;
             // Last-write wins; shared widgets should already be synced.
@@ -630,7 +648,7 @@ export function MasterPlanDialog({ open, onOpenChange, initialTab }: Props) {
       }
     })();
     return () => { cancelled = true; };
-  }, [open, year, company?.id, periods]);
+  }, [open, year, company?.id, periods, salesScenario]);
 
   /** True when the current Financials/Headcount tab holds edits that would be lost on unmount. */
   function confirmDiscardSubgrid(): boolean {
@@ -647,7 +665,7 @@ export function MasterPlanDialog({ open, onOpenChange, initialTab }: Props) {
   /** Human-readable list of every unsaved change, shown in the exit confirmation. */
   function pendingChanges(): string[] {
     const out: string[] = [];
-    if ((activeTab === 'financials' || activeTab === KPI_TTM_TAB) && financialsRef.current?.isDirty()) out.push('Financials: unsaved figure edits');
+    if ((activeTab === 'financials' || activeTab === KPI_TTM_TAB) && financialsRef.current?.isDirty()) out.push(activeTab === 'financials' ? `Financials (${planScenarioLabel(finScenario)}): unsaved figure edits` : 'Financials: unsaved figure edits');
     if (activeTab === 'headcount' && headcountRef.current?.isDirty()) out.push('Headcount: unsaved FTE edits');
     const labelByKey = new Map(periods.map((p) => [p.key, p.label] as const));
     const seen = new Set<string>();
@@ -676,6 +694,17 @@ export function MasterPlanDialog({ open, onOpenChange, initialTab }: Props) {
     onOpenChange(false);
   }
   const guardedTabChange = (next: string) => { if (confirmDiscardSubgrid()) setActiveTab(next); };
+  /** Switching the Financials scenario reloads that grid, so unsaved figure edits are confirmed first. */
+  function changeFinScenario(next: PlanScenario) { if (confirmDiscardSubgrid()) setFinScenario(next); }
+  /** Switching the Sales Dashboard scenario reloads the widget grid; pending edits are dropped only after confirming. */
+  function changeSalesScenario(next: PlanScenario) {
+    if (dirtyCount > 0 && !window.confirm(`Discard unsaved changes and switch to the ${planScenarioLabel(next)} plan?`)) return;
+    if (autosaveTimer.current) { clearTimeout(autosaveTimer.current); autosaveTimer.current = null; }
+    // Reset to the loaded baseline now so nothing typed for one scenario can be saved under another.
+    undoValuesRef.current = initialValues; undoStackRef.current = [];
+    setValues(initialValues); setUndoStack([]); setRemoteUpdates({});
+    setSalesScenario(next);
+  }
 
   /** "Save master plan" saves every pending edit in the pop-up (active grid + KPI targets), then closes. */
   async function handleSave() {
@@ -695,6 +724,7 @@ export function MasterPlanDialog({ open, onOpenChange, initialTab }: Props) {
     try {
       const upserts: any[] = [];
       const clearedByMetric: Record<string, string[]> = {};
+      const changedDashboards = new Set<string>();
       // Track shared widget keys we've already queued so linked dashboards
       // don't produce duplicate upserts (they still all get written because
       // we loop every dashboard's metric_key below — this just skips no-op
@@ -708,6 +738,7 @@ export function MasterPlanDialog({ open, onOpenChange, initialTab }: Props) {
             const initial = initialValues[cellKey] ?? '';
             // Skip cells the user didn't touch — protects unrelated fields.
             if (raw === initial) continue;
+            changedDashboards.add(dk);
             if (raw.trim() === '') {
               (clearedByMetric[mk] ||= []).push(p.key);
               continue;
@@ -723,6 +754,7 @@ export function MasterPlanDialog({ open, onOpenChange, initialTab }: Props) {
               metric_label: `${def.label} · ${w.label}`,
               period_month: p.key,
               target_value: num,
+              scenario: scenarioForDashboard(dk, salesScenario),
             });
           }
         }
@@ -735,7 +767,7 @@ export function MasterPlanDialog({ open, onOpenChange, initialTab }: Props) {
       const upsertPromise = upserts.length > 0
         ? supabase
             .from('insights_metric_targets' as any)
-            .upsert(upserts, { onConflict: 'company_id,metric_key,period_month' })
+            .upsert(upserts, { onConflict: 'company_id,metric_key,period_month,scenario' })
         : Promise.resolve({ error: null } as any);
       const deletePromises = Object.entries(clearedByMetric)
         .filter(([, pks]) => pks.length > 0)
@@ -744,6 +776,7 @@ export function MasterPlanDialog({ open, onOpenChange, initialTab }: Props) {
             .from('insights_metric_targets' as any)
             .delete()
             .eq('metric_key', mk)
+            .eq('scenario', scenarioForDashboard(mk.split(':')[1], salesScenario))
             .in('period_month', pks);
           del = company?.id ? del.eq('company_id', company.id) : del.is('company_id', null);
           return del;
@@ -759,7 +792,11 @@ export function MasterPlanDialog({ open, onOpenChange, initialTab }: Props) {
       queryClient.invalidateQueries({ queryKey: ['debt-advisory-plan-values'] });
       const editedCells = upserts.length + Object.values(clearedByMetric).reduce((a, b) => a + b.length, 0);
       if (!silent) {
-        toast.success(`Master plan saved — ${editedCells} cell${editedCells === 1 ? '' : 's'} updated`);
+        // Name the plan when every edited cell sits on the Sales Dashboard tab.
+        const salesOnly = [...changedDashboards].every((d) => ENTITY_TAB_KEYS.includes(d));
+        toast.success(salesOnly
+          ? `${ENTITY_TAB_TITLE} (${planScenarioLabel(salesScenario)}) saved — ${editedCells} cell${editedCells === 1 ? '' : 's'}`
+          : `Master plan saved — ${editedCells} cell${editedCells === 1 ? '' : 's'} updated`);
       }
       // Build history entry: one row per unique cellKey (dedupe across dashboards
       // that share the same widget). Uses the pre-save `initialValues` as the
@@ -781,6 +818,7 @@ export function MasterPlanDialog({ open, onOpenChange, initialTab }: Props) {
           period: periodLabelByKey.get(periodKey) ?? periodKey,
           from: initial,
           to: raw ?? '',
+          scenario: sharedIndex.get(widgetKey)?.dashboards.some((d) => ENTITY_TAB_KEYS.includes(d)) ? salesScenario : undefined,
         });
       }
       if (changes.length > 0) {
@@ -797,8 +835,8 @@ export function MasterPlanDialog({ open, onOpenChange, initialTab }: Props) {
       if (!silent && !keepOpen) onOpenChange(false);
       return true;
     } catch (e: any) {
-      if (!silent) toast.error('Save failed', { description: e?.message });
-      else toast.error('Autosave failed', { description: e?.message });
+      if (!silent) toast.error('Save failed', { description: planSaveErrorMessage(e) });
+      else toast.error('Autosave failed', { description: planSaveErrorMessage(e) });
       return false;
     } finally {
       setSaving(false);
@@ -878,6 +916,7 @@ export function MasterPlanDialog({ open, onOpenChange, initialTab }: Props) {
                           {c.dashboards.length > 0 && (
                             <span className="text-[10px]"> ({c.dashboards.join(', ')})</span>
                           )}
+                          {c.scenario && <span className="text-[10px]"> · {planScenarioLabel(c.scenario)} plan</span>}
                           {' · '}
                           <span className="text-foreground">{c.period}</span>
                           {': '}
@@ -952,7 +991,7 @@ export function MasterPlanDialog({ open, onOpenChange, initialTab }: Props) {
             className="h-auto flex-wrap justify-start gap-1.5 bg-transparent p-0 rounded-none"
           >
             <TabsTrigger value="financials" id="master-plan-tab-financials" className="h-8 px-3 rounded-md text-xs font-medium text-muted-foreground border border-transparent transition-all hover:text-foreground hover:bg-muted/40 data-[state=active]:bg-primary data-[state=active]:text-primary-foreground data-[state=active]:border-primary data-[state=active]:shadow-sm data-[state=active]:shadow-primary/20">
-              Financials
+              <span className="inline-flex items-center gap-1.5">Financials <PlanScenarioBadge scenario={finScenario} /></span>
             </TabsTrigger>
             <TabsTrigger value={KPI_TTM_TAB} id={`master-plan-tab-${KPI_TTM_TAB}`} className="h-8 px-3 rounded-md text-xs font-medium text-muted-foreground border border-transparent transition-all hover:text-foreground hover:bg-muted/40 data-[state=active]:bg-primary data-[state=active]:text-primary-foreground data-[state=active]:border-primary data-[state=active]:shadow-sm data-[state=active]:shadow-primary/20">
               KPIs &amp; Metrics
@@ -963,7 +1002,7 @@ export function MasterPlanDialog({ open, onOpenChange, initialTab }: Props) {
               </TabsTrigger>
             )}
             <TabsTrigger value={ENTITY_TAB} id={`master-plan-tab-${ENTITY_TAB}`} aria-controls="master-plan-grid" className="h-8 px-3 rounded-md text-xs font-medium text-muted-foreground border border-transparent transition-all hover:text-foreground hover:bg-muted/40 data-[state=active]:bg-primary data-[state=active]:text-primary-foreground data-[state=active]:border-primary data-[state=active]:shadow-sm data-[state=active]:shadow-primary/20">
-              {ENTITY_TAB_TITLE}
+              <span className="inline-flex items-center gap-1.5">{ENTITY_TAB_TITLE} <PlanScenarioBadge scenario={salesScenario} /></span>
             </TabsTrigger>
             {VISIBLE_ENTRIES.filter(([k]) => !ENTITY_TAB_KEYS.includes(k)).map(([k, def]) => (
               <TabsTrigger
@@ -978,7 +1017,9 @@ export function MasterPlanDialog({ open, onOpenChange, initialTab }: Props) {
             ))}
           </TabsList>
         </Tabs>
-          <div className="ml-auto shrink-0">
+          <div className="ml-auto min-w-0 max-w-full flex flex-wrap items-center justify-end gap-2">
+            {activeTab === 'financials' && <PlanScenarioToggle label="Financials plan scenario" value={finScenario} onChange={changeFinScenario} />}
+            {activeTab === ENTITY_TAB && <PlanScenarioToggle label={`${ENTITY_TAB_TITLE} plan scenario`} value={salesScenario} onChange={changeSalesScenario} />}
             <PlanPeriodToggles year={year} mode={mode} onYear={(y) => { if (confirmDiscardPeriod()) setYear(y); }} onMode={(m) => { if (confirmDiscardPeriod()) setMode(m); }} />
           </div>
         </div>
@@ -989,7 +1030,7 @@ export function MasterPlanDialog({ open, onOpenChange, initialTab }: Props) {
         </div>
 
         {activeTab === 'financials' ? (
-          <div className="flex-1 min-h-0 flex flex-col"><FinancialsPlanGrid key="base" ref={financialsRef} canEdit year={year} mode={mode} part="base" /></div>
+          <div className="flex-1 min-h-0 flex flex-col"><FinancialsPlanGrid key="base" ref={financialsRef} canEdit year={year} mode={mode} part="base" scenario={finScenario} /></div>
         ) : activeTab === KPI_TTM_TAB ? (
           <div className="flex-1 min-h-0 flex flex-col"><FinancialsPlanGrid key="ttm" ref={financialsRef} canEdit year={year} mode={mode} part="ttm" /></div>
         ) : activeTab === 'headcount' ? (

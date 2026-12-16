@@ -93,7 +93,7 @@ export async function resolveReportKpi(sb:SupabaseClient, company:string,k:Repor
  const map=FINSERV_SOURCE_TO_PLAN[id];
  if(map&&!(k.target!==""&&Number.isFinite(Number(k.target))&&Number(k.target)!==0)){
   const keys=(map.dashboards??["finserv-financial-metrics"]).map(d=>`plan:${d}:${map.widget}`);
-  const {data,error}=await sb.from("insights_metric_targets").select("metric_key,period_month,target_value").eq("company_id",company).in("metric_key",keys).in("period_month",p.months);if(error)throw new Error(error.message);
+  const {data,error}=await sb.from("insights_metric_targets").select("metric_key,period_month,target_value").eq("company_id",company).eq("scenario","conservative").in("metric_key",keys).in("period_month",p.months);if(error)throw new Error(error.message);
   const vals=p.months.map(m=>keys.map(key=>data?.find(r=>r.metric_key===key&&r.period_month===m)).find(Boolean)?.target_value).filter(v=>v!=null).map(Number);
   if(vals.length)target=map.agg==="sum"?vals.reduce((s,v)=>s+v,0):vals.reduce((s,v)=>s+v,0)/vals.length;
  }

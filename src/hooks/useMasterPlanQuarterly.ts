@@ -61,6 +61,7 @@ export function useMasterPlanQuarterly(): {
       let query = supabase
         .from('insights_metric_targets' as any)
         .select('metric_key, period_month, target_value')
+        .eq('scenario', 'conservative')
         .or(
           'metric_key.like.plan:sales-dashboard-v2:%,metric_key.like.plan:consolidated-debt-pipeline:%',
         )

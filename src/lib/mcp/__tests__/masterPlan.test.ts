@@ -83,11 +83,12 @@ describe('Master Plan catalog and calculations', () => {
 describe('Master Plan tool safety', () => {
   it('reads every page instead of truncating the target table at one page', async () => {
     const ranges = vi.fn().mockResolvedValueOnce({ data: Array.from({ length: 500 }, (_, i) => ({ metric_key: `legacy:${i}`, period_month: '2027-01', target_value: i })), error: null }).mockResolvedValueOnce({ data: [{ metric_key: target.metric_key, period_month: '2027-01', target_value: 125000 }], error: null });
-    const targets = { select: vi.fn().mockReturnThis(), eq: vi.fn().mockReturnThis(), like: vi.fn().mockReturnThis(), gte: vi.fn().mockReturnThis(), lt: vi.fn().mockReturnThis(), order: vi.fn().mockReturnThis(), range: ranges };
+    const targets = { select: vi.fn().mockReturnThis(), eq: vi.fn().mockReturnThis(), like: vi.fn().mockReturnThis(), in: vi.fn().mockReturnThis(), gte: vi.fn().mockReturnThis(), lt: vi.fn().mockReturnThis(), order: vi.fn().mockReturnThis(), range: ranges };
     const hc = { select: vi.fn().mockReturnThis(), eq: vi.fn().mockReturnThis(), gte: vi.fn().mockReturnThis(), lt: vi.fn().mockResolvedValue({ data: [], error: null }) };
     const sb = { auth: { getUser: user }, from: vi.fn((table: string) => table === 'insights_metric_targets' ? targets : table === 'monthly_entity_headcount' ? hc : { select: () => ({ eq: () => ({ eq: () => ({ maybeSingle: member }) }) }) }) } as unknown as ReturnType<typeof supabaseForUser>;
     vi.mocked(supabaseForUser).mockReturnValue(sb);
-    const result = await readTool.handler({ tab: 'financials', year: 2027, period_type: 'monthly' }, ctx);
+    const result = await readTool.handler({ tab: 'financials', year: 2027, period_type: 'monthly', scenario: 'conservative' }, ctx);
+    expect(targets.in).toHaveBeenCalledWith('scenario', ['conservative']);
     expect(ranges.mock.calls).toEqual([[0, 499], [500, 999]]);
     if (!result || typeof result !== 'object' || !('tabs' in result)) throw new Error('Expected Master Plan tabs');
     const tabs = result.tabs as ReturnType<typeof buildMasterPlan>['tabs'];
@@ -99,16 +100,16 @@ describe('Master Plan tool safety', () => {
     expect(targetTool.inputSchema.confirm.parse(undefined)).toBe(false);
   });
   it('requires explicit confirmation before a real write', async () => {
-    expect(await targetTool.handler({ updates: [target], dry_run: false, confirm: false, change_reason: undefined }, ctx)).toMatchObject({ isError: true });
+    expect(await targetTool.handler({ updates: [target], dry_run: false, confirm: false, change_reason: undefined, scenario: 'conservative' }, ctx)).toMatchObject({ isError: true });
     expect(rpc).not.toHaveBeenCalled();
   });
   it('forwards canonical labels, dates and nulls into one atomic RPC', async () => {
-    await targetTool.handler({ updates: [{ ...target, value: null }], dry_run: true, confirm: false, change_reason: 'Preview' }, ctx);
-    expect(rpc).toHaveBeenCalledWith('mcp_write_master_plan', { p_kind: 'targets', p_updates: [{ ...target, value: null, metric_label: 'Financials · FinServ · Revenue' }], p_dry_run: true, p_confirm: false, p_reason: 'Preview' });
+    await targetTool.handler({ updates: [{ ...target, value: null }], dry_run: true, confirm: false, change_reason: 'Preview', scenario: 'conservative' }, ctx);
+    expect(rpc).toHaveBeenCalledWith('mcp_write_master_plan', { p_kind: 'targets', p_updates: [{ ...target, value: null, metric_label: 'Financials · FinServ · Revenue' }], p_dry_run: true, p_confirm: false, p_reason: 'Preview', p_scenario: 'conservative' });
   });
   it('rejects anonymous calls before any client or data access', async () => {
     vi.mocked(requireAuth).mockReturnValueOnce({ content: [], isError: true });
-    await readTool.handler({ tab: undefined, year: undefined, period_type: 'both' }, ctx);
+    await readTool.handler({ tab: undefined, year: undefined, period_type: 'both', scenario: 'conservative' }, ctx);
     expect(supabaseForUser).not.toHaveBeenCalled();
   });
   it('rejects other-workspace callers, including allowlisted emails', async () => {
@@ -123,7 +124,7 @@ describe('Master Plan tool safety', () => {
   });
   it('does not conceal database failures', async () => {
     rpc.mockResolvedValueOnce({ data: null, error: { message: 'Audit insert denied' } });
-    expect(await targetTool.handler({ updates: [target], dry_run: false, confirm: true, change_reason: undefined }, ctx)).toEqual({ isError: true, message: 'Audit insert denied' });
+    expect(await targetTool.handler({ updates: [target], dry_run: false, confirm: true, change_reason: undefined, scenario: 'conservative' }, ctx)).toEqual({ isError: true, message: 'Audit insert denied' });
   });
   it('preserves monthly headcount null clears and rejects duplicate cells', async () => {
     const input = { updates: [{ realm_id: HEADCOUNT_UNITS[0].realmId, month: '2027-02', value: null }], dry_run: true, confirm: false, change_reason: undefined };
@@ -187,5 +188,76 @@ describe('Cashflow from Ops and Ending Cash Balance', () => {
       expect(row.cells.every(c => c.value === null && c.editable === false)).toBe(true);
       expect(() => normalizeTargetUpdates([{ metric_key: `plan:financials:${group}:ending-cash-balance`, period: '2027-01', value: 1 }])).toThrow(/linked read-only/);
     }
+  });
+});
+describe('plan scenarios', () => {
+  const rev = 'plan:financials:finserv:revenue';
+  const cfo = 'plan:financials:finserv:cashflow-from-ops';
+  const perHead = 'plan:financials:finserv:ttm-revenue-per-head';
+  const saved = [
+    { metric_key: rev, period_month: '2027-01', target_value: 100, scenario: 'conservative' },
+    { metric_key: rev, period_month: '2027-02', target_value: 50, scenario: 'conservative' },
+    { metric_key: rev, period_month: '2027-01', target_value: 900, scenario: 'operating' },
+    { metric_key: cfo, period_month: '2027-01', target_value: 10, scenario: 'conservative' },
+    { metric_key: cfo, period_month: '2027-02', target_value: 20, scenario: 'conservative' },
+    { metric_key: cfo, period_month: '2027-03', target_value: 7, scenario: 'operating' },
+    { metric_key: perHead, period_month: '2027-01', target_value: 42, scenario: 'conservative' },
+    { metric_key: 'plan:consolidated-debt-pipeline:deals-signed', period_month: '2027-01', target_value: 3, scenario: 'conservative' },
+    { metric_key: 'plan:consolidated-debt-pipeline:deals-signed', period_month: '2027-01', target_value: 8, scenario: 'reach' },
+  ];
+  const cell = (plan: ReturnType<typeof buildMasterPlan>, tab: string, key: string, period: string) =>
+    plan.tabs.find(t => t.key === tab)!.sections.flatMap(s => s.key === 'finserv' || tab !== 'financials' && tab !== 'entity-metrics' ? s.rows : []).find(r => r.key === key)!.cells.find(c => c.period === period)!.value;
+  it('defaults to Conservative and treats untagged rows as Conservative', () => {
+    const plan = buildMasterPlan(saved, [], 2027, 'both');
+    expect(plan.scenario).toBe('conservative');
+    expect(plan.scenario_tabs).toEqual(['financials', 'sales-dashboard']);
+    expect(cell(plan, 'financials', 'revenue', '2027-01')).toBe(100);
+    expect(cell(plan, 'sales-dashboard', 'deals-signed', '2027-01')).toBe(3);
+    expect(cell(buildMasterPlan([{ metric_key: rev, period_month: '2027-01', target_value: 5 }], [], 2027, 'monthly'), 'financials', 'revenue', '2027-01')).toBe(5);
+  });
+  it('shows only the requested scenario on Financials and Sales Dashboard, and blanks where it has nothing', () => {
+    const op = buildMasterPlan(saved, [], 2027, 'both', undefined, 'operating');
+    expect(op.scenario).toBe('operating');
+    expect(cell(op, 'financials', 'revenue', '2027-01')).toBe(900);
+    expect(cell(op, 'financials', 'revenue', '2027-02')).toBeNull();
+    expect(cell(op, 'sales-dashboard', 'deals-signed', '2027-01')).toBeNull();
+    const reach = buildMasterPlan(saved, [], 2027, 'both', undefined, 'reach');
+    expect(cell(reach, 'financials', 'revenue', '2027-01')).toBeNull();
+    expect(cell(reach, 'sales-dashboard', 'deals-signed', '2027-01')).toBe(8);
+  });
+  it('calculates TTM sums and quarterly Cashflow from Ops within one scenario only', () => {
+    const cons = buildMasterPlan(saved, [], 2027, 'both');
+    const op = buildMasterPlan(saved, [], 2027, 'both', undefined, 'operating');
+    expect(cell(cons, 'financials', 'ttm-sum-revenue', '2027-02')).toBe(150);
+    expect(cell(op, 'financials', 'ttm-sum-revenue', '2027-02')).toBe(900);
+    expect(cell(cons, 'financials', 'cashflow-from-ops', '2027-Q1')).toBe(30);
+    expect(cell(op, 'financials', 'cashflow-from-ops', '2027-Q1')).toBe(7);
+    expect(cell(buildMasterPlan(saved, [], 2027, 'both', undefined, 'reach'), 'financials', 'cashflow-from-ops', '2027-Q1')).toBeNull();
+  });
+  it('keeps the other tabs on a single plan and Ending Cash Balance linked and blank in every scenario', () => {
+    for (const sc of ['conservative', 'operating', 'reach'] as const) {
+      const plan = buildMasterPlan(saved, [], 2027, 'both', undefined, sc);
+      expect(cell(plan, 'entity-metrics', 'ttm-revenue-per-head', '2027-01')).toBe(42);
+      expect(plan.tabs.map(t => [t.key, t.has_scenarios, t.scenario])).toEqual([['financials', true, sc], ['entity-metrics', false, 'conservative'], ['headcount', false, 'conservative'], ['sales-dashboard', true, sc], ['sales-bd-roi', false, 'conservative']]);
+      const ecb = plan.tabs[0].sections[1].rows.find(r => r.key === 'ending-cash-balance')!;
+      expect(ecb.editable).toBe(false);
+      expect(ecb.cells.every(c => c.value === null && c.editable === false)).toBe(true);
+    }
+  });
+  it('accepts Operating and Reach writes only for Financials and Sales Dashboard rows', async () => {
+    expect(normalizeTargetUpdates([target], 'operating').map(u => u.metric_key)).toEqual([rev]);
+    expect(normalizeTargetUpdates([{ metric_key: 'plan:consolidated-debt-pipeline:deals-signed', period: '2027-01', value: 2 }], 'reach')).toHaveLength(1);
+    expect(() => normalizeTargetUpdates([{ metric_key: perHead, period: '2027-01', value: 2 }], 'operating')).toThrow('single-plan tab');
+    expect(() => normalizeTargetUpdates([{ metric_key: 'plan:sales-bd-roi:ttm-cost', period: '2027-01', value: 2 }], 'reach')).toThrow('single-plan tab');
+    expect(normalizeTargetUpdates([{ metric_key: perHead, period: '2027-01', value: 2 }])).toHaveLength(1);
+    expect(await targetTool.handler({ updates: [{ metric_key: perHead, period: '2027-01', value: 2 }], dry_run: true, confirm: false, change_reason: undefined, scenario: 'operating' }, ctx)).toMatchObject({ isError: true });
+    expect(rpc).not.toHaveBeenCalled();
+    await targetTool.handler({ updates: [target], dry_run: true, confirm: false, change_reason: undefined, scenario: 'operating' }, ctx);
+    expect(rpc).toHaveBeenCalledWith('mcp_write_master_plan', expect.objectContaining({ p_scenario: 'operating', p_kind: 'targets' }));
+  });
+  it('defaults the scenario to Conservative on both tools', () => {
+    expect(readTool.inputSchema.scenario.parse(undefined)).toBe('conservative');
+    expect(targetTool.inputSchema.scenario.parse(undefined)).toBe('conservative');
+    expect(targetTool.inputSchema.scenario.safeParse('aggressive').success).toBe(false);
   });
 });

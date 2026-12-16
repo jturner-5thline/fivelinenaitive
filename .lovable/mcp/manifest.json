@@ -12,7 +12,7 @@
   "mcp": {
     "server": {
       "name": "naitive",
-      "version": "0.6.1",
+      "version": "0.7.0",
       "title": "naitive"
     },
     "tools": [
@@ -2906,7 +2906,7 @@
       {
         "name": "get_master_plan",
         "title": "Read the complete Master Plan spreadsheet",
-        "description": "Rows with unit=\"months\" (Debt Advisory Conversion Timing) hold month values. Read saved Financials, KPIs & Metrics, Sales Dashboard, Sales & BD ROI and Headcount cells, exact row titles, linked metric keys, formats, monthly and quarterly columns. Row titles are code-defined and read-only; quarterly headcount and totals are derived. Financials Cashflow from Ops is entered monthly (quarter = sum of its months); Ending Cash Balance is linked/read-only (quarter = last month), blank until its source is connected. 5th Line workspace only; unsaved browser drafts are not available.",
+        "description": "Rows with unit=\"months\" (Debt Advisory Conversion Timing) hold month values. Read saved Financials, KPIs & Metrics, Sales Dashboard, Sales & BD ROI and Headcount cells, exact row titles, linked metric keys, formats, monthly and quarterly columns. Row titles are code-defined and read-only; quarterly headcount and totals are derived. Financials Cashflow from Ops is entered monthly (quarter = sum of its months); Ending Cash Balance is linked/read-only (quarter = last month), blank until its source is connected. Financials and Sales Dashboard hold three separate plans: pass scenario = conservative (default), operating or reach; the response returns scenario, and each tab reports has_scenarios and the scenario it shows. KPIs & Metrics, Headcount and Sales & BD ROI are a single plan and ignore scenario. Operating and Reach start blank; derived rows (TTM sums, quarterly Cashflow from Ops) are calculated within the requested scenario only. 5th Line workspace only; unsaved browser drafts are not available.",
         "annotations": {
           "readOnlyHint": true,
           "idempotentHint": true,
@@ -2931,6 +2931,16 @@
                 "both"
               ],
               "default": "both"
+            },
+            "scenario": {
+              "type": "string",
+              "enum": [
+                "conservative",
+                "operating",
+                "reach"
+              ],
+              "default": "conservative",
+              "description": "Plan scenario for the Financials and Sales Dashboard tabs: conservative (default), operating or reach. Other tabs ignore it."
             }
           },
           "additionalProperties": false,
@@ -2941,7 +2951,7 @@
       {
         "name": "upsert_master_plan_targets",
         "title": "Update Master Plan Financials and metric cells",
-        "description": "Preview or save up to 500 Financials/KPI monthly or quarterly cells. Discover exact metric_key values with get_master_plan. Linked KPI rows update together as in the UI; null clears a cell. Percent values are percentage points (82 = 82%). Dry run defaults true; saving requires confirm=true after explicit approval. Persistent per-cell audit, atomic batch, 5th Line editors only. Cashflow from Ops is monthly only (its quarters are the sum of their months); Ending Cash Balance is a linked read-only row. Does not rename rows or write derived Headcount.",
+        "description": "Preview or save up to 500 Financials/KPI monthly or quarterly cells. Discover exact metric_key values with get_master_plan. Linked KPI rows update together as in the UI; null clears a cell. Percent values are percentage points (82 = 82%). Dry run defaults true; saving requires confirm=true after explicit approval. Persistent per-cell audit, atomic batch, 5th Line editors only. Cashflow from Ops is monthly only (its quarters are the sum of their months); Ending Cash Balance is a linked read-only row. Scenarios: pass scenario = conservative (default), operating or reach to write that plan; operating and reach are accepted only for Financials and Sales Dashboard rows and are rejected for KPIs & Metrics (per-head TTM rows) and Sales & BD ROI. One call writes one scenario; the result and the audit record name it. Does not rename rows or write derived Headcount.",
         "annotations": {
           "readOnlyHint": false,
           "destructiveHint": false,
@@ -2997,6 +3007,16 @@
               "type": "string",
               "minLength": 1,
               "maxLength": 1000
+            },
+            "scenario": {
+              "type": "string",
+              "enum": [
+                "conservative",
+                "operating",
+                "reach"
+              ],
+              "default": "conservative",
+              "description": "Plan scenario to write: conservative (default), operating or reach. Operating and reach only for Financials and Sales Dashboard rows."
             }
           },
           "required": [
@@ -8588,7 +8608,7 @@
       {
         "name": "get_metric_targets",
         "title": "Get Insights plan targets and manual metric inputs",
-        "description": "Return the Master Plan targets (insights_metric_targets: metric key/label, month, target value, notes) and the manually entered metric values (metric_manual_inputs) that the Insights 'Performance to Plan' and 'Variance' widgets compare actuals against. Filter by metric_key and/or a month range (YYYY-MM).",
+        "description": "Return the Conservative Master Plan targets (the default plan every dashboard compares against; read Operating or Reach with get_master_plan) (insights_metric_targets: metric key/label, month, target value, notes) and the manually entered metric values (metric_manual_inputs) that the Insights 'Performance to Plan' and 'Variance' widgets compare actuals against. Filter by metric_key and/or a month range (YYYY-MM).",
         "annotations": {
           "readOnlyHint": true,
           "idempotentHint": true,

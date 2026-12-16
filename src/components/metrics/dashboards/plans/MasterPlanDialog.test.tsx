@@ -8,9 +8,9 @@ vi.mock('@/hooks/useCompany', () => ({ useCompany: () => ({ company: { id: 'test
 vi.mock('./FinancialsPlanGrid', async () => {
   const { forwardRef, useImperativeHandle } = await import('react');
   return {
-    FinancialsPlanGrid: forwardRef(function FinancialsStub(_, ref) {
+    FinancialsPlanGrid: forwardRef(function FinancialsStub(props: { scenario?: string }, ref) {
       useImperativeHandle(ref, () => ({ isDirty: () => false, save: async () => true }));
-      return <input aria-label="Financial plan value" />;
+      return <input aria-label="Financial plan value" data-scenario={props.scenario} />;
     }),
   };
 });
@@ -21,8 +21,10 @@ vi.mock('@/integrations/supabase/client', () => ({
       const query = {
         select: () => query,
         in: () => query,
-        eq: async () => ({ data: [], error: null }),
-        is: async () => ({ data: [], error: null }),
+        eq: () => query,
+        is: () => query,
+        order: () => query,
+        range: async () => ({ data: [], error: null }),
       };
       return query;
     },
@@ -47,10 +49,31 @@ describe('Master Plan opening tab', () => {
     );
     const { rerender } = render(view(true));
     expect(screen.getByRole('textbox', { name: 'Financial plan value' })).toBeInTheDocument();
-    fireEvent.mouseDown(screen.getByRole('tab', { name: 'Sales Dashboard' }), { button: 0, ctrlKey: false });
+    fireEvent.mouseDown(screen.getByRole('tab', { name: /^Sales Dashboard/ }), { button: 0, ctrlKey: false });
     await waitFor(() => expect(screen.queryByRole('textbox', { name: 'Financial plan value' })).toBeNull());
     rerender(view(false));
     rerender(view(true));
     await waitFor(() => expect(screen.getByRole('textbox', { name: 'Financial plan value' })).toBeInTheDocument());
+  });
+  it('gives Financials and Sales Dashboard their own scenario toggle, both starting on Conservative', async () => {
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    render(<QueryClientProvider client={client}><MasterPlanDialog open onOpenChange={vi.fn()} /></QueryClientProvider>);
+    const checked = (group: string) => screen.getByRole('radiogroup', { name: group }).querySelector('[aria-checked="true"]')?.textContent;
+    expect(checked('Financials plan scenario')).toBe('Conservative');
+    expect(screen.getByRole('textbox', { name: 'Financial plan value' })).toHaveAttribute('data-scenario', 'conservative');
+    fireEvent.click(screen.getByRole('radio', { name: 'Operating' }));
+    expect(screen.getByRole('textbox', { name: 'Financial plan value' })).toHaveAttribute('data-scenario', 'operating');
+    // The tab headers name the plan being edited, and Sales Dashboard is untouched by the Financials switch.
+    expect(screen.getByRole('tab', { name: /^Financials/ })).toHaveTextContent('Operating');
+    expect(screen.getByRole('tab', { name: /^Sales Dashboard/ })).toHaveTextContent('Conservative');
+    fireEvent.mouseDown(screen.getByRole('tab', { name: /^Sales Dashboard/ }), { button: 0, ctrlKey: false });
+    await waitFor(() => expect(checked('Sales Dashboard plan scenario')).toBe('Conservative'));
+    fireEvent.click(screen.getByRole('radio', { name: 'Reach' }));
+    await waitFor(() => expect(checked('Sales Dashboard plan scenario')).toBe('Reach'));
+    fireEvent.mouseDown(screen.getByRole('tab', { name: /^Financials/ }), { button: 0, ctrlKey: false });
+    await waitFor(() => expect(checked('Financials plan scenario')).toBe('Operating'));
+    // Tabs without scenarios show no toggle.
+    fireEvent.mouseDown(screen.getByRole('tab', { name: 'KPIs & Metrics' }), { button: 0, ctrlKey: false });
+    await waitFor(() => expect(screen.queryByRole('radiogroup')).toBeNull());
   });
 });

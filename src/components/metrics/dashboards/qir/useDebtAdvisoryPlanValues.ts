@@ -88,6 +88,7 @@ export function useDebtAdvisoryPlanValues(
         .from('insights_metric_targets' as any)
         .select('metric_key, period_month, target_value')
         .in('metric_key', metricKeys)
+        .eq('scenario', 'conservative')
         .in('period_month', periodKeys);
       q = company?.id ? q.eq('company_id', company.id) : q.is('company_id', null);
       const { data, error } = await q;
@@ -165,6 +166,7 @@ export function useDebtAdvisoryPlanForBuckets(
         .from('insights_metric_targets' as any)
         .select('metric_key, period_month, target_value')
         .in('metric_key', metricKeys)
+        .eq('scenario', 'conservative')
         .in('period_month', monthKeys);
       q = company?.id ? q.eq('company_id', company.id) : q.is('company_id', null);
       const { data, error } = await q;

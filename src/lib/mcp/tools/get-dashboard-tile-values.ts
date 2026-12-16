@@ -12,6 +12,7 @@ import {
 import { isSalesCallTitleForVariant } from "../../dashboardTiles/salesCallFilters";
 import { describeFunctionError } from "../../dashboardTiles/functionError";
 import { FINSERV_QBO_REALM_ID, loadFinServNewMrrAdded, loadFinServNrr, loadFinServPipelineSnapshot } from "../../dashboardTiles/finservTiles";
+import { readAllPlanRows } from "../../planScenario";
 import { MASTER_PLAN_KEYS, PLAN_OVERLAY_MAP, ROW_ORDER, mergeMasterPlanRows, seedPlanValue, type MetricKey } from "../../dashboardTiles/salesModelPlan";
 import { SALES_BD_TZ, resolveSalesBdTiles, salesBdTiles } from "../salesBdTiles";
 import { selectTiles } from "../tileSelection";
@@ -106,11 +107,11 @@ async function salesDashboardV2(sb: AnySupabase, companyId: string, p: ResolvedP
   ];
 
   // ---- Sales Model table (Forecast / Actuals / Variance) ----
-  const q = sb.from("insights_metric_targets").select("metric_key, period_month, target_value")
-    .or("metric_key.like.plan:sales-dashboard-v2:%,metric_key.like.plan:consolidated-debt-pipeline:%")
-    .eq("company_id", companyId);
-  const { data: planRows, error: planErr } = await q;
-  if (planErr) throw new Error(planErr.message);
+  // Same paged Conservative read as the dashboard's useMasterPlanMonthly.
+  const planRows = await readAllPlanRows<{ metric_key: string; period_month: string | null; target_value: number }>((from, to) =>
+    sb.from("insights_metric_targets").select("metric_key, period_month, target_value")
+      .or("metric_key.like.plan:sales-dashboard-v2:%,metric_key.like.plan:consolidated-debt-pipeline:%")
+      .eq("company_id", companyId).eq("scenario", "conservative").order("id").range(from, to));
   const master = mergeMasterPlanRows((planRows ?? []) as Array<{ metric_key: string; period_month: string | null; target_value: number }>, new Set(MASTER_PLAN_KEYS));
   const live: Partial<Record<MetricKey, Record<string, number>>> = {
     salesCalls: countByMonth(debtCalls.map((e) => e.start as string)),

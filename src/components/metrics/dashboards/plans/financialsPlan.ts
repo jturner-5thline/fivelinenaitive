@@ -3,6 +3,8 @@
  * monthly and quarterly. Stored in insights_metric_targets as
  * metric_key = plan:financials:{segment}:{row}, period_month = YYYY-MM or YYYY-Qn.
  */
+import type { PlanScenario } from '@/lib/planScenario';
+
 export type FinancialFormat = 'currency' | 'percent' | 'number';
 
 export const FINANCIAL_SEGMENTS = [
@@ -18,6 +20,15 @@ export type QuarterRule = 'sum-months' | 'last-month';
 export interface LinkedSource { label: string; status: 'coming_soon' | 'live'; sourceMetricKey: string | null }
 export interface FinancialRowDef { key: string; label: string; format: FinancialFormat; quarterly?: QuarterRule; linked?: LinkedSource }
 export const LIQUIDITY_CHART_LINK: LinkedSource = { label: 'Liquidity chart', status: 'coming_soon', sourceMetricKey: null };
+/**
+ * Value of a linked row for one scenario, segment and month. Every scenario is blank until the
+ * source is wired; when the liquidity chart exists, read its per-scenario series here.
+ */
+export interface LinkedSourceContext { scenario: PlanScenario; segment: string; period: string }
+export function readLinkedSource(link: LinkedSource, _ctx: LinkedSourceContext): number | null {
+  if (!link.sourceMetricKey || link.status !== 'live') return null;
+  return null;
+}
 export const linkedSourceLabel = (l: LinkedSource) => `Linked: ${l.label}${l.status === 'coming_soon' ? ' (coming soon)' : ''}`;
 
 export const FINANCIAL_ROWS: FinancialRowDef[] = [

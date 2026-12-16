@@ -10,8 +10,9 @@ import { cn } from '@/lib/utils';
 import {
   financialRowsFor, FINANCIAL_SEGMENTS, type FinancialRowPart, FINANCIAL_YEARS,
   financialMetricKey, financialPeriods, formatFinancial, parseFinancialInput,
-  FINANCIAL_TTM_SUM_ROWS, computeTtmSum, deriveQuarterValue, linkedSourceLabel, type FinancialRowDef,
+  FINANCIAL_TTM_SUM_ROWS, computeTtmSum, deriveQuarterValue, linkedSourceLabel, readLinkedSource, type FinancialRowDef,
 } from './financialsPlan';
+import { DEFAULT_PLAN_SCENARIO, planScenarioLabel, planSaveErrorMessage, readAllPlanRows, type PlanScenario } from '@/lib/planScenario';
 
 type Mode = 'monthly' | 'quarterly';
 type GridRow = FinancialRowDef & { source?: string };
@@ -24,7 +25,9 @@ const cellId = (seg: string, row: string, period: string) => `${seg}|${row}|${pe
 /** Spreadsheet-style editor for Consolidated, FinServ and Debt Services plan financials. */
 export interface FinancialsPlanGridHandle { save: () => Promise<boolean>; isDirty: () => boolean }
 
-export const FinancialsPlanGrid = forwardRef<FinancialsPlanGridHandle, { canEdit: boolean; year: number; mode: Mode; part?: FinancialRowPart }>(function FinancialsPlanGrid({ canEdit, year, mode, part = 'base' }, ref) {
+export const FinancialsPlanGrid = forwardRef<FinancialsPlanGridHandle, { canEdit: boolean; year: number; mode: Mode; part?: FinancialRowPart; scenario?: PlanScenario }>(function FinancialsPlanGrid({ canEdit, year, mode, part = 'base', scenario: scenarioProp = DEFAULT_PLAN_SCENARIO }, ref) {
+  // Only the base P&L rows have scenarios; the per-head TTM rows (KPIs & Metrics) are a single plan.
+  const scenario: PlanScenario = part === 'base' ? scenarioProp : DEFAULT_PLAN_SCENARIO;
   const { user } = useAuth();
   const { company } = useCompany();
   const [values, setValues] = useState<Record<string, string>>({});
@@ -40,26 +43,38 @@ export const FinancialsPlanGrid = forwardRef<FinancialsPlanGridHandle, { canEdit
   const periods = useMemo(() => (mode === 'quarterly' ? FINANCIAL_YEARS.flatMap((y) => financialPeriods(y, 'quarterly')) : financialPeriods(year, mode)), [year, mode]);
   const rowsFlat = useMemo(() => FINANCIAL_SEGMENTS.flatMap((s) => gridRows(s.key, part).map((r) => ({ seg: s.key, row: r }))), [part]);
 
+  // Only the newest load may fill the grid: a slower read for another scenario must never land in this one.
+  const loadSeq = useRef(0);
   const load = useCallback(async () => {
     if (!company?.id) return;
+    const seq = ++loadSeq.current;
     setLoading(true);
-    const { data, error } = await supabase
-      .from('insights_metric_targets')
-      .select('metric_key, period_month, target_value')
-      .eq('company_id', company.id)
-      .like('metric_key', 'plan:financials:%')
-      .gte('period_month', `${FINANCIAL_YEARS[0]}-`)
-      .lte('period_month', `${FINANCIAL_YEARS[FINANCIAL_YEARS.length - 1]}-~`);
+    let data: { metric_key: string; period_month: string | null; target_value: number }[];
+    try {
+      // Paged: three years of four sections is more than one response holds.
+      data = await readAllPlanRows((from, to) => supabase
+        .from('insights_metric_targets')
+        .select('metric_key, period_month, target_value')
+        .eq('company_id', company.id)
+        .like('metric_key', 'plan:financials:%')
+        .eq('scenario', scenario)
+        .gte('period_month', `${FINANCIAL_YEARS[0]}-`)
+        .lte('period_month', `${FINANCIAL_YEARS[FINANCIAL_YEARS.length - 1]}-~`)
+        .order('id')
+        .range(from, to));
+    } catch (error) { if (seq === loadSeq.current) { setLoading(false); toast.error('Failed to load financials', { description: (error as { message?: string })?.message }); } return; }
+    if (seq !== loadSeq.current) return;
     setLoading(false);
-    if (error) { toast.error('Failed to load financials', { description: error.message }); return; }
     const next: Record<string, string> = {};
-    for (const r of data ?? []) {
+    for (const r of data) {
       const [, , seg, row] = r.metric_key.split(':');
       if (r.period_month) next[cellId(seg, row, r.period_month)] = String(r.target_value);
     }
     setValues(next);
     setInitial(next);
-  }, [company?.id]);
+  }, [company?.id, scenario]);
+  // A scenario switch never carries another scenario's cells or unsaved edits across.
+  useEffect(() => { setValues({}); setInitial({}); }, [scenario]);
   useEffect(() => { load(); }, [load]);
 
   const errors = useMemo(() => {
@@ -90,22 +105,24 @@ export const FinancialsPlanGrid = forwardRef<FinancialsPlanGridHandle, { canEdit
         else {
           const segLabel = FINANCIAL_SEGMENTS.find((s) => s.key === seg)?.label;
           const rowLabel = financialRowsFor(seg, part).find((r) => r.key === row)?.label;
-          upserts.push({ company_id: company.id, owner_user_id: user.id, metric_key, metric_label: `Financials · ${segLabel} · ${rowLabel}`, period_month: period, target_value: n });
+          upserts.push({ company_id: company.id, owner_user_id: user.id, metric_key, metric_label: `Financials · ${segLabel} · ${rowLabel}`, period_month: period, target_value: n, scenario });
         }
       }
       if (upserts.length) {
-        const { error } = await supabase.from('insights_metric_targets').upsert(upserts, { onConflict: 'company_id,metric_key,period_month' });
+        const { error } = await supabase.from('insights_metric_targets').upsert(upserts, { onConflict: 'company_id,metric_key,period_month,scenario' });
         if (error) throw error;
       }
       for (const d of deletes) {
-        const { error } = await supabase.from('insights_metric_targets').delete().eq('company_id', company.id).eq('metric_key', d.key).eq('period_month', d.period);
+        const { error } = await supabase.from('insights_metric_targets').delete().eq('company_id', company.id).eq('metric_key', d.key).eq('period_month', d.period).eq('scenario', scenario);
         if (error) throw error;
       }
-      toast.success(`Financials saved — ${dirtyKeys.length} cell${dirtyKeys.length === 1 ? '' : 's'} updated`);
+      toast.success(part === 'base'
+        ? `Financials (${planScenarioLabel(scenario)}) saved — ${dirtyKeys.length} cell${dirtyKeys.length === 1 ? '' : 's'}`
+        : `Financials saved — ${dirtyKeys.length} cell${dirtyKeys.length === 1 ? '' : 's'} updated`);
       await load();
       return true;
     } catch (e: any) {
-      toast.error('Failed to save financials', { description: e?.message });
+      toast.error('Failed to save financials', { description: planSaveErrorMessage(e) });
       return false;
     } finally { setSaving(false); }
   }
@@ -182,7 +199,7 @@ export const FinancialsPlanGrid = forwardRef<FinancialsPlanGridHandle, { canEdit
                           if (row.source) calc = { value: computeTtmSum(num(row.source), p.key), title: 'Calculated: sum of trailing 12 months' };
                           else if (row.linked) {
                             // No source is wired yet, so every cell is blank; a quarter will show its last month.
-                            const src = row.linked.sourceMetricKey ? num(row.key) : () => null;
+                            const link = row.linked; const src = (pk: string) => readLinkedSource(link, { scenario, segment: seg.key, period: pk });
                             calc = { value: mode === 'quarterly' ? deriveQuarterValue(row.quarterly ?? 'last-month', src, p.key) : src(p.key), title: linkedSourceLabel(row.linked) };
                           } else if (mode === 'quarterly' && row.quarterly) calc = { value: deriveQuarterValue(row.quarterly, num(row.key), p.key), title: 'Calculated: sum of the 3 months in the quarter' };
                           if (calc) {

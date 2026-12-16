@@ -1,9 +1,13 @@
 import { z } from 'zod';
 import { VISIBLE_ENTRIES, ENTITY_TAB, ENTITY_TAB_KEYS, ENTITY_TAB_LABELS } from '@/components/metrics/dashboards/plans/masterPlanTabs';
-import { FINANCIAL_YEARS, FINANCIAL_SEGMENTS, financialRowsFor, financialMetricKey, financialPeriods, FINANCIAL_TTM_SUM_ROWS, computeTtmSum, deriveQuarterValue, linkedSourceLabel, type FinancialRowDef, type QuarterRule } from '@/components/metrics/dashboards/plans/financialsPlan';
+import { FINANCIAL_YEARS, FINANCIAL_SEGMENTS, financialRowsFor, financialMetricKey, financialPeriods, FINANCIAL_TTM_SUM_ROWS, computeTtmSum, deriveQuarterValue, linkedSourceLabel, readLinkedSource, LIQUIDITY_CHART_LINK, type FinancialRowDef, type QuarterRule } from '@/components/metrics/dashboards/plans/financialsPlan';
 import { buildPlanMetricKey } from '@/components/metrics/dashboards/plans/plannableWidgetsRegistry';
 import { HEADCOUNT_COMPANY_ID, HEADCOUNT_UNITS, headcountMonthlyTotal, headcountSummary } from '@/lib/monthlyHeadcount';
+import { DEFAULT_PLAN_SCENARIO, isScenarioMetricKey, scenarioForMetricKey, type PlanScenario } from '@/lib/planScenario';
 import type { supabaseForUser } from './supabase';
+
+/** Master Plan tabs that hold a value per scenario; every other tab is Conservative only. */
+export const SCENARIO_TAB_KEYS = ['financials', 'sales-dashboard'];
 
 export { HEADCOUNT_COMPANY_ID };
 const planYears = `(${FINANCIAL_YEARS.join('|')})`;
@@ -32,7 +36,7 @@ export function masterPlanCatalog() {
   return [financials, { key: ENTITY_TAB, label: 'KPIs & Metrics', sections: kpiRows }, { key: 'sales-dashboard', label: 'Sales Dashboard', sections: sections.filter(s => ENTITY_TAB_KEYS.includes(s.key)) }, ...sections.filter(s => !ENTITY_TAB_KEYS.includes(s.key)).map(s => ({ key: s.key, label: VISIBLE_ENTRIES.find(([k]) => k === s.key)?.[1].label ?? s.label, sections: [s] }))];
 }
 
-export function normalizeTargetUpdates(updates: Array<{ metric_key: string; period: string; value: number | null }>) {
+export function normalizeTargetUpdates(updates: Array<{ metric_key: string; period: string; value: number | null }>, scenario: PlanScenario = DEFAULT_PLAN_SCENARIO) {
   const rows = masterPlanCatalog().flatMap(t => t.sections.flatMap(s => s.rows));
   const byKey = new Map(rows.map(r => [r.metric_key, r]));
   const result = new Map<string, { metric_key: string; metric_label: string; period: string; value: number | null }>();
@@ -42,8 +46,11 @@ export function normalizeTargetUpdates(updates: Array<{ metric_key: string; peri
     if (!row) throw new Error(`Unknown Master Plan metric: ${u.metric_key}`);
     if (row.linked_source) throw new Error(`${u.metric_key} is a linked read-only row (${row.linked_source.label}) and cannot be written`);
     if (!row.editable) throw new Error(`${u.metric_key} is a calculated row and cannot be written`);
+    if (scenario !== DEFAULT_PLAN_SCENARIO && !isScenarioMetricKey(row.metric_key)) throw new Error(`${u.metric_key} is on a single-plan tab: Operating and Reach apply only to Financials and Sales Dashboard rows`);
     if (row.quarterly_rule && u.period.includes('Q')) throw new Error(`${u.metric_key} is entered monthly; its quarterly value is calculated from the 3 months`);
     for (const key of row.metric_keys) {
+      // Operating/Reach never spill into a linked row on a single-plan tab.
+      if (scenario !== DEFAULT_PLAN_SCENARIO && !isScenarioMetricKey(key)) continue;
       const id = `${key}|${u.period}`;
       const prev = result.get(id);
       if (prev && prev.value !== u.value) throw new Error(`Conflicting values for linked metric ${key} ${u.period}`);
@@ -68,16 +75,19 @@ export async function assertMasterPlanAccess(sb: ReturnType<typeof supabaseForUs
   if (write && !['jturner@5thline.co', 'jmoffitt@5thline.co', 'ffustinoni@5thline.co'].includes(auth.user.email?.toLowerCase() ?? '')) throw new Error('Master Plan editor access required');
 }
 
-export type PlanTarget = { metric_key: string; period_month: string; target_value: number | null; updated_at?: string };
+export type PlanTarget = { metric_key: string; period_month: string; target_value: number | null; updated_at?: string; scenario?: string | null };
 export type HeadcountRecord = { realm_id: string; month: string; headcount: number | null };
-export function buildMasterPlan(targets: PlanTarget[], headcount: HeadcountRecord[], year: number | undefined, periodType: 'monthly' | 'quarterly' | 'both', tab?: string) {
+export function buildMasterPlan(targets: PlanTarget[], headcount: HeadcountRecord[], year: number | undefined, periodType: 'monthly' | 'quarterly' | 'both', tab?: string, scenario: PlanScenario = DEFAULT_PLAN_SCENARIO) {
   const years = year ? [year] : [...FINANCIAL_YEARS];
   const periods = years.flatMap(y => (periodType === 'both' ? ['monthly', 'quarterly'] as const : [periodType]).flatMap(m => financialPeriods(y, m).map(p => ({ ...p, period_type: m }))));
-  const saved = new Map(targets.map(t => [`${t.metric_key}|${t.period_month}`, t]));
-  const tabs = masterPlanCatalog().map(t => ({ ...t, columns: periods, sections: t.sections.map(s => ({ ...s, rows: s.rows.map(r => ({ ...r, cells: periods.map(p => {
+  // Scenario rows read the requested scenario; every other row reads Conservative. Nothing crosses scenarios.
+  const saved = new Map(targets.filter(t => (t.scenario ?? DEFAULT_PLAN_SCENARIO) === scenarioForMetricKey(t.metric_key, scenario)).map(t => [`${t.metric_key}|${t.period_month}`, t]));
+  const tabs = masterPlanCatalog().map(t => ({ ...t, has_scenarios: SCENARIO_TAB_KEYS.includes(t.key), scenario: SCENARIO_TAB_KEYS.includes(t.key) ? scenario : DEFAULT_PLAN_SCENARIO, columns: periods, sections: t.sections.map(s => ({ ...s, rows: s.rows.map(r => ({ ...r, cells: periods.map(p => {
     const monthly = (key: string | null | undefined) => (k: string) => (key ? saved.get(`${key}|${k}`)?.target_value ?? null : null);
     const quarter = p.period_type === 'quarterly';
-    if (r.linked_source) return { period: p.key, value: quarter ? deriveQuarterValue(r.quarterly_rule ?? 'last-month', monthly(r.source_metric_key), p.key) : monthly(r.source_metric_key)(p.key), updated_at: null, editable: false, derived: true, linked: true, linked_value_conflict: false, stored_values: [] };
+    // Linked rows read their source per scenario (blank in every scenario until the source is connected).
+    const linkedMonth = (k: string) => readLinkedSource(LIQUIDITY_CHART_LINK, { scenario, segment: s.key, period: k });
+    if (r.linked_source) return { period: p.key, value: quarter ? deriveQuarterValue(r.quarterly_rule ?? 'last-month', linkedMonth, p.key) : linkedMonth(p.key), updated_at: null, editable: false, derived: true, linked: true, linked_value_conflict: false, stored_values: [] };
     if (r.quarterly_rule && quarter) return { period: p.key, value: deriveQuarterValue(r.quarterly_rule, monthly(r.metric_key), p.key), updated_at: null, editable: false, derived: true, linked_value_conflict: false, stored_values: [] };
     if (r.derived) return { period: p.key, value: computeTtmSum(k => saved.get(`${r.source_metric_key}|${k}`)?.target_value ?? null, p.key), updated_at: null, editable: false, derived: true, linked_value_conflict: false, stored_values: [] };
     // Match the dialog's shared widget last-row-wins precedence, while exposing conflicts.
@@ -93,8 +103,8 @@ export function buildMasterPlan(targets: PlanTarget[], headcount: HeadcountRecor
     const average = (months: string[]) => headcountSummary(months.map(m => { const v = value(m); return v === null ? '' : String(v); })).average;
     return { ...r, format: 'headcount', cells: periods.map(p => ({ period: p.key, value: p.period_type === 'monthly' ? value(p.key) : average([1, 2, 3].map(i => `${p.key.slice(0, 4)}-${String((Number(p.key.at(-1)) - 1) * 3 + i).padStart(2, '0')}`)), editable: r.editable && p.period_type === 'monthly', derived: !r.editable || p.period_type === 'quarterly' })), annual_averages: years.map(y => ({ year: y, value: average(financialPeriods(y, 'monthly').map(p => p.key)) })) };
   });
-  const allTabs = [tabs[0], tabs[1], { key: 'headcount', label: 'Headcount', columns: periods, sections: [{ key: 'units', label: 'Unit', rows: hcRows }] }, ...tabs.slice(2)];
+  const allTabs = [tabs[0], tabs[1], { key: 'headcount', label: 'Headcount', has_scenarios: false, scenario: DEFAULT_PLAN_SCENARIO, columns: periods, sections: [{ key: 'units', label: 'Unit', rows: hcRows }] }, ...tabs.slice(2)];
   const selectedTab = tab === 'kpis' ? ENTITY_TAB : tab;
   if (selectedTab && selectedTab !== 'all' && !allTabs.some(t => t.key === selectedTab)) throw new Error('Unknown Master Plan tab');
-  return { company_id: HEADCOUNT_COMPANY_ID, years, period_type: periodType, row_titles_editable: false, tabs: allTabs.filter(t => !selectedTab || selectedTab === 'all' || t.key === selectedTab) };
+  return { company_id: HEADCOUNT_COMPANY_ID, scenario, scenario_tabs: SCENARIO_TAB_KEYS, years, period_type: periodType, row_titles_editable: false, tabs: allTabs.filter(t => !selectedTab || selectedTab === 'all' || t.key === selectedTab) };
 }

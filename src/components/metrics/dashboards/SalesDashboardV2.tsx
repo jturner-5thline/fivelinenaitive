@@ -1,7 +1,10 @@
 import * as React from 'react';
 import { SEED_YEAR, SEED_MONTH_INDEXES, ROW_ORDER, PLAN, PLAN_OVERLAY_MAP, type MetricKey, type RowDef } from '@/lib/dashboardTiles/salesModelPlan';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { useNavigate } from 'react-router-dom';
+import { useNavigate, useSearchParams } from 'react-router-dom';
+import { PlanScenarioToggle } from './plans/PlanScenarioToggle';
+import { DEFAULT_PLAN_SCENARIO, blankUnsetPlanMonths, parsePlanScenario, type PlanScenario } from '@/lib/planScenario';
+import { FINANCIAL_YEARS } from './plans/financialsPlan';
 import { supabase } from '@/integrations/supabase/client';
 import { useCompany } from '@/hooks/useCompany';
 import { filterSalesCallEventsForVariant, isSalesCallEventForVariant, useSalesCallsCount } from '@/hooks/useSalesCallsCount';
@@ -4315,7 +4318,20 @@ export function SalesDashboardV2({ reportMode = false }: { reportMode?: boolean 
 
   // Master Plan monthly targets are the source of truth for plan values shown
   // in KPI cards, gap/performance-to-plan rows, and cumulative pace charts.
-  const masterPlanMonthly = useMasterPlanMonthly(MASTER_PLAN_WIDGET_KEYS);
+  // Which plan the vs-plan figures compare against; kept in the URL, Conservative unless switched.
+  const [searchParams, setSearchParams] = useSearchParams();
+  const planScenario: PlanScenario = reportMode ? DEFAULT_PLAN_SCENARIO : parsePlanScenario(searchParams.get('plan'));
+  const setPlanScenario = (next: PlanScenario) => setSearchParams((prev) => {
+    const p = new URLSearchParams(prev);
+    if (next === DEFAULT_PLAN_SCENARIO) p.delete('plan'); else p.set('plan', next);
+    return p;
+  }, { replace: true });
+  const masterPlanSaved = useMasterPlanMonthly(MASTER_PLAN_WIDGET_KEYS, planScenario);
+  // Operating and Reach start blank, so their unset months read 0 instead of the Conservative seed.
+  const masterPlanMonthly = React.useMemo(
+    () => ({ ...masterPlanSaved, values: blankUnsetPlanMonths(masterPlanSaved.values, planScenario, MASTER_PLAN_WIDGET_KEYS, FINANCIAL_YEARS) }),
+    [masterPlanSaved, planScenario],
+  );
 
   const liveSalesCallsActual = React.useMemo(
     () => lookup(salesCallsByMonthKey, salesCallsQuery.isLoading || salesCallsQuery.isFetching),
@@ -4816,7 +4832,13 @@ export function SalesDashboardV2({ reportMode = false }: { reportMode?: boolean 
 
           {/* KPI strip */}
           <div className="mb-6">
-            <div className="flex items-center justify-end gap-2 mb-2">
+            <div className="flex flex-wrap items-center justify-end gap-2 mb-2">
+              {!reportMode && (
+                <div className="mr-auto flex items-center gap-2 text-xs text-white/70">
+                  <span>Compare against plan</span>
+                  <PlanScenarioToggle label="Plan scenario for vs-plan figures" value={planScenario} onChange={setPlanScenario} className="border-white/10" />
+                </div>
+              )}
               {!reportMode && (
                 <button
                   type="button"

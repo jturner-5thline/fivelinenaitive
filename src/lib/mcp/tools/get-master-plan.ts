@@ -2,15 +2,16 @@ import { FINANCIAL_YEARS } from '@/components/metrics/dashboards/plans/financial
 import { defineTool } from '@lovable.dev/mcp-js';
 import { z } from 'zod';
 import { requireAuth, supabaseForUser, textResult, errorResult } from '../supabase';
+import { PLAN_SCENARIO_KEYS, DEFAULT_PLAN_SCENARIO } from '@/lib/planScenario';
 import { assertMasterPlanAccess, buildMasterPlan, HEADCOUNT_COMPANY_ID, type PlanTarget, type HeadcountRecord } from '../masterPlan';
 
 export default defineTool({
   name: 'get_master_plan',
   title: 'Read the complete Master Plan spreadsheet',
-  description: 'Rows with unit="months" (Debt Advisory Conversion Timing) hold month values. Read saved Financials, KPIs & Metrics, Sales Dashboard, Sales & BD ROI and Headcount cells, exact row titles, linked metric keys, formats, monthly and quarterly columns. Row titles are code-defined and read-only; quarterly headcount and totals are derived. Financials Cashflow from Ops is entered monthly (quarter = sum of its months); Ending Cash Balance is linked/read-only (quarter = last month), blank until its source is connected. 5th Line workspace only; unsaved browser drafts are not available.',
-  inputSchema: { tab: z.string().max(80).optional().describe('Omit or all for every tab; financials, kpis (entity-metrics), headcount, sales-dashboard-v2, sales-bd-roi.'), year: z.number().int().refine(y => FINANCIAL_YEARS.includes(y), `Year must be one of ${FINANCIAL_YEARS.join(', ')}`).optional(), period_type: z.enum(['monthly', 'quarterly', 'both']).default('both') },
+  description: 'Rows with unit="months" (Debt Advisory Conversion Timing) hold month values. Read saved Financials, KPIs & Metrics, Sales Dashboard, Sales & BD ROI and Headcount cells, exact row titles, linked metric keys, formats, monthly and quarterly columns. Row titles are code-defined and read-only; quarterly headcount and totals are derived. Financials Cashflow from Ops is entered monthly (quarter = sum of its months); Ending Cash Balance is linked/read-only (quarter = last month), blank until its source is connected. Financials and Sales Dashboard hold three separate plans: pass scenario = conservative (default), operating or reach; the response returns scenario, and each tab reports has_scenarios and the scenario it shows. KPIs & Metrics, Headcount and Sales & BD ROI are a single plan and ignore scenario. Operating and Reach start blank; derived rows (TTM sums, quarterly Cashflow from Ops) are calculated within the requested scenario only. 5th Line workspace only; unsaved browser drafts are not available.',
+  inputSchema: { tab: z.string().max(80).optional().describe('Omit or all for every tab; financials, kpis (entity-metrics), headcount, sales-dashboard-v2, sales-bd-roi.'), year: z.number().int().refine(y => FINANCIAL_YEARS.includes(y), `Year must be one of ${FINANCIAL_YEARS.join(', ')}`).optional(), period_type: z.enum(['monthly', 'quarterly', 'both']).default('both'), scenario: z.enum(PLAN_SCENARIO_KEYS).default(DEFAULT_PLAN_SCENARIO).describe('Plan scenario for the Financials and Sales Dashboard tabs: conservative (default), operating or reach. Other tabs ignore it.') },
   annotations: { readOnlyHint: true, idempotentHint: true, openWorldHint: false },
-  handler: async ({ tab, year, period_type }, ctx) => {
+  handler: async ({ tab, year, period_type, scenario }, ctx) => {
     const authError = requireAuth(ctx); if (authError) return authError;
     try {
       const sb = supabaseForUser(ctx);
@@ -18,7 +19,7 @@ export default defineTool({
       const targets: PlanTarget[] = [];
       // Supabase caps each page; this is a bounded two-year read, never a truncated 1,000-row response.
       for (let offset = 0; offset < 10000; offset += 500) {
-        const query = sb.from('insights_metric_targets').select('metric_key,period_month,target_value,updated_at').eq('company_id', HEADCOUNT_COMPANY_ID).like('metric_key', 'plan:%').gte('period_month', `${year ?? 2026}-01`).lt('period_month', `${year ? year + 1 : 2029}-01`).order('metric_key').order('period_month').range(offset, offset + 499);
+        const query = sb.from('insights_metric_targets').select('metric_key,period_month,target_value,updated_at,scenario').eq('company_id', HEADCOUNT_COMPANY_ID).in('scenario', Array.from(new Set([DEFAULT_PLAN_SCENARIO, scenario]))).like('metric_key', 'plan:%').gte('period_month', `${year ?? 2026}-01`).lt('period_month', `${year ? year + 1 : 2029}-01`).order('metric_key').order('period_month').order('scenario').range(offset, offset + 499);
         const { data, error } = await query;
         if (error) throw new Error(error.message);
         targets.push(...(data ?? []));
@@ -27,7 +28,7 @@ export default defineTool({
       }
       const { data: hc, error } = await sb.from('monthly_entity_headcount').select('realm_id,month,headcount').eq('company_id', HEADCOUNT_COMPANY_ID).gte('month', `${year ?? 2026}-01-01`).lt('month', `${year ? year + 1 : 2029}-01-01`);
       if (error) throw new Error(error.message);
-      const result = buildMasterPlan(targets, (hc ?? []) as HeadcountRecord[], year, period_type, tab);
+      const result = buildMasterPlan(targets, (hc ?? []) as HeadcountRecord[], year, period_type, tab, scenario);
       return textResult(result, result);
     } catch (e) { return errorResult(e instanceof Error ? e.message : 'Master Plan read failed'); }
   },

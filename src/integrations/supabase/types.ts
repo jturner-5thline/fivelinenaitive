@@ -18629,6 +18629,7 @@ export type Database = {
           notes: string | null
           owner_user_id: string
           period_month: string | null
+          scenario: string
           target_value: number
           updated_at: string
         }
@@ -18642,6 +18643,7 @@ export type Database = {
           notes?: string | null
           owner_user_id: string
           period_month?: string | null
+          scenario?: string
           target_value: number
           updated_at?: string
         }
@@ -18654,6 +18656,7 @@ export type Database = {
           notes?: string | null
           owner_user_id?: string
           period_month?: string | null
+          scenario?: string
           target_value?: number
           updated_at?: string
         }
@@ -20862,6 +20865,7 @@ export type Database = {
           id: string
           kind: string
           period: string
+          scenario: string
           user_id: string
         }
         ComputedFields: never
@@ -20875,6 +20879,7 @@ export type Database = {
           id?: string
           kind: string
           period: string
+          scenario?: string
           user_id: string
         }
         Update: {
@@ -20887,6 +20892,7 @@ export type Database = {
           id?: string
           kind?: string
           period?: string
+          scenario?: string
           user_id?: string
         }
         Relationships: []
@@ -33401,6 +33407,7 @@ export type Database = {
           p_dry_run?: boolean
           p_kind: string
           p_reason?: string
+          p_scenario?: string
           p_updates: Json
         }
         Returns: Json

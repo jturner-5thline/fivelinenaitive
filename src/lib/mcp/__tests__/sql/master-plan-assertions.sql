@@ -1,4 +1,4 @@
--- Run after master-plan-fixture.sql and migration 0102, in the isolated test DB only.
+-- Run after master-plan-fixture.sql and migrations 0102 and 0137 (0137 replaces the save function), in the isolated test DB only.
 SET ROLE authenticated;
 SELECT set_config('request.user_id','11111111-1111-4111-8111-111111111111',false),set_config('request.email','jturner@5thline.co',false);
 DO $$ DECLARE r jsonb; BEGIN

@@ -1121,7 +1121,7 @@ async function resolveReportKpi(sb, company, k, p) {
   const map = FINSERV_SOURCE_TO_PLAN[id];
   if (map && !(k.target !== "" && Number.isFinite(Number(k.target)) && Number(k.target) !== 0)) {
     const keys = (map.dashboards ?? ["finserv-financial-metrics"]).map((d) => `plan:${d}:${map.widget}`);
-    const { data, error } = await sb.from("insights_metric_targets").select("metric_key,period_month,target_value").eq("company_id", company).in("metric_key", keys).in("period_month", p.months);
+    const { data, error } = await sb.from("insights_metric_targets").select("metric_key,period_month,target_value").eq("company_id", company).eq("scenario", "conservative").in("metric_key", keys).in("period_month", p.months);
     if (error) throw new Error(error.message);
     const vals = p.months.map((m) => keys.map((key) => data?.find((r) => r.metric_key === key && r.period_month === m)).find(Boolean)?.target_value).filter((v) => v != null).map(Number);
     if (vals.length) target = map.agg === "sum" ? vals.reduce((s2, v) => s2 + v, 0) : vals.reduce((s2, v) => s2 + v, 0) / vals.length;
@@ -4511,6 +4511,36 @@ async function describeFunctionError(error) {
 // src/lib/mcp/tools/get-dashboard-tile-values.ts
 init_finservTiles();
 
+// src/lib/planScenario.ts
+init_define_import_meta_env();
+var PLAN_SCENARIOS = [
+  { key: "conservative", label: "Conservative" },
+  { key: "operating", label: "Operating" },
+  { key: "reach", label: "Reach" }
+];
+var DEFAULT_PLAN_SCENARIO = "conservative";
+var PLAN_SCENARIO_KEYS = PLAN_SCENARIOS.map((s2) => s2.key);
+var SALES_SCENARIO_DASHBOARDS = ["finserv-financial-metrics", "consolidated-debt-pipeline"];
+function isScenarioMetricKey(metricKey) {
+  const [ns, tab, , row] = metricKey.split(":");
+  if (ns !== "plan") return false;
+  if (tab === "financials") return !!row && !row.startsWith("ttm-");
+  return SALES_SCENARIO_DASHBOARDS.includes(tab);
+}
+var scenarioForMetricKey = (metricKey, scenario) => isScenarioMetricKey(metricKey) ? scenario : DEFAULT_PLAN_SCENARIO;
+async function readAllPlanRows(page4, pageSize = 1e3) {
+  const out = [];
+  for (let from = 0; from < 1e5; ) {
+    const { data, error } = await page4(from, from + pageSize - 1);
+    if (error) throw error;
+    const rows = data ?? [];
+    if (rows.length === 0) return out;
+    out.push(...rows);
+    from += rows.length;
+  }
+  throw new Error("Plan read exceeded its bounded page limit");
+}
+
 // src/lib/dashboardTiles/salesModelPlan.ts
 init_define_import_meta_env();
 var SEED_YEAR = 2026;
@@ -7201,9 +7231,7 @@ async function salesDashboardV2(sb, companyId, p, inc, off, lim, dealTypeScope =
       ...page3(fsPropDeals.map((d) => ({ deal_id: d.deal_id, company: d.company, value: d.value, entered_at: d.entered_at })), inc, off, lim)
     }
   ];
-  const q = sb.from("insights_metric_targets").select("metric_key, period_month, target_value").or("metric_key.like.plan:sales-dashboard-v2:%,metric_key.like.plan:consolidated-debt-pipeline:%").eq("company_id", companyId);
-  const { data: planRows, error: planErr } = await q;
-  if (planErr) throw new Error(planErr.message);
+  const planRows = await readAllPlanRows((from, to) => sb.from("insights_metric_targets").select("metric_key, period_month, target_value").or("metric_key.like.plan:sales-dashboard-v2:%,metric_key.like.plan:consolidated-debt-pipeline:%").eq("company_id", companyId).eq("scenario", "conservative").order("id").range(from, to));
   const master = mergeMasterPlanRows(planRows ?? [], new Set(MASTER_PLAN_KEYS));
   const live = {
     salesCalls: countByMonth(debtCalls.map((e) => e.start)),
@@ -13197,7 +13225,7 @@ import { z as z109 } from "npm:zod@^3.23.0";
 var get_metric_targets_default = defineTool103({
   name: "get_metric_targets",
   title: "Get Insights plan targets and manual metric inputs",
-  description: "Return the Master Plan targets (insights_metric_targets: metric key/label, month, target value, notes) and the manually entered metric values (metric_manual_inputs) that the Insights 'Performance to Plan' and 'Variance' widgets compare actuals against. Filter by metric_key and/or a month range (YYYY-MM).",
+  description: "Return the Conservative Master Plan targets (the default plan every dashboard compares against; read Operating or Reach with get_master_plan) (insights_metric_targets: metric key/label, month, target value, notes) and the manually entered metric values (metric_manual_inputs) that the Insights 'Performance to Plan' and 'Variance' widgets compare actuals against. Filter by metric_key and/or a month range (YYYY-MM).",
   inputSchema: {
     metric_key: z109.string().trim().max(120).optional(),
     month_from: z109.string().trim().max(7).optional().describe("Inclusive lower bound, format YYYY-MM."),
@@ -13208,7 +13236,7 @@ var get_metric_targets_default = defineTool103({
     const authErr = requireAuth(ctx);
     if (authErr) return authErr;
     const sb = supabaseForUser(ctx);
-    let targets = sb.from("insights_metric_targets").select("id, metric_key, metric_label, period_month, target_value, notes, updated_at").order("period_month", { ascending: true }).limit(1e3);
+    let targets = sb.from("insights_metric_targets").select("id, metric_key, metric_label, period_month, target_value, notes, updated_at").eq("scenario", "conservative").order("period_month", { ascending: true }).limit(1e3);
     let manual = sb.from("metric_manual_inputs").select("id, metric_key, month_key, value, updated_at").order("month_key", { ascending: true }).limit(1e3);
     if (metric_key) {
       targets = targets.eq("metric_key", metric_key);
@@ -17503,6 +17531,10 @@ var FINANCIAL_SEGMENTS = [
   { key: "tech", label: "Tech" }
 ];
 var LIQUIDITY_CHART_LINK = { label: "Liquidity chart", status: "coming_soon", sourceMetricKey: null };
+function readLinkedSource(link, _ctx) {
+  if (!link.sourceMetricKey || link.status !== "live") return null;
+  return null;
+}
 var linkedSourceLabel = (l) => `Linked: ${l.label}${l.status === "coming_soon" ? " (coming soon)" : ""}`;
 var FINANCIAL_ROWS = [
   { key: "revenue", label: "Revenue", format: "currency" },
@@ -17929,6 +17961,7 @@ function headcountMonthlyTotal(values) {
 }
 
 // src/lib/mcp/masterPlan.ts
+var SCENARIO_TAB_KEYS = ["financials", "sales-dashboard"];
 var planYears = `(${FINANCIAL_YEARS.join("|")})`;
 var planPeriod = z126.string().regex(new RegExp(`^${planYears}-(0[1-9]|1[0-2]|Q[1-4])$`));
 var headcountMonth = z126.string().regex(new RegExp(`^${planYears}-(0[1-9]|1[0-2])$`));
@@ -17950,7 +17983,7 @@ function masterPlanCatalog() {
   }) }));
   return [financials, { key: ENTITY_TAB, label: "KPIs & Metrics", sections: kpiRows }, { key: "sales-dashboard", label: "Sales Dashboard", sections: sections.filter((s2) => ENTITY_TAB_KEYS.includes(s2.key)) }, ...sections.filter((s2) => !ENTITY_TAB_KEYS.includes(s2.key)).map((s2) => ({ key: s2.key, label: VISIBLE_ENTRIES.find(([k]) => k === s2.key)?.[1].label ?? s2.label, sections: [s2] }))];
 }
-function normalizeTargetUpdates(updates) {
+function normalizeTargetUpdates(updates, scenario = DEFAULT_PLAN_SCENARIO) {
   const rows = masterPlanCatalog().flatMap((t) => t.sections.flatMap((s2) => s2.rows));
   const byKey = new Map(rows.map((r) => [r.metric_key, r]));
   const result = /* @__PURE__ */ new Map();
@@ -17960,8 +17993,10 @@ function normalizeTargetUpdates(updates) {
     if (!row) throw new Error(`Unknown Master Plan metric: ${u.metric_key}`);
     if (row.linked_source) throw new Error(`${u.metric_key} is a linked read-only row (${row.linked_source.label}) and cannot be written`);
     if (!row.editable) throw new Error(`${u.metric_key} is a calculated row and cannot be written`);
+    if (scenario !== DEFAULT_PLAN_SCENARIO && !isScenarioMetricKey(row.metric_key)) throw new Error(`${u.metric_key} is on a single-plan tab: Operating and Reach apply only to Financials and Sales Dashboard rows`);
     if (row.quarterly_rule && u.period.includes("Q")) throw new Error(`${u.metric_key} is entered monthly; its quarterly value is calculated from the 3 months`);
     for (const key of row.metric_keys) {
+      if (scenario !== DEFAULT_PLAN_SCENARIO && !isScenarioMetricKey(key)) continue;
       const id = `${key}|${u.period}`;
       const prev = result.get(id);
       if (prev && prev.value !== u.value) throw new Error(`Conflicting values for linked metric ${key} ${u.period}`);
@@ -17983,14 +18018,15 @@ async function assertMasterPlanAccess(sb, write = false) {
   if (memberError || !membership) throw new Error("Master Plan requires 5th Line workspace membership");
   if (write && !["jturner@5thline.co", "jmoffitt@5thline.co", "ffustinoni@5thline.co"].includes(auth2.user.email?.toLowerCase() ?? "")) throw new Error("Master Plan editor access required");
 }
-function buildMasterPlan(targets, headcount, year, periodType, tab) {
+function buildMasterPlan(targets, headcount, year, periodType, tab, scenario = DEFAULT_PLAN_SCENARIO) {
   const years = year ? [year] : [...FINANCIAL_YEARS];
   const periods = years.flatMap((y) => (periodType === "both" ? ["monthly", "quarterly"] : [periodType]).flatMap((m) => financialPeriods(y, m).map((p) => ({ ...p, period_type: m }))));
-  const saved = new Map(targets.map((t) => [`${t.metric_key}|${t.period_month}`, t]));
-  const tabs = masterPlanCatalog().map((t) => ({ ...t, columns: periods, sections: t.sections.map((s2) => ({ ...s2, rows: s2.rows.map((r) => ({ ...r, cells: periods.map((p) => {
+  const saved = new Map(targets.filter((t) => (t.scenario ?? DEFAULT_PLAN_SCENARIO) === scenarioForMetricKey(t.metric_key, scenario)).map((t) => [`${t.metric_key}|${t.period_month}`, t]));
+  const tabs = masterPlanCatalog().map((t) => ({ ...t, has_scenarios: SCENARIO_TAB_KEYS.includes(t.key), scenario: SCENARIO_TAB_KEYS.includes(t.key) ? scenario : DEFAULT_PLAN_SCENARIO, columns: periods, sections: t.sections.map((s2) => ({ ...s2, rows: s2.rows.map((r) => ({ ...r, cells: periods.map((p) => {
     const monthly2 = (key) => (k) => key ? saved.get(`${key}|${k}`)?.target_value ?? null : null;
     const quarter = p.period_type === "quarterly";
-    if (r.linked_source) return { period: p.key, value: quarter ? deriveQuarterValue(r.quarterly_rule ?? "last-month", monthly2(r.source_metric_key), p.key) : monthly2(r.source_metric_key)(p.key), updated_at: null, editable: false, derived: true, linked: true, linked_value_conflict: false, stored_values: [] };
+    const linkedMonth = (k) => readLinkedSource(LIQUIDITY_CHART_LINK, { scenario, segment: s2.key, period: k });
+    if (r.linked_source) return { period: p.key, value: quarter ? deriveQuarterValue(r.quarterly_rule ?? "last-month", linkedMonth, p.key) : linkedMonth(p.key), updated_at: null, editable: false, derived: true, linked: true, linked_value_conflict: false, stored_values: [] };
     if (r.quarterly_rule && quarter) return { period: p.key, value: deriveQuarterValue(r.quarterly_rule, monthly2(r.metric_key), p.key), updated_at: null, editable: false, derived: true, linked_value_conflict: false, stored_values: [] };
     if (r.derived) return { period: p.key, value: computeTtmSum((k) => saved.get(`${r.source_metric_key}|${k}`)?.target_value ?? null, p.key), updated_at: null, editable: false, derived: true, linked_value_conflict: false, stored_values: [] };
     const variants = r.metric_keys.map((k) => saved.get(`${k}|${p.key}`)).filter((v) => Boolean(v));
@@ -18011,20 +18047,20 @@ function buildMasterPlan(targets, headcount, year, periodType, tab) {
     })).average;
     return { ...r, format: "headcount", cells: periods.map((p) => ({ period: p.key, value: p.period_type === "monthly" ? value(p.key) : average([1, 2, 3].map((i) => `${p.key.slice(0, 4)}-${String((Number(p.key.at(-1)) - 1) * 3 + i).padStart(2, "0")}`)), editable: r.editable && p.period_type === "monthly", derived: !r.editable || p.period_type === "quarterly" })), annual_averages: years.map((y) => ({ year: y, value: average(financialPeriods(y, "monthly").map((p) => p.key)) })) };
   });
-  const allTabs = [tabs[0], tabs[1], { key: "headcount", label: "Headcount", columns: periods, sections: [{ key: "units", label: "Unit", rows: hcRows }] }, ...tabs.slice(2)];
+  const allTabs = [tabs[0], tabs[1], { key: "headcount", label: "Headcount", has_scenarios: false, scenario: DEFAULT_PLAN_SCENARIO, columns: periods, sections: [{ key: "units", label: "Unit", rows: hcRows }] }, ...tabs.slice(2)];
   const selectedTab = tab === "kpis" ? ENTITY_TAB : tab;
   if (selectedTab && selectedTab !== "all" && !allTabs.some((t) => t.key === selectedTab)) throw new Error("Unknown Master Plan tab");
-  return { company_id: HEADCOUNT_COMPANY_ID, years, period_type: periodType, row_titles_editable: false, tabs: allTabs.filter((t) => !selectedTab || selectedTab === "all" || t.key === selectedTab) };
+  return { company_id: HEADCOUNT_COMPANY_ID, scenario, scenario_tabs: SCENARIO_TAB_KEYS, years, period_type: periodType, row_titles_editable: false, tabs: allTabs.filter((t) => !selectedTab || selectedTab === "all" || t.key === selectedTab) };
 }
 
 // src/lib/mcp/tools/get-master-plan.ts
 var get_master_plan_default = defineTool120({
   name: "get_master_plan",
   title: "Read the complete Master Plan spreadsheet",
-  description: 'Rows with unit="months" (Debt Advisory Conversion Timing) hold month values. Read saved Financials, KPIs & Metrics, Sales Dashboard, Sales & BD ROI and Headcount cells, exact row titles, linked metric keys, formats, monthly and quarterly columns. Row titles are code-defined and read-only; quarterly headcount and totals are derived. Financials Cashflow from Ops is entered monthly (quarter = sum of its months); Ending Cash Balance is linked/read-only (quarter = last month), blank until its source is connected. 5th Line workspace only; unsaved browser drafts are not available.',
-  inputSchema: { tab: z127.string().max(80).optional().describe("Omit or all for every tab; financials, kpis (entity-metrics), headcount, sales-dashboard-v2, sales-bd-roi."), year: z127.number().int().refine((y) => FINANCIAL_YEARS.includes(y), `Year must be one of ${FINANCIAL_YEARS.join(", ")}`).optional(), period_type: z127.enum(["monthly", "quarterly", "both"]).default("both") },
+  description: 'Rows with unit="months" (Debt Advisory Conversion Timing) hold month values. Read saved Financials, KPIs & Metrics, Sales Dashboard, Sales & BD ROI and Headcount cells, exact row titles, linked metric keys, formats, monthly and quarterly columns. Row titles are code-defined and read-only; quarterly headcount and totals are derived. Financials Cashflow from Ops is entered monthly (quarter = sum of its months); Ending Cash Balance is linked/read-only (quarter = last month), blank until its source is connected. Financials and Sales Dashboard hold three separate plans: pass scenario = conservative (default), operating or reach; the response returns scenario, and each tab reports has_scenarios and the scenario it shows. KPIs & Metrics, Headcount and Sales & BD ROI are a single plan and ignore scenario. Operating and Reach start blank; derived rows (TTM sums, quarterly Cashflow from Ops) are calculated within the requested scenario only. 5th Line workspace only; unsaved browser drafts are not available.',
+  inputSchema: { tab: z127.string().max(80).optional().describe("Omit or all for every tab; financials, kpis (entity-metrics), headcount, sales-dashboard-v2, sales-bd-roi."), year: z127.number().int().refine((y) => FINANCIAL_YEARS.includes(y), `Year must be one of ${FINANCIAL_YEARS.join(", ")}`).optional(), period_type: z127.enum(["monthly", "quarterly", "both"]).default("both"), scenario: z127.enum(PLAN_SCENARIO_KEYS).default(DEFAULT_PLAN_SCENARIO).describe("Plan scenario for the Financials and Sales Dashboard tabs: conservative (default), operating or reach. Other tabs ignore it.") },
   annotations: { readOnlyHint: true, idempotentHint: true, openWorldHint: false },
-  handler: async ({ tab, year, period_type }, ctx) => {
+  handler: async ({ tab, year, period_type, scenario }, ctx) => {
     const authError = requireAuth(ctx);
     if (authError) return authError;
     try {
@@ -18032,7 +18068,7 @@ var get_master_plan_default = defineTool120({
       await assertMasterPlanAccess(sb);
       const targets = [];
       for (let offset = 0; offset < 1e4; offset += 500) {
-        const query = sb.from("insights_metric_targets").select("metric_key,period_month,target_value,updated_at").eq("company_id", HEADCOUNT_COMPANY_ID).like("metric_key", "plan:%").gte("period_month", `${year ?? 2026}-01`).lt("period_month", `${year ? year + 1 : 2029}-01`).order("metric_key").order("period_month").range(offset, offset + 499);
+        const query = sb.from("insights_metric_targets").select("metric_key,period_month,target_value,updated_at,scenario").eq("company_id", HEADCOUNT_COMPANY_ID).in("scenario", Array.from(/* @__PURE__ */ new Set([DEFAULT_PLAN_SCENARIO, scenario]))).like("metric_key", "plan:%").gte("period_month", `${year ?? 2026}-01`).lt("period_month", `${year ? year + 1 : 2029}-01`).order("metric_key").order("period_month").order("scenario").range(offset, offset + 499);
         const { data, error: error2 } = await query;
         if (error2) throw new Error(error2.message);
         targets.push(...data ?? []);
@@ -18041,7 +18077,7 @@ var get_master_plan_default = defineTool120({
       }
       const { data: hc, error } = await sb.from("monthly_entity_headcount").select("realm_id,month,headcount").eq("company_id", HEADCOUNT_COMPANY_ID).gte("month", `${year ?? 2026}-01-01`).lt("month", `${year ? year + 1 : 2029}-01-01`);
       if (error) throw new Error(error.message);
-      const result = buildMasterPlan(targets, hc ?? [], year, period_type, tab);
+      const result = buildMasterPlan(targets, hc ?? [], year, period_type, tab, scenario);
       return textResult(result, result);
     } catch (e) {
       return errorResult(e instanceof Error ? e.message : "Master Plan read failed");
@@ -18056,10 +18092,10 @@ import { z as z128 } from "npm:zod@^3.23.0";
 var upsert_master_plan_targets_default = defineTool121({
   name: "upsert_master_plan_targets",
   title: "Update Master Plan Financials and metric cells",
-  description: "Preview or save up to 500 Financials/KPI monthly or quarterly cells. Discover exact metric_key values with get_master_plan. Linked KPI rows update together as in the UI; null clears a cell. Percent values are percentage points (82 = 82%). Dry run defaults true; saving requires confirm=true after explicit approval. Persistent per-cell audit, atomic batch, 5th Line editors only. Cashflow from Ops is monthly only (its quarters are the sum of their months); Ending Cash Balance is a linked read-only row. Does not rename rows or write derived Headcount.",
-  inputSchema: { updates: z128.array(z128.object({ metric_key: z128.string().max(160), period: planPeriod, value: z128.number().finite().nullable() }).strict()).min(1).max(500), dry_run: z128.boolean().default(true), confirm: z128.boolean().default(false), change_reason: z128.string().trim().min(1).max(1e3).optional() },
+  description: "Preview or save up to 500 Financials/KPI monthly or quarterly cells. Discover exact metric_key values with get_master_plan. Linked KPI rows update together as in the UI; null clears a cell. Percent values are percentage points (82 = 82%). Dry run defaults true; saving requires confirm=true after explicit approval. Persistent per-cell audit, atomic batch, 5th Line editors only. Cashflow from Ops is monthly only (its quarters are the sum of their months); Ending Cash Balance is a linked read-only row. Scenarios: pass scenario = conservative (default), operating or reach to write that plan; operating and reach are accepted only for Financials and Sales Dashboard rows and are rejected for KPIs & Metrics (per-head TTM rows) and Sales & BD ROI. One call writes one scenario; the result and the audit record name it. Does not rename rows or write derived Headcount.",
+  inputSchema: { updates: z128.array(z128.object({ metric_key: z128.string().max(160), period: planPeriod, value: z128.number().finite().nullable() }).strict()).min(1).max(500), dry_run: z128.boolean().default(true), confirm: z128.boolean().default(false), change_reason: z128.string().trim().min(1).max(1e3).optional(), scenario: z128.enum(PLAN_SCENARIO_KEYS).default(DEFAULT_PLAN_SCENARIO).describe("Plan scenario to write: conservative (default), operating or reach. Operating and reach only for Financials and Sales Dashboard rows.") },
   annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false },
-  handler: async ({ updates, dry_run, confirm, change_reason }, ctx) => {
+  handler: async ({ updates, dry_run, confirm, change_reason, scenario }, ctx) => {
     const authError = requireAuth(ctx);
     if (authError) return authError;
     if (!dry_run && !confirm) return errorResult("Explicit approval is required: set confirm=true to save");
@@ -18067,12 +18103,12 @@ var upsert_master_plan_targets_default = defineTool121({
       const normalized = normalizeTargetUpdates(updates.map((u) => {
         if (!u.metric_key || !u.period || u.value === void 0) throw new Error("Cell key, period and value are required");
         return { metric_key: u.metric_key, period: u.period, value: u.value };
-      }));
+      }), scenario);
       const sb = supabaseForUser(ctx);
       await assertMasterPlanAccess(sb, true);
-      const { data, error } = await sb.rpc("mcp_write_master_plan", { p_kind: "targets", p_updates: normalized, p_dry_run: dry_run, p_confirm: confirm, p_reason: change_reason ?? null });
+      const { data, error } = await sb.rpc("mcp_write_master_plan", { p_kind: "targets", p_updates: normalized, p_dry_run: dry_run, p_confirm: confirm, p_reason: change_reason ?? null, p_scenario: scenario });
       if (error) return errorResult(error.message);
-      return textResult(data, { requested_cells: updates.length, expanded_cells: normalized.length });
+      return textResult(data, { scenario, requested_cells: updates.length, expanded_cells: normalized.length });
     } catch (e) {
       return errorResult(e instanceof Error ? e.message : "Master Plan save failed");
     }
@@ -20042,7 +20078,7 @@ var projectRef = "tgkksvazruzbghssnxde";
 var mcp_default = defineMcp({
   name: "naitive",
   title: "naitive",
-  version: "0.6.1",
+  version: "0.7.0",
   instructions: "Distressed Debt deals: value is Total Claim; dd_sale_type is a list (array, a single string is accepted); the fee (total_fee / expected_fee) is Our Fee x dd_expected_price, else dd_credit_bid, never value, and is null with expected_fee_tbd=true when neither is set. Deal hours: read everything with get_deal_hours; add or edit your own weekly entries with write_deal_hours and remove them with delete_deal_hours; log or delete task time with log_task_time / delete_task_time; use list_deals_missing_hours, get_weekly_hours_submission and update_weekly_hours_submission for the weekly submission; recalculate_deal_hours realigns stored totals. All hours writes preview by default (dry_run=true), deletes also need confirm=true, only your own hours can be changed, and Harvest is read-only. For deals or Deals & Dollars on the Board by lead source (e.g. Inbound), pass sourced_via to list_deals, get_pipeline_metrics or get_dashboard_tile_values (consolidated-debt-pipeline). Debt Advisory deal tiles (get_dashboard_tile_values, consolidated-debt-pipeline, plus Avg. New Deal on Board on sales-dashboard-v2) can also be filtered by Deal Type with deal_type (id or label, or \"(none)\") and deal_type_match (any | primary), or broken down for every Deal Type in one call with breakdown=\"deal_type\" (details.by_deal_type); get_pipeline_metrics by_type reports one row per individual Deal Type. To tag an existing deal, pass deal_type (ids or labels from list_field_options deals.deal_type; deal_type_mode replace | add) to update_deal; for many deals use bulk_set_deal_types (up to 200, dry_run=true by default), or, when that tool is not in your tool list, pass the same items as deal_type_updates to update_deal (dry_run=true by default, compact result); both only accept existing workspace Deal Types and log old and new values to the deal activity and audit log. QuickBooks-sourced figures are strictly read-only for Claude everywhere; never write, overwrite, or override them. Use refresh_insights_data only for an explicitly confirmed provider pull. Report drafts are separate from saved reports; inspect provenance before editing. Tools for the naitive deal-management platform. Callers act as the signed-in naitive user; all reads and writes respect the user's company scoping and access. Use `list_deals`/`get_deal` to inspect deals \u2014 `list_deals` applies NO implicit pipeline/owner/stage filter and returns deals from every pipeline the caller can see, with `total_count`/`next_offset`/`has_more` for full pagination and a `pipeline_breakdown`; pair it with `list_pipelines` (all pipelines, their stages and deal counts) to confirm coverage across pipelines \u2014 `create_deal` to add a NEW deal like the Create Deal form (dry run first, duplicate check, idempotency_key), `update_deal` to move stage or edit fields, `add_deal_status_note` to add or replace the status note on a deal (the Status Note box on the deal page), `list_tasks`/`create_task`/`complete_task` for task work, `search_contacts`/`search_companies`/`create_contact`/`create_company` for CRM lookups (both searches are paginated and accept fields=* for every column), `get_contact` for one contact's complete record plus linked company, deals, logged activities, field-level change history, AI field suggestions, attachments and funding-source/partner links, `get_company` for one CRM company's complete record plus its contacts, deals, full activity history, attachments, team, contact-match history, parent/child companies, linked funding sources and tasks, `search_lenders` (paginated directory search, fields=* returns every master_lenders column), `get_lender` (one funding source's complete record plus contacts, notes, attachments, change history and linked deals), `update_lender` (partial write to master_lenders columns \u2014 criteria, deal size, industries, geographies, referral terms and the LEGACY single contact_name/contact_title/contact_phone columns \u2014 audited per field), `upsert_lender_contact` (add or update one entry in the SEPARATE multi-contact `lender_contacts` list, with automatic single-primary enforcement; not interchangeable with `update_lender`), `create_lender` (add a NEW funding source; rejects duplicate names \u2014 use `update_lender` for existing ones), `delete_lender_contact` (remove a duplicate/wrong lender_contacts row, confirm required), `add_lender_attachment`/`list_lender_attachments`/`delete_lender_attachment` (funding-source documents such as NDAs, one-pagers and referral agreements) and `add_lender_to_deal` for the funding-source directory, `list_deal_funding_sources` to read the lenders attached to a specific deal (matches the deal's Funding Sources tab), and \u2014 for deep deal context \u2014 `search_deal_notes`, `get_deal_note` (read one note's full content), `add_deal_note_entry` (prepend/append an entry to a Deal Space note such as \"Q&A Notes\", creating it if missing, with idempotency_key dedupe \u2014 never overwrites), `list_deal_activity`, `search_deal_documents`, `get_deal_document`, `search_deal_emails`, and `search_deal_recordings` to retrieve notes, timeline events, files, email history, and meeting transcripts scoped to a specific deal. Daily rundown tools (`get_daily_rundown`, `add_daily_rundown_item`, `update_daily_rundown_item`, `complete_daily_rundown_item`, `reorder_daily_rundown_items`) manage the personal dashboard rundown \u2014 access is restricted to jturner@5thline.co and enforced at the database (RLS) and edge-function layers. Insights analytics tools give full read access to everything on the Insights page: `list_insights_dashboards` enumerates dashboards, saved widget layouts, and custom formula metrics; `get_pipeline_metrics` returns deal-pipeline aggregates (value, fees, counts) broken down by stage, status, type, manager, owner, pipeline, and month for any timeframe; `get_funnel_velocity` returns stage conversion and time-in-stage analytics; `get_revenue_metrics` returns QuickBooks invoiced revenue by month/customer/entity plus P&L snapshots; `get_lender_metrics` returns funding-source funnel analytics; `get_metric_targets` returns Master Plan targets and manual inputs for plan-vs-actual comparisons; and `query_insights_dataset` is a read-only, fully paginated escape hatch over every underlying dataset (including deal write-ups, memos, checklists, attachments, financials and ownership). Use `describe_schema` first to discover exact column names and allowed enum values, then `list_deals` with fields=* to extract complete deal records in bulk across all pipelines. `list_referral_partners` (read-only) returns the contacts in the Referral Source pipeline (Nurturing, Tier 3, Tier 2, Tier 1) with name, email, title, company, stage, stage-entered date, last updated and owner, plus per-stage counts and a missing-email count \u2014 use it to build email lists. `get_sales_calls_weekly` returns the weekly Sales Calls count (Debt or FinServ) shown on the Sales Dashboard. `get_deal_hours_fees` returns Hours & Fees per deal (retainer, milestone, success fee %, closing fee, total fee, pre/post-signing hours, revenue per hour, optional weekly logged hours) with per-pipeline and overall rollups. `get_headcount` returns monthly headcount by entity plus firm total; `get_harvest_metrics` returns Harvest hours, utilization, and FinServ revenue/gross-profit/profit per billable hour; `get_per_head_metrics` returns rolling TTM revenue and gross profit per head (debt, finserv or firm); `get_finserv_client_metrics` returns point-in-time FinServ Active Clients and Total MRR per month/quarter/year matching the dashboard. All of them apply the same global test-deal exclusions and RLS scoping as the UI. Deal funding-source history: `add_lender_to_deal` accepts per-lender `lenders` with status_date; `update_deal_lender` can set status timestamps, selected_contact_id and preserve_timestamps; `delete_deal_lender` (confirm + reason) removes a deal link; `bulk_upsert_deal_lenders` loads up to 500 rows with dry_run (default true). Agreement terms: `update_deal_fees` partially edits fees and contract dates (null clears; dry_run defaults true; optimistic concurrency and audit); `get_deal_qualifiers` reads the agreement; `upsert_deal_qualifiers` atomically replaces agreement settings and criteria (verbatim text, optional is_met, dry_run defaults true, expected_updated_at). Never write derived total or closing fees. Always obtain explicit approval before writes. Deal Qualifiers (agreement requirements that trigger the milestone fee): `list_deal_qualifiers`, `add_deal_qualifier`, `update_deal_qualifier` (edit text, check/uncheck via is_met, reorder), `delete_deal_qualifier` (confirm required); writes require explicit user approval. Open Items: `list_outstanding_items`, `create_outstanding_item`, `update_outstanding_item`, and `batch_create_outstanding_items` manage the Deal Space widget. Status inputs are requested (Requested, default), received (Received), submitted (Submitted); priorities normal (default), high, urgent. open_only means incomplete (not both received and submitted), unlike the item-type UI tab. lender_id is deal_lenders.id, not master_lenders.id. assigned_to is opaque text, currently unused in the widget. Writes require explicit user approval. Metadata idempotency keys cannot be changed; archived duplicates return existing rows. Append notes preserves history; no delete tool or email action. Use offset for listing pagination. CRM edits: `update_contact`/`update_company` (partial, audited, dry_run, expected_updated_at, append/prepend for description/notes) and `add_contact_note`/`add_company_note` (idempotency_key prevents duplicates). Referral Source pipeline: `add_referral_partner`/`update_referral_partner`/`remove_referral_partner` (contacts enter at Nurturing; Tier 3/2/1 are computed from referred deals), and `list_referral_partners` now includes sources without email (has_email:false). Channel Partners (BD page, separate from referral sources): `list_channel_partners`, `get_channel_partner`, `create_channel_partner`, `update_channel_partner`. Files: `create_attachment_upload_url` + `complete_attachment_upload` for real files up to 20 MB on a lender, deal, contact or company, or `add_attachment_from_gmail` / `add_attachment_from_drive` to fetch server-side; duplicates (same name and size) are skipped. `list_lender_contacts` returns lender_contacts row ids; `upsert_lender_contact` updates a same-email/same-name contact instead of duplicating (force_create overrides) and only checks the CRM company when crm_contact_id changes. `list_field_options` returns allowed dropdown values; `create_lender`/`update_lender` reject unknown option values unless allow_new_options:true, and `update_lender` supports array_mode add/remove. Claap: `list_unmatched_claap_meetings`, `link_claap_meeting_to_lender`, batch `update_claap_meeting_match` (updates[] up to 25), `update_claap_meeting_deal` (change or clear a meeting's deal link), and `list_lender_claap_meetings` match_status confirmed/suggested/none. `merge_lenders` supports dry_run. `merge_companies` merges duplicate CRM companies into one kept company (keep_company_id plus up to 50 duplicate company ids): dry_run defaults to true and returns what would move plus conflicts; the real merge needs dry_run:false and confirm:true, is audited and cannot be undone. `query_insights_dataset` returns compact columns on wide tables by default (columns=\"*\" for all) and supports or_groups. Deal Calendar: `add_deal_calendar_item` (idempotency_key dedupe, created flag), `update_deal_calendar_item`, `delete_deal_calendar_item` (confirm required). Funding-source relationship data (writes are caller-scoped, audited and accept an optional idempotency_key): `log_lender_engagement` upserts lender_engagements by (source, external_ref, lender_id) and needs lender_id, activity_type, occurred_at, source and external_ref (pass contact_id to show it on a contact page); `delete_lender_engagement` permanently removes a wrongly logged lender_engagements row (engagement_id, or engagement_ids for up to 50 all-or-nothing; confirm:true required; author or admin only; the full deleted row is kept in lender_audit_logs with source and change_reason); `list_lender_engagements` and `list_lender_met_status` read the log and met summary; `add_lender_deal_history` writes outside deals and needs borrower_name, source_type, source_ref and evidence_grade (duplicates return the existing row), `update_lender_deal_history` edits or confirms/rejects one, `list_lender_deal_history` reads them; `add_lender_intro_path` needs path_type, evidence_type, evidence_ref (unless manual) and one from_* value, `update_lender_intro_path` edits or confirms/rejects, `list_lender_intro_paths` reads; `add_lender_company_owner` inserts only crm_company_team rows for the lender's CRM company (needs lender_id and a workspace user_id) and `list_lender_company_owners` reads them with the read-only relationship_owners note. No tool writes contact owners. Channel partners: get_channel_partner returns Next check-in (next_activity_at, from open tasks), last contact, contacts with primary/newsletter flags, open tasks and linked deals; link a task with create_task channel_partner_id and a deal with create_deal/update_deal channel_partner_id (list_deals filters by it); set_channel_partner_contact sets the primary contact and newsletter flag; get_channel_partner_metrics gives Trial/Engaged partner counts and partner-sourced deals for the trailing and prior 3 months.",
   auth: auth.oauth.issuer({
     issuer: `https://${projectRef}.supabase.co/auth/v1`,
