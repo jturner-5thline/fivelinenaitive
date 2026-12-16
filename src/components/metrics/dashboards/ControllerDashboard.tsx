@@ -32,6 +32,7 @@ import {
 } from '@/lib/qboClientName';
 import { useLocalStorageState } from '@/hooks/useLocalStorageState';
 import { MonthlyCashBalanceCard } from './MonthlyCashBalanceCard';
+import { CASH_ENTITIES } from '@/lib/dashboardTiles/cashBalanceByEntity';
 
 const DEBT_REALM_ID = '193514877331929';
 const FINSERV_REALM_ID = '9341451968897660';
@@ -173,7 +174,8 @@ function useFirmLiquidity() {
 
       return (data ?? [])
         .map((row) => ({
-          name: row.name,
+          name: `${CASH_ENTITIES.find(entity => entity.realmId === row.realm_id)?.name ?? row.name}${/m\s*&\s*t/i.test(row.name) ? ' (M&T)' : ''}`,
+          accountName: row.name,
           balance: Number(row.current_balance) || 0,
           realm_id: row.realm_id,
           updated_at: row.synced_at ?? null,
@@ -244,6 +246,9 @@ function CurrencyTooltip({ active, payload, label }: any) {
   return (
     <div className="rounded-lg border border-white/15 bg-[hsl(var(--popover)/0.96)] px-3 py-2 text-xs text-white shadow-xl backdrop-blur-xl">
       <p className="mb-1 font-semibold text-white">{label}</p>
+      {payload[0]?.payload?.accountName && (
+        <p className="mb-1 text-white/70">{payload[0].payload.accountName}</p>
+      )}
       {payload.map((p: any, i: number) => (
         <p key={i} className="font-medium text-white/90">
           {formatCurrencyFull(p.value)}
@@ -510,16 +515,21 @@ function ControllerDashboardInner() {
         isError={firmLiquidity.isError}
         isEmpty={!firmLiquidity.data?.length}
       >
-        <div className="h-[280px]" role="group" aria-label="Firm liquidity bank accounts">
+        <div className="overflow-x-auto" role="group" aria-label="Firm liquidity bank accounts">
+        <div className="h-[280px] min-w-[600px]">
           <ResponsiveContainer width="100%" height="100%">
             <BarChart data={firmLiquidity.data} margin={{ bottom: 60 }}>
               <CartesianGrid strokeDasharray="3 3" className="stroke-border/40" />
               <XAxis
                 dataKey="name"
-                tick={{ fontSize: 10, fill: 'hsl(var(--muted-foreground))' }}
-                tickFormatter={(v) => truncateLabel(v)}
-                angle={-45}
-                textAnchor="end"
+                tick={({ x, y, payload }) => (
+                  <text x={x} y={y} textAnchor="middle" fontSize={10} fill="hsl(var(--muted-foreground))">
+                    <tspan x={x} dy={14}>5th Line</tspan>
+                    <tspan x={x} dy={14}>{String(payload.value).replace(/^5th Line /, '').replace(' (M&T)', '')}</tspan>
+                    {String(payload.value).endsWith(' (M&T)') && <tspan x={x} dy={14}>(M&T)</tspan>}
+                  </text>
+                )}
+                interval={0}
                 height={80}
               />
               <YAxis
@@ -534,10 +544,11 @@ function ControllerDashboardInner() {
                 cursor="pointer"
                 aria-label="Click an account bar to open drilldown"
                 onClick={(d: any) => openAccountDrill(
-                  d?.name,
+                  d?.accountName,
                   'Firm Liquidity',
                   Number(d?.balance) || 0,
                   [
+                    { metric: 'Entity', value: String(d?.name ?? '') },
                     { metric: 'QBO Realm', value: String(d?.realm_id ?? '') },
                     { metric: 'Last sync', value: d?.updated_at ? new Date(d.updated_at).toLocaleString() : '—' },
                   ],
@@ -545,6 +556,7 @@ function ControllerDashboardInner() {
               />
             </BarChart>
           </ResponsiveContainer>
+        </div>
         </div>
       </ChartCard>
 
