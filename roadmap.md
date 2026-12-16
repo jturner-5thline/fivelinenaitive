@@ -236,5 +236,4 @@
 - [x] Scenario column on plan targets (2,562 existing rows = conservative, values untouched), scoped uniqueness, save RPC + audit record the scenario.
 - [x] Financials and Sales Dashboard tabs each have their own toggle and badge; every other reader defaults to Conservative; live Sales Dashboard switch; connector tools take `scenario` (server 0.7.0).
 - [x] Plan reads are paged (the old single read stopped at 1,000 rows and hid 79 saved Financials cells in the editor).
-- [ ] After the user publishes: run the unlock migration, then save one real Operating cell and clear it. Until then Operating/Reach cannot be stored (deliberate lock so the live app, which still saves and reads one plan, keeps working). SQL:
-  `ALTER TABLE public.insights_metric_targets DROP CONSTRAINT insights_metric_targets_scenarios_open_after_publish; DROP INDEX public.uniq_metric_target_period; DROP INDEX public.insights_metric_targets_company_metric_period_uidx;`
+- [x] Published at 74d1bc83a; unlock migration applied (lock constraint and both three-column unique indexes dropped). One real Operating cell saved from the preview grid, read back, cleared in the grid; conservative 2,562 rows and fingerprint unchanged. Live connector checked by dry run only (Operating accepted); a real connector save and the published UI were not exercised.

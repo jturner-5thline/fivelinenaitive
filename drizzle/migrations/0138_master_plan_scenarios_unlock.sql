@@ -1,0 +1,3 @@
+ALTER TABLE public.insights_metric_targets DROP CONSTRAINT IF EXISTS insights_metric_targets_scenarios_open_after_publish;
+DROP INDEX IF EXISTS public.uniq_metric_target_period;
+DROP INDEX IF EXISTS public.insights_metric_targets_company_metric_period_uidx;
