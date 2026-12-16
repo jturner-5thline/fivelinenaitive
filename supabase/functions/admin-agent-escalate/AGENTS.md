@@ -1,0 +1,1 @@
+- Nudge/escalation rules live in `_shared/dealAdminNudges.ts` (pure, Deno-tested); this function is gated by `admin_agent_settings.nudges_enabled`, only inserts in-app `notification_instances` plus `deal_admin_nudges` / `deal_admin_escalations` rows, and never reassigns or re-prioritises items — why: escalation is admin visibility only, the Deal Manager stays the assignee.

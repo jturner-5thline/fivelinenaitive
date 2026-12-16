@@ -6,6 +6,7 @@ import { supabase } from '@/integrations/supabase/client';
 import { useAuth } from '@/contexts/AuthContext';
 import { useAdminRole } from '@/hooks/useAdminRole';
 import { useApprovalQueueScope, useMyManagedDealIds } from '@/hooks/useApprovalQueueScope';
+import { useEscalatedApprovalIds } from '@/hooks/useDealAdminNotices';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Textarea } from '@/components/ui/textarea';
@@ -1157,6 +1158,8 @@ function QueueRow({
   const risk = riskOf(item);
   const dot = RISK[risk].hex;
   const bundleChildren = (item as any).__bundle as QueuedAiAction[] | undefined;
+  const { data: escalatedIds } = useEscalatedApprovalIds();
+  const escalatedToAdmins = !!escalatedIds?.has(item.id);
   const navigate = useNavigate();
   const openDealDetails = (e: React.MouseEvent | React.KeyboardEvent) => {
     e.stopPropagation();
@@ -1226,6 +1229,15 @@ function QueueRow({
             >
               {item.deal_name || 'Unassigned'}
             </p>
+            {escalatedToAdmins && (
+              <span
+                className="mt-1 inline-flex items-center h-4 px-1.5 rounded-full text-[9.5px] font-semibold bg-primary/10 border border-primary/40 text-primary"
+                style={FONT_MONO}
+                title="Account admins can see this item. The Deal Manager is still the assignee."
+              >
+                Escalated to admins
+              </span>
+            )}
           </div>
           <span
             className="text-[10px] text-[#ecedf4]/45 shrink-0 tabular-nums"

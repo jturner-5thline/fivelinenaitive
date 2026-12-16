@@ -341,3 +341,14 @@ Deno.test(
     assertEquals(followupKey, attentionKey);
   },
 );
+Deno.test('activated managers are indexed by sign-in ID, never the profile row id', async () => {
+  const { indexActivatedProfiles } = await import('./dealAdminAgentIntelligence.ts');
+  const idx = indexActivatedProfiles([
+    { id: 'e3e13611-b7b7-4d2d-b52b-141434219e09', user_id: 'a6b48ccd-0f2a-4018-886e-241287208ea0', display_name: 'James Turner' },
+    { id: 'row-without-user', display_name: 'Ghost' },
+  ]);
+  if (idx.size !== 1) throw new Error(`expected 1 entry, got ${idx.size}`);
+  if (!idx.has('a6b48ccd-0f2a-4018-886e-241287208ea0')) throw new Error('sign-in ID missing');
+  if (idx.has('e3e13611-b7b7-4d2d-b52b-141434219e09')) throw new Error('profile row id must not be a key');
+  if (idx.get('a6b48ccd-0f2a-4018-886e-241287208ea0')!.names[0] !== 'james turner') throw new Error('name missing');
+});

@@ -225,3 +225,9 @@
 - [x] 437 connector/form-mapping tests and rolled-back authenticated database assertions passed; desktop 1280×1800 and phone 390×844 selection/reload verified with intercepted saves. Catalog regenerated (192 tools), automatic build and connector lint passed; form lint counts unchanged from HEAD (306 errors, 21 warnings).
 - [x] Broader suite: 1252 passed, 19 failures in untouched files (same pre-existing failures); no dependencies or code removed.
 - [ ] Publish updated MCP schema and form changes — requires user publication; published UI and real connector writes remain unverified.
+
+## Deal Admin reminders and escalation
+- [x] Old user ID fixed at the source; 14 pending cards reassigned to James; duplicate activation rows switched off.
+- [x] Daily job rewritten: one in-app digest per Deal Manager, nudge log, admin visibility after 3 nudges or urgent/high-risk. Switch ships off.
+- [x] Reminders show in the header "Today" icon (badge count + list at the top of its Queue view) instead of a pop-up — user's choice.
+- [ ] Turn the switch on and publish — waits for the user's go-ahead.

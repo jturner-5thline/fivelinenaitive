@@ -6,11 +6,6 @@ import { syncTaskAfterCreate } from '@/lib/asana/syncTaskAfterCreate';
 import { useQueryClient } from '@tanstack/react-query';
 import { invalidateAllTaskCaches } from '@/lib/taskCache';
 const ADMIN_EMAIL = 'jturner@5thline.co';
-// James Turner's auth.users.id (NOT his profiles.id). Tasks.assigned_to is
-// filtered by auth user_id everywhere in the app (see useTasks.ts), so using
-// the profile id here meant the task was created but never appeared in
-// James's task list.
-const JAMES_TURNER_USER_ID = 'a6b48ccd-0f2a-4018-886e-241287208ea0';
 const NAITIVE_BASE_URL = 'https://fivelinenaitive.lovable.app';
 const FIFTH_LINE_COMPANY_ID = '44556c46-9127-4b12-b14e-d6fee784afcf';
 
@@ -361,7 +356,9 @@ export function useDealMemoApproval(
       // Only fires for deals in the 5th Line org and avoids duplicates
       const orgCompanyId = membership?.company_id || deal?.company_id || null;
       let jamesTaskCreated = false;
-      if (orgCompanyId === FIFTH_LINE_COMPANY_ID) {
+      // Resolve the reviewer's sign-in ID from his profile at run time.
+      const JAMES_TURNER_USER_ID = orgCompanyId === FIFTH_LINE_COMPANY_ID ? await getAdminUserId() : null;
+      if (orgCompanyId === FIFTH_LINE_COMPANY_ID && JAMES_TURNER_USER_ID) {
         // If the primary approver task was already assigned to James (e.g. the
         // submitter is the Deal Manager and admin = James), don't insert a
         // duplicate — but still ensure the Asana mirror + email/notification

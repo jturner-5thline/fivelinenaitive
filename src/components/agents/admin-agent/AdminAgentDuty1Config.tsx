@@ -51,6 +51,7 @@ type SettingsRow = {
   active_stage_ids: string[] | null;
   stale_threshold_business_days: number | null;
   friday_sweep_enabled: boolean | null;
+  nudges_enabled?: boolean | null;
   custom_rules: CustomRule[] | null;
   knowledge_tag_filter: string[] | null;
 };
@@ -122,7 +123,7 @@ export function AdminAgentDuty1Config() {
     queryFn: async () => {
       const { data, error } = await supabase
         .from('admin_agent_settings')
-        .select('id, company_id, enabled, active_pipeline_ids, active_stage_ids, stale_threshold_business_days, friday_sweep_enabled, custom_rules, knowledge_tag_filter')
+        .select('id, company_id, enabled, active_pipeline_ids, active_stage_ids, stale_threshold_business_days, friday_sweep_enabled, nudges_enabled, custom_rules, knowledge_tag_filter')
         .eq('company_id', companyId)
         .maybeSingle();
       if (error) throw error;
@@ -207,6 +208,7 @@ export function AdminAgentDuty1Config() {
   // Local form state — seeded from server, debounced save on user action.
   const [enabled, setEnabled] = useState(true);
   const [fridaySweep, setFridaySweep] = useState(true);
+  const [nudgesEnabled, setNudgesEnabled] = useState(false);
   const [pipelineIds, setPipelineIds] = useState<string[]>([]);
   const [stageIds, setStageIds] = useState<string[]>([]);
   const [staleThreshold, setStaleThreshold] = useState<number>(STALE_THRESHOLD_DEFAULT);
@@ -222,6 +224,7 @@ export function AdminAgentDuty1Config() {
     const s = settingsQ.data;
     setEnabled(s?.enabled ?? true);
     setFridaySweep(s?.friday_sweep_enabled ?? true);
+    setNudgesEnabled(s?.nudges_enabled ?? false);
     setPipelineIds(s?.active_pipeline_ids ?? []);
     setStageIds(s?.active_stage_ids ?? []);
     setStaleThreshold(
@@ -264,6 +267,7 @@ export function AdminAgentDuty1Config() {
         company_id: companyId,
         enabled,
         friday_sweep_enabled: fridaySweep,
+        nudges_enabled: nudgesEnabled,
         active_pipeline_ids: pipelineIds,
         active_stage_ids: stageIds,
         stale_threshold_business_days: Math.max(1, Math.min(30, Math.round(staleThreshold || STALE_THRESHOLD_DEFAULT))),
@@ -877,6 +881,18 @@ export function AdminAgentDuty1Config() {
             hint="Treat Fridays as a strict end-of-week pass."
             control={
               <Switch checked={fridaySweep} onCheckedChange={setFridaySweep} disabled={readOnly} />
+            }
+          />
+          <ConfigRow
+            title="Nudges and escalation"
+            hint="Weekday in-app reminders; admins after 3 nudges or if urgent."
+            control={
+              <Switch
+                checked={nudgesEnabled}
+                onCheckedChange={setNudgesEnabled}
+                disabled={readOnly}
+                aria-label="Nudges and escalation"
+              />
             }
           />
           <ConfigRow

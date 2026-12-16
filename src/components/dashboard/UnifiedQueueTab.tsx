@@ -5,6 +5,7 @@
  * Approval items are passed into <EndOfDayTab> which merges them into its
  * outstanding list; selecting one opens the standard approval review pane.
  */
+import { DealAdminNoticesStrip } from '@/components/notifications/DealAdminNoticesStrip';
 import { useAiActionQueue } from '@/hooks/useAiActionQueue';
 import { useApprovalQueueAccess } from '@/hooks/useApprovalQueueAccess';
 import { EndOfDayTab } from '@/components/dashboard/EndOfDayTab';
@@ -22,11 +23,16 @@ export function UnifiedQueueTab({
   const { data: queueItems = [] } = useAiActionQueue();
 
   return (
-    <EndOfDayTab
-      enabled={enabled}
-      onNavigate={onNavigate}
-      targetUserId={targetUserId}
-      approvalItems={queueEnabled ? queueItems : []}
-    />
+    <div className="flex h-full min-h-0 flex-col">
+      {queueEnabled && <DealAdminNoticesStrip />}
+      <div className="min-h-0 flex-1">
+        <EndOfDayTab
+          enabled={enabled}
+          onNavigate={onNavigate}
+          targetUserId={targetUserId}
+          approvalItems={queueEnabled ? queueItems : []}
+        />
+      </div>
+    </div>
   );
 }

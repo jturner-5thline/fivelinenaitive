@@ -535,6 +535,7 @@ export type Database = {
           friday_sweep_enabled: boolean
           id: string
           knowledge_tag_filter: string[]
+          nudges_enabled: boolean
           stale_threshold_business_days: number
           updated_at: string
         }
@@ -552,6 +553,7 @@ export type Database = {
           friday_sweep_enabled?: boolean
           id?: string
           knowledge_tag_filter?: string[]
+          nudges_enabled?: boolean
           stale_threshold_business_days?: number
           updated_at?: string
         }
@@ -568,6 +570,7 @@ export type Database = {
           friday_sweep_enabled?: boolean
           id?: string
           knowledge_tag_filter?: string[]
+          nudges_enabled?: boolean
           stale_threshold_business_days?: number
           updated_at?: string
         }
@@ -9680,6 +9683,99 @@ export type Database = {
             isOneToOne: false
             referencedRelation: "v_deal_owner_resolution"
             referencedColumns: ["deal_id"]
+          },
+        ]
+      }
+      deal_admin_escalations: {
+        Row: {
+          admin_user_ids: string[]
+          company_id: string
+          created_at: string
+          deal_id: string | null
+          id: string
+          item_id: string
+          item_type: string
+          manager_user_id: string
+          reason: string
+        }
+        ComputedFields: never
+        Insert: {
+          admin_user_ids?: string[]
+          company_id: string
+          created_at?: string
+          deal_id?: string | null
+          id?: string
+          item_id: string
+          item_type: string
+          manager_user_id: string
+          reason: string
+        }
+        Update: {
+          admin_user_ids?: string[]
+          company_id?: string
+          created_at?: string
+          deal_id?: string | null
+          id?: string
+          item_id?: string
+          item_type?: string
+          manager_user_id?: string
+          reason?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "deal_admin_escalations_company_id_fkey"
+            columns: ["company_id"]
+            isOneToOne: false
+            referencedRelation: "companies"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      deal_admin_nudges: {
+        Row: {
+          company_id: string
+          created_at: string
+          deal_id: string | null
+          id: string
+          item_id: string
+          item_state: string
+          item_type: string
+          manager_user_id: string
+          notification_id: string | null
+          nudge_date: string
+        }
+        ComputedFields: never
+        Insert: {
+          company_id: string
+          created_at?: string
+          deal_id?: string | null
+          id?: string
+          item_id: string
+          item_state: string
+          item_type: string
+          manager_user_id: string
+          notification_id?: string | null
+          nudge_date: string
+        }
+        Update: {
+          company_id?: string
+          created_at?: string
+          deal_id?: string | null
+          id?: string
+          item_id?: string
+          item_state?: string
+          item_type?: string
+          manager_user_id?: string
+          notification_id?: string | null
+          nudge_date?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "deal_admin_nudges_company_id_fkey"
+            columns: ["company_id"]
+            isOneToOne: false
+            referencedRelation: "companies"
+            referencedColumns: ["id"]
           },
         ]
       }

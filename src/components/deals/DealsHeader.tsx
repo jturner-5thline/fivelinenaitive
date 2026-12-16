@@ -23,6 +23,7 @@ import { useDailyDismissedIds } from '@/hooks/useDailyDismissals';
 import { OverlayLoadingShell } from '@/components/overlays/OverlayLoadingShell';
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { ActionQueuePanel } from '@/components/ai-queue/ActionQueuePanel';
+import { countUnreadDealAdminNotices, useDealAdminNotices } from '@/hooks/useDealAdminNotices';
 import { useAiActionQueue } from '@/hooks/useAiActionQueue';
 import { consolidatedAiQueueCount } from '@/lib/consolidatedAiQueueCount';
 import { useDealAccessRequests } from '@/hooks/useDealAccessRequests';
@@ -170,6 +171,8 @@ export function DealsHeader() {
   const [isActionQueueOpen, setIsActionQueueOpen] = useState(false);
   const { data: actionQueueItems = [], refetch: refetchActionQueue } = useAiActionQueue();
   const { data: dealAccessRequests = [] } = useDealAccessRequests();
+  const { data: dealAdminNotices = [] } = useDealAdminNotices(10);
+  const dealAdminUnreadCount = approvalQueueEnabled ? countUnreadDealAdminNotices(dealAdminNotices) : 0;
   const approvalQueueCount = approvalQueueEnabled
     ? consolidatedAiQueueCount(actionQueueItems) + (dealAccessRequests?.length || 0)
     : 0;
@@ -562,7 +565,7 @@ export function DealsHeader() {
                 "Niki's Daily Rundown": nikiRundownHasBadge,
               };
               const COUNT_BADGES: Record<string, number> = {
-                'Today': approvalQueueCount + eodOutstandingCount,
+                'Today': approvalQueueCount + eodOutstandingCount + dealAdminUnreadCount,
                 'Tasks': myTasksBadgeCount,
                 'Dashboard': eodOutstandingCount,
               };

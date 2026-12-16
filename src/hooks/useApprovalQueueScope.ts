@@ -55,7 +55,7 @@ export function useMyManagedDealIds(enabled: boolean) {
       const { data: prof } = await supabase
         .from('profiles')
         .select('first_name,last_name,display_name,email')
-        .eq('id', user!.id)
+        .eq('user_id', user!.id)
         .maybeSingle();
       const tokens = new Set<string>();
       const add = (v?: string | null) => {

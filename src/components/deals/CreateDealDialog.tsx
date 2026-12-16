@@ -40,6 +40,7 @@ import { toast } from 'sonner';
 import { useAuth } from '@/contexts/AuthContext';
 import { useDealsContext } from '@/contexts/DealsContext';
 import { useCompany } from '@/hooks/useCompany';
+import { memberIdByEmail } from '@/lib/workspaceMembers';
 import { FIFTH_LINE_COMPANY_ID } from '@/hooks/useNaitivePipelineAccess';
 import { useCrmCompanies, useCreateCrmCompany } from '@/hooks/useCrmCompanies';
 import { CreateCrmCompanyModal } from '@/components/crm-companies/CreateCrmCompanyModal';
@@ -133,7 +134,7 @@ const createDealDropdownTriggerStyle: CSSProperties = {
   boxShadow: 'inset 0 1px 0 rgba(255,255,255,0.07), 0 1px 2px rgba(0,0,0,0.35)',
 };
 
-const JAMES_TURNER_USER_ID = 'e3e13611-b7b7-4d2d-b52b-141434219e09';
+const FIFTH_LINE_DEFAULT_OWNER_EMAIL = 'jturner@5thline.co';
 
 export function CreateDealDialog({ trigger, open: controlledOpen, onOpenChange, initialValues }: CreateDealDialogProps) {
   const navigate = useNavigate();
@@ -298,8 +299,7 @@ export function CreateDealDialog({ trigger, open: controlledOpen, onOpenChange, 
 
   // 5th Line: default Deal Owner and Deal Manager to James Turner on new deals.
   const fifthLineDefaultMemberId = is5thLine
-    ? memberOptions.find(o => o.value === JAMES_TURNER_USER_ID)?.value
-      ?? members.find(m => (m.email || '').toLowerCase() === 'jturner@5thline.co')?.user_id
+    ? memberIdByEmail(members, FIFTH_LINE_DEFAULT_OWNER_EMAIL)
     : undefined;
   useEffect(() => {
     if (!open || !fifthLineDefaultMemberId) return;

@@ -5405,18 +5405,10 @@ export async function runDealAdminAgentAnalysis(opts: AnalyzeOpts): Promise<Anal
   {
     const { data: profs } = await supabase
       .from("profiles")
-      .select("id, display_name, first_name, last_name, full_name")
-      .in("id", activatedArr);
-    for (const p of (profs ?? []) as any[]) {
-      const names: string[] = [];
-      for (const k of ["display_name", "full_name", "first_name", "last_name"]) {
-        const v = (p as any)[k];
-        if (typeof v === "string" && v.trim()) names.push(v.trim().toLowerCase());
-      }
-      if (typeof p.first_name === "string" && typeof p.last_name === "string") {
-        names.push(`${p.first_name} ${p.last_name}`.trim().toLowerCase());
-      }
-      activatedProfiles.set(p.id, { id: p.id, names: Array.from(new Set(names)) });
+      .select("user_id, display_name, first_name, last_name, full_name")
+      .in("user_id", activatedArr);
+    for (const [uid, prof] of indexActivatedProfiles((profs ?? []) as any[])) {
+      activatedProfiles.set(uid, prof);
     }
   }
   function resolveManagerUserId(d: any): string | null {
@@ -5829,4 +5821,29 @@ export async function runDealAdminAgentAnalysis(opts: AnalyzeOpts): Promise<Anal
   }
 
   return result;
+}
+
+/**
+ * Name lookup for activated users, keyed by the sign-in ID
+ * (profiles.user_id). profiles.id is a separate row id that no task, queue
+ * row or membership refers to, so it must never be used as a user id.
+ */
+export function indexActivatedProfiles(
+  profs: Array<Record<string, unknown>>,
+): Map<string, { id: string; names: string[] }> {
+  const out = new Map<string, { id: string; names: string[] }>();
+  for (const p of profs) {
+    const uid = p.user_id;
+    if (typeof uid !== "string" || !uid) continue;
+    const names: string[] = [];
+    for (const k of ["display_name", "full_name", "first_name", "last_name"]) {
+      const v = p[k];
+      if (typeof v === "string" && v.trim()) names.push(v.trim().toLowerCase());
+    }
+    if (typeof p.first_name === "string" && typeof p.last_name === "string") {
+      names.push(`${p.first_name} ${p.last_name}`.trim().toLowerCase());
+    }
+    out.set(uid, { id: uid, names: Array.from(new Set(names)) });
+  }
+  return out;
 }

@@ -58,6 +58,7 @@ import { ClaapNoteEditor } from '@/components/dashboard/ClaapNoteEditor';
 import { HighlightCalendarMenu } from '@/components/calendar/HighlightCalendarMenu';
 import { ShareNotesDialog } from '@/components/dashboard/ShareNotesDialog';
 import { Share2 } from 'lucide-react';
+import { useEscalatedApprovalIds } from '@/hooks/useDealAdminNotices';
 import { ActionQueuePanel } from '@/components/ai-queue/ActionQueuePanel';
 
 import { RefreshCw } from 'lucide-react';
@@ -281,6 +282,8 @@ function EventTile({
 }) {
   const startStr = ev.start ? format(parseISO(ev.start), 'MMM d') : '';
   const attendeeCount = (ev.attendees || []).filter(a => !a.self).length;
+  const { data: escalatedIds } = useEscalatedApprovalIds();
+  const escalatedToAdmins = !!ev._approval && !!escalatedIds?.has(ev._approval.id);
   return (
     <div
       role="button"
@@ -325,6 +328,15 @@ function EventTile({
               <Badge variant="outline" className="ml-1 h-4 px-1.5 text-[9px] border-primary/30 text-primary bg-primary/10">
                 {ev._ageDays <= 0 ? 'Today' : ev._ageDays === 1 ? 'Yesterday' : `${ev._ageDays} days ago`}
               </Badge>
+              {escalatedToAdmins && (
+                <Badge
+                  variant="outline"
+                  title="Account admins can see this item. The Deal Manager is still the assignee."
+                  className="h-4 shrink-0 px-1.5 text-[9px] border-primary/40 text-primary bg-primary/10"
+                >
+                  Escalated to admins
+                </Badge>
+              )}
             </>
           ) : (
             <>

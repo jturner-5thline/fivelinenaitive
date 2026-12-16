@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { supabase } from '@/integrations/supabase/client';
 import { toast } from 'sonner';
+import { isAllowlistedEmail } from '@/lib/workspaceMembers';
 import type { RealtimeChannel } from '@supabase/supabase-js';
 
 /**
@@ -11,14 +12,9 @@ import type { RealtimeChannel } from '@supabase/supabase-js';
  * Every other authenticated user can still edit and persist changes
  * normally — their edits simply do NOT trigger the live broadcast pipeline.
  *
- * Match by stable user_id first; emails are kept as a safety fallback so a
- * future profile re-key wouldn't silently drop the privilege.
+ * Publishers are identified by their sign-in email, never by a hardcoded
+ * user ID, so a re-keyed account cannot silently lose the privilege.
  */
-const ALLOWLISTED_USER_IDS = new Set<string>([
-  'e3e13611-b7b7-4d2d-b52b-141434219e09', // James Turner — jturner@5thline.co
-  '4833ea2a-5a4b-455b-8fa8-77337982707a', // Mark Kaleniecki — mkaleniecki@5thline.co
-]);
-
 const ALLOWLISTED_EMAILS = new Set<string>([
   'jturner@5thline.co',
   'mkaleniecki@5thline.co',
@@ -100,10 +96,8 @@ export function useFinanceLiveSync(
   }, []);
 
   const isPrivilegedPublisher = useMemo(() => {
-    if (me.id && ALLOWLISTED_USER_IDS.has(me.id)) return true;
-    if (me.email && ALLOWLISTED_EMAILS.has(me.email)) return true;
-    return false;
-  }, [me.id, me.email]);
+    return isAllowlistedEmail(ALLOWLISTED_EMAILS, me.email);
+  }, [me.email]);
 
   // Latest handlers ref so the effect doesn't re-subscribe on every render.
   const handlersRef = useRef<FinanceLiveHandlers>(handlers);
@@ -151,9 +145,7 @@ export function useFinanceLiveSync(
       const senderEmail = (payload?.senderEmail as string | undefined)?.toLowerCase();
       // Hard gate: only honor events from the allowlist (defense in depth
       // against any stray client emitting the same event).
-      const senderAllowed =
-        (senderId && ALLOWLISTED_USER_IDS.has(senderId)) ||
-        (senderEmail && ALLOWLISTED_EMAILS.has(senderEmail));
+      const senderAllowed = isAllowlistedEmail(ALLOWLISTED_EMAILS, senderEmail);
       if (!senderAllowed) return;
       // Loop prevention: ignore our own emits even if {self:false} missed.
       if (senderId && me.id && senderId === me.id) return;
