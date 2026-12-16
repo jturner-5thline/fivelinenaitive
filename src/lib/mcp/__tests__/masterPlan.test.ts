@@ -26,7 +26,7 @@ beforeEach(() => {
 describe('Master Plan catalog and calculations', () => {
   it('covers all five current tabs, without an All or hidden dashboard tab', () => {
     expect(buildMasterPlan([], [], undefined, 'both').tabs.map(t => t.key)).toEqual(['financials', 'entity-metrics', 'headcount', 'sales-dashboard', 'sales-bd-roi']);
-    expect(masterPlanCatalog()[0].sections.flatMap(s => s.rows).filter(r => r.editable)).toHaveLength(28);
+    expect(masterPlanCatalog()[0].sections.flatMap(s => s.rows).filter(r => r.editable)).toHaveLength(32);
   });
   it('puts TTM rows on KPIs & Metrics by segment and Debt Advisory/FinServ on Sales Dashboard', () => {
     const cat = masterPlanCatalog();
@@ -157,5 +157,35 @@ describe('calculated TTM sum rows', () => {
     expect(row.editable).toBe(false);
     expect(row.cells[0].value).toBe(110); // Feb-26..Jan-27 = 11 × 10
     expect(() => normalizeTargetUpdates([{ metric_key: 'plan:financials:debt:ttm-sum-revenue', period: '2027-01', value: 1 }])).toThrow(/calculated/);
+  });
+});
+
+describe('Cashflow from Ops and Ending Cash Balance', () => {
+  const targets = [['2027-01', 100], ['2027-02', 50], ['2027-03', -30]].map(([period_month, target_value]) => ({ metric_key: 'plan:financials:consolidated:cashflow-from-ops', period_month: String(period_month), target_value: Number(target_value) }));
+  const section = (group: string) => buildMasterPlan(targets, [], 2027, 'both').tabs.find(t => t.key === 'financials')!.sections.find(s => s.key === group)!;
+  it('come after Margin % and before the TTM rows in all four sections', () => {
+    for (const group of ['consolidated', 'finserv', 'debt', 'tech']) {
+      const keys = section(group).rows.map(r => r.key);
+      const i = keys.indexOf('margin-pct');
+      expect(keys.slice(i, i + 4)).toEqual(['margin-pct', 'cashflow-from-ops', 'ending-cash-balance', 'ttm-sum-revenue']);
+    }
+  });
+  it('Cashflow from Ops: monthly editable, quarterly derived as the sum, never rolled up into Consolidated', () => {
+    const row = section('consolidated').rows.find(r => r.key === 'cashflow-from-ops')!;
+    const cell = (p: string) => row.cells.find(c => c.period === p)!;
+    expect(cell('2027-02')).toMatchObject({ value: 50, editable: true });
+    expect(cell('2027-Q1')).toMatchObject({ value: 120, editable: false, derived: true });
+    expect(cell('2027-Q2').value).toBeNull();
+    expect(section('finserv').rows.find(r => r.key === 'cashflow-from-ops')!.cells.every(c => c.value === null)).toBe(true);
+    expect(normalizeTargetUpdates([{ metric_key: 'plan:financials:tech:cashflow-from-ops', period: '2027-01', value: 5 }])).toEqual([{ metric_key: 'plan:financials:tech:cashflow-from-ops', metric_label: 'Financials · Tech · Cashflow from Ops', period: '2027-01', value: 5 }]);
+    expect(() => normalizeTargetUpdates([{ metric_key: 'plan:financials:tech:cashflow-from-ops', period: '2027-Q1', value: 5 }])).toThrow(/entered monthly/);
+  });
+  it('Ending Cash Balance: linked, blank, read-only and rejected by writes', () => {
+    for (const group of ['consolidated', 'finserv', 'debt', 'tech']) {
+      const row = section(group).rows.find(r => r.key === 'ending-cash-balance')!;
+      expect(row).toMatchObject({ editable: false, derived: true, metric_keys: [], quarterly_rule: 'last-month', linked_source: { label: 'Liquidity chart', status: 'coming_soon', source_metric_key: null } });
+      expect(row.cells.every(c => c.value === null && c.editable === false)).toBe(true);
+      expect(() => normalizeTargetUpdates([{ metric_key: `plan:financials:${group}:ending-cash-balance`, period: '2027-01', value: 1 }])).toThrow(/linked read-only/);
+    }
   });
 });

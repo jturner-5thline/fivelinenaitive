@@ -12,7 +12,15 @@ export const FINANCIAL_SEGMENTS = [
   { key: 'tech', label: 'Tech' },
 ] as const;
 
-export const FINANCIAL_ROWS: { key: string; label: string; format: FinancialFormat }[] = [
+/** How a row's quarterly cell is derived from its months instead of being entered. */
+export type QuarterRule = 'sum-months' | 'last-month';
+/** A read-only row fed by another naitive source. sourceMetricKey stays null until the source exists. */
+export interface LinkedSource { label: string; status: 'coming_soon' | 'live'; sourceMetricKey: string | null }
+export interface FinancialRowDef { key: string; label: string; format: FinancialFormat; quarterly?: QuarterRule; linked?: LinkedSource }
+export const LIQUIDITY_CHART_LINK: LinkedSource = { label: 'Liquidity chart', status: 'coming_soon', sourceMetricKey: null };
+export const linkedSourceLabel = (l: LinkedSource) => `Linked: ${l.label}${l.status === 'coming_soon' ? ' (coming soon)' : ''}`;
+
+export const FINANCIAL_ROWS: FinancialRowDef[] = [
   { key: 'revenue', label: 'Revenue', format: 'currency' },
   { key: 'gross-margin', label: 'Gross Margin', format: 'currency' },
   { key: 'gross-margin-pct', label: 'Gross Margin %', format: 'percent' },
@@ -20,7 +28,25 @@ export const FINANCIAL_ROWS: { key: string; label: string; format: FinancialForm
   { key: 'total-firm-expenses', label: 'Total Firm Expenses (COGS+OP)', format: 'currency' },
   { key: 'net-operating-income', label: 'Net Operating Income', format: 'currency' },
   { key: 'margin-pct', label: 'Margin %', format: 'percent' },
+  // Manual in every section (Consolidated is not a roll-up); quarters are the sum of their months.
+  { key: 'cashflow-from-ops', label: 'Cashflow from Ops', format: 'currency', quarterly: 'sum-months' },
+  // Never entered: will read from the liquidity chart; a quarter shows its last month.
+  { key: 'ending-cash-balance', label: 'Ending Cash Balance', format: 'currency', quarterly: 'last-month', linked: LIQUIDITY_CHART_LINK },
 ];
+
+/** The three YYYY-MM keys of a YYYY-Qn period. */
+export function quarterMonths(period: string): string[] {
+  const y = period.slice(0, 4); const q = Number(period.slice(-1));
+  return [1, 2, 3].map((i) => `${y}-${String((q - 1) * 3 + i).padStart(2, '0')}`);
+}
+/** Quarterly value from monthly values: the sum of the entered months, or the quarter's last month. Null when nothing to show. */
+export function deriveQuarterValue(rule: QuarterRule, get: (month: string) => number | null | undefined, period: string): number | null {
+  const months = quarterMonths(period);
+  if (rule === 'last-month') { const v = get(months[2]); return v != null && Number.isFinite(v) ? v : null; }
+  let total = 0; let any = false;
+  for (const m of months) { const v = get(m); if (v != null && Number.isFinite(v)) { total += v; any = true; } }
+  return any ? total : null;
+}
 
 /** TTM per-head efficiency rows, shown under every segment. */
 export const FINANCIAL_TTM_ROWS: { key: string; label: string; format: FinancialFormat }[] = [
@@ -61,7 +87,7 @@ export function computeTtmSum(get: (period: string) => number | null | undefined
 export type FinancialRowPart = 'all' | 'base' | 'ttm';
 /** Rows for one segment. Consolidated adds TTM Avg Headcount; segment units label total expenses as unit expenses.
  *  'base' = P&L rows (Financials tab), 'ttm' = TTM rows (KPIs & Metrics tab); storage keys are the same either way. */
-export function financialRowsFor(segment: string, part: FinancialRowPart = 'all') {
+export function financialRowsFor(segment: string, part: FinancialRowPart = 'all'): FinancialRowDef[] {
   const base = FINANCIAL_ROWS.map((r) =>
     r.key === 'total-firm-expenses' && segment !== 'consolidated' ? { ...r, label: 'Total Unit Expenses (COGS+OP)' } : r,
   );

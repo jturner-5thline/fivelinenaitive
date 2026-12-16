@@ -953,6 +953,13 @@
       "when": 1797428297140,
       "tag": "0135_deal_admin_nudge_policies_initplan",
       "breakpoints": true
+    },
+    {
+      "idx": 136,
+      "version": "7",
+      "when": 1797443100010,
+      "tag": "0136_master_plan_accept_cashflow_from_ops",
+      "breakpoints": true
     }
   ]
 }

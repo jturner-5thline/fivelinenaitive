@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import { VISIBLE_ENTRIES, ENTITY_TAB, ENTITY_TAB_KEYS, ENTITY_TAB_LABELS } from '@/components/metrics/dashboards/plans/masterPlanTabs';
-import { FINANCIAL_YEARS, FINANCIAL_SEGMENTS, financialRowsFor, financialMetricKey, financialPeriods, FINANCIAL_TTM_SUM_ROWS, computeTtmSum } from '@/components/metrics/dashboards/plans/financialsPlan';
+import { FINANCIAL_YEARS, FINANCIAL_SEGMENTS, financialRowsFor, financialMetricKey, financialPeriods, FINANCIAL_TTM_SUM_ROWS, computeTtmSum, deriveQuarterValue, linkedSourceLabel, type FinancialRowDef, type QuarterRule } from '@/components/metrics/dashboards/plans/financialsPlan';
 import { buildPlanMetricKey } from '@/components/metrics/dashboards/plans/plannableWidgetsRegistry';
 import { HEADCOUNT_COMPANY_ID, HEADCOUNT_UNITS, headcountMonthlyTotal, headcountSummary } from '@/lib/monthlyHeadcount';
 import type { supabaseForUser } from './supabase';
@@ -12,8 +12,15 @@ export const headcountMonth = z.string().regex(new RegExp(`^${planYears}-(0[1-9]
 export const headcountValue = z.number().finite().min(0).max(9999.99).refine(n => Math.abs(n * 100 - Math.round(n * 100)) < 1e-7, 'Use at most two decimal places').nullable();
 
 export function masterPlanCatalog() {
-  type CatalogRow = { key: string; label: string; format: string; unit?: string; metric_key: string; metric_keys: string[]; linked_dashboards: string[]; editable: boolean; derived?: true; source_metric_key?: string; calculation?: string };
-  const finRow = (seg: string, r: { key: string; label: string; format: string }): CatalogRow => ({ key: r.key, label: r.label, format: r.format, metric_key: financialMetricKey(seg, r.key), metric_keys: [financialMetricKey(seg, r.key)], linked_dashboards: [], editable: true });
+  type CatalogRow = { key: string; label: string; format: string; unit?: string; metric_key: string; metric_keys: string[]; linked_dashboards: string[]; editable: boolean; derived?: true; source_metric_key?: string | null; calculation?: string; quarterly_rule?: QuarterRule; linked_source?: { label: string; status: string; source_metric_key: string | null } };
+  const finRow = (seg: string, r: FinancialRowDef): CatalogRow => {
+    const metric_key = financialMetricKey(seg, r.key);
+    const base = { key: r.key, label: r.label, format: r.format, metric_key, linked_dashboards: [] as string[] };
+    // Linked rows are never entered: no stored keys, read-only, blank until their source is wired.
+    if (r.linked) return { ...base, metric_keys: [], editable: false, derived: true, source_metric_key: r.linked.sourceMetricKey, quarterly_rule: r.quarterly ?? 'last-month', linked_source: { label: r.linked.label, status: r.linked.status, source_metric_key: r.linked.sourceMetricKey }, calculation: `${linkedSourceLabel(r.linked)}. Read-only; quarterly = the last month of the quarter, not a sum` };
+    if (r.quarterly) return { ...base, metric_keys: [metric_key], editable: true, quarterly_rule: r.quarterly, calculation: 'Monthly cells are entered; quarterly cells are read-only = sum of the 3 months in the quarter' };
+    return { ...base, metric_keys: [metric_key], editable: true };
+  };
   // Calculated TTM sums: read-only, never stored, rejected by writes.
   const sumRows = (seg: string): CatalogRow[] => FINANCIAL_TTM_SUM_ROWS.map(r => ({ key: r.key, label: r.label, format: r.format, metric_key: financialMetricKey(seg, r.key), metric_keys: [], linked_dashboards: [], editable: false, derived: true, source_metric_key: financialMetricKey(seg, r.source), calculation: 'Sum of trailing 12 months (monthly) or 4 quarters (quarterly) of the source row; 2027 onward' }));
   const financials = { key: 'financials', label: 'Financials', sections: FINANCIAL_SEGMENTS.map(s => ({ key: s.key, label: s.label, rows: [...financialRowsFor(s.key, 'base').map(r => finRow(s.key, r)), ...sumRows(s.key)] })) };
@@ -33,7 +40,9 @@ export function normalizeTargetUpdates(updates: Array<{ metric_key: string; peri
     planPeriod.parse(u.period);
     const row = byKey.get(u.metric_key);
     if (!row) throw new Error(`Unknown Master Plan metric: ${u.metric_key}`);
+    if (row.linked_source) throw new Error(`${u.metric_key} is a linked read-only row (${row.linked_source.label}) and cannot be written`);
     if (!row.editable) throw new Error(`${u.metric_key} is a calculated row and cannot be written`);
+    if (row.quarterly_rule && u.period.includes('Q')) throw new Error(`${u.metric_key} is entered monthly; its quarterly value is calculated from the 3 months`);
     for (const key of row.metric_keys) {
       const id = `${key}|${u.period}`;
       const prev = result.get(id);
@@ -66,6 +75,10 @@ export function buildMasterPlan(targets: PlanTarget[], headcount: HeadcountRecor
   const periods = years.flatMap(y => (periodType === 'both' ? ['monthly', 'quarterly'] as const : [periodType]).flatMap(m => financialPeriods(y, m).map(p => ({ ...p, period_type: m }))));
   const saved = new Map(targets.map(t => [`${t.metric_key}|${t.period_month}`, t]));
   const tabs = masterPlanCatalog().map(t => ({ ...t, columns: periods, sections: t.sections.map(s => ({ ...s, rows: s.rows.map(r => ({ ...r, cells: periods.map(p => {
+    const monthly = (key: string | null | undefined) => (k: string) => (key ? saved.get(`${key}|${k}`)?.target_value ?? null : null);
+    const quarter = p.period_type === 'quarterly';
+    if (r.linked_source) return { period: p.key, value: quarter ? deriveQuarterValue(r.quarterly_rule ?? 'last-month', monthly(r.source_metric_key), p.key) : monthly(r.source_metric_key)(p.key), updated_at: null, editable: false, derived: true, linked: true, linked_value_conflict: false, stored_values: [] };
+    if (r.quarterly_rule && quarter) return { period: p.key, value: deriveQuarterValue(r.quarterly_rule, monthly(r.metric_key), p.key), updated_at: null, editable: false, derived: true, linked_value_conflict: false, stored_values: [] };
     if (r.derived) return { period: p.key, value: computeTtmSum(k => saved.get(`${r.source_metric_key}|${k}`)?.target_value ?? null, p.key), updated_at: null, editable: false, derived: true, linked_value_conflict: false, stored_values: [] };
     // Match the dialog's shared widget last-row-wins precedence, while exposing conflicts.
     const variants = r.metric_keys.map(k => saved.get(`${k}|${p.key}`)).filter((v): v is PlanTarget => Boolean(v));

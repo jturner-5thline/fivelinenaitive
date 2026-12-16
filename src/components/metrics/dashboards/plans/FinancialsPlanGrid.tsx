@@ -10,11 +10,11 @@ import { cn } from '@/lib/utils';
 import {
   financialRowsFor, FINANCIAL_SEGMENTS, type FinancialRowPart, FINANCIAL_YEARS,
   financialMetricKey, financialPeriods, formatFinancial, parseFinancialInput,
-  FINANCIAL_TTM_SUM_ROWS, computeTtmSum,
+  FINANCIAL_TTM_SUM_ROWS, computeTtmSum, deriveQuarterValue, linkedSourceLabel, type FinancialRowDef,
 } from './financialsPlan';
 
 type Mode = 'monthly' | 'quarterly';
-type GridRow = { key: string; label: string; format: 'currency' | 'percent' | 'number'; source?: string };
+type GridRow = FinancialRowDef & { source?: string };
 /** Calculated TTM sums stay below P&L on Financials; KPIs & Metrics contains efficiency rows only. */
 const gridRows = (seg: string, part: FinancialRowPart): GridRow[] => part === 'ttm'
   ? financialRowsFor(seg, part)
@@ -122,7 +122,7 @@ export const FinancialsPlanGrid = forwardRef<FinancialsPlanGridHandle, { canEdit
       const next = { ...v };
       lines.forEach((line, i) => line.split('\t').forEach((cell, j) => {
         const t = rowsFlat[r + i]; const p = periods[c + j];
-        if (t && p && !t.row.source) next[cellId(t.seg, t.row.key, p.key)] = cell.trim();
+        if (t && p && !t.row.source && !t.row.linked && !(mode === 'quarterly' && t.row.quarterly)) next[cellId(t.seg, t.row.key, p.key)] = cell.trim();
       }));
       return next;
     });
@@ -170,16 +170,26 @@ export const FinancialsPlanGrid = forwardRef<FinancialsPlanGridHandle, { canEdit
                       <tr key={row.key} className={cn('hover:bg-muted/20', row.source && 'sheet-ttm-row', row.key === 'ttm-sum-revenue' && 'sheet-ttm-start')}>
                         <td className={SHEET_TITLE_TD}>
                           <span className={row.format === 'percent' ? 'pl-3 text-muted-foreground' : 'font-medium'}>{row.label}</span>
+                          {row.linked && (
+                            <span title={`${linkedSourceLabel(row.linked)}. Read-only: this row will fill in from the liquidity chart once it is connected.`} className="block text-[10px] font-normal leading-tight text-muted-foreground">{linkedSourceLabel(row.linked)}</span>
+                          )}
                         </td>
                         {periods.map((p, c) => {
                           const k = cellId(seg.key, row.key, p.key);
-                          if (row.source) {
-                            const num = (pk: string) => { const v = values[cellId(seg.key, row.source!, pk)]; if (!v?.trim()) return null; try { return parseFinancialInput(v); } catch { return null; } };
-                            const sum = computeTtmSum(num, p.key);
-                            const shown = sum == null ? '—' : formatFinancial(sum, row.format);
+                          const num = (rowKey: string) => (pk: string) => { const v = values[cellId(seg.key, rowKey, pk)]; if (!v?.trim()) return null; try { return parseFinancialInput(v); } catch { return null; } };
+                          // Read-only cells: calculated TTM sums, linked rows, and quarters derived from their months.
+                          let calc: { value: number | null; title: string } | null = null;
+                          if (row.source) calc = { value: computeTtmSum(num(row.source), p.key), title: 'Calculated: sum of trailing 12 months' };
+                          else if (row.linked) {
+                            // No source is wired yet, so every cell is blank; a quarter will show its last month.
+                            const src = row.linked.sourceMetricKey ? num(row.key) : () => null;
+                            calc = { value: mode === 'quarterly' ? deriveQuarterValue(row.quarterly ?? 'last-month', src, p.key) : src(p.key), title: linkedSourceLabel(row.linked) };
+                          } else if (mode === 'quarterly' && row.quarterly) calc = { value: deriveQuarterValue(row.quarterly, num(row.key), p.key), title: 'Calculated: sum of the 3 months in the quarter' };
+                          if (calc) {
+                            const shown = calc.value == null ? '—' : formatFinancial(calc.value, row.format);
                             return (
                               <td key={p.key} className="p-0">
-                                <input readOnly tabIndex={0} aria-label={`${seg.label} ${row.label} ${p.label}`} title="Calculated: sum of trailing 12 months" value={shown} data-row={r} data-col={c}
+                                <input readOnly tabIndex={0} aria-label={`${seg.label} ${row.label} ${p.label}`} title={calc.title} value={shown} data-row={r} data-col={c}
                                   onFocus={sheetFocus} onKeyDown={(e) => { if (e.key.length === 1 || e.key === 'Delete' || e.key === 'Backspace' || e.key === 'F2') { e.preventDefault(); return; } sheetKeyDown(e); }}
                                   className={cn(SHEET_INPUT, 'text-foreground cursor-default', shown.startsWith('-') && 'text-destructive')} />
                               </td>

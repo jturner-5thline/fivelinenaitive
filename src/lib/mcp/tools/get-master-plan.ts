@@ -7,7 +7,7 @@ import { assertMasterPlanAccess, buildMasterPlan, HEADCOUNT_COMPANY_ID, type Pla
 export default defineTool({
   name: 'get_master_plan',
   title: 'Read the complete Master Plan spreadsheet',
-  description: 'Rows with unit="months" (Debt Advisory Conversion Timing) hold month values. Read saved Financials, KPIs & Metrics, Sales Dashboard, Sales & BD ROI and Headcount cells, exact row titles, linked metric keys, formats, monthly and quarterly columns. Row titles are code-defined and read-only; quarterly headcount and totals are derived. 5th Line workspace only; unsaved browser drafts are not available.',
+  description: 'Rows with unit="months" (Debt Advisory Conversion Timing) hold month values. Read saved Financials, KPIs & Metrics, Sales Dashboard, Sales & BD ROI and Headcount cells, exact row titles, linked metric keys, formats, monthly and quarterly columns. Row titles are code-defined and read-only; quarterly headcount and totals are derived. Financials Cashflow from Ops is entered monthly (quarter = sum of its months); Ending Cash Balance is linked/read-only (quarter = last month), blank until its source is connected. 5th Line workspace only; unsaved browser drafts are not available.',
   inputSchema: { tab: z.string().max(80).optional().describe('Omit or all for every tab; financials, kpis (entity-metrics), headcount, sales-dashboard-v2, sales-bd-roi.'), year: z.number().int().refine(y => FINANCIAL_YEARS.includes(y), `Year must be one of ${FINANCIAL_YEARS.join(', ')}`).optional(), period_type: z.enum(['monthly', 'quarterly', 'both']).default('both') },
   annotations: { readOnlyHint: true, idempotentHint: true, openWorldHint: false },
   handler: async ({ tab, year, period_type }, ctx) => {

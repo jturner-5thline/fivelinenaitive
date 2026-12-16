@@ -6,7 +6,7 @@ import { assertMasterPlanAccess, normalizeTargetUpdates, planPeriod } from '../m
 export default defineTool({
   name: 'upsert_master_plan_targets',
   title: 'Update Master Plan Financials and metric cells',
-  description: 'Preview or save up to 500 Financials/KPI monthly or quarterly cells. Discover exact metric_key values with get_master_plan. Linked KPI rows update together as in the UI; null clears a cell. Percent values are percentage points (82 = 82%). Dry run defaults true; saving requires confirm=true after explicit approval. Persistent per-cell audit, atomic batch, 5th Line editors only. Does not rename rows or write derived Headcount.',
+  description: 'Preview or save up to 500 Financials/KPI monthly or quarterly cells. Discover exact metric_key values with get_master_plan. Linked KPI rows update together as in the UI; null clears a cell. Percent values are percentage points (82 = 82%). Dry run defaults true; saving requires confirm=true after explicit approval. Persistent per-cell audit, atomic batch, 5th Line editors only. Cashflow from Ops is monthly only (its quarters are the sum of their months); Ending Cash Balance is a linked read-only row. Does not rename rows or write derived Headcount.',
   inputSchema: { updates: z.array(z.object({ metric_key: z.string().max(160), period: planPeriod, value: z.number().finite().nullable() }).strict()).min(1).max(500), dry_run: z.boolean().default(true), confirm: z.boolean().default(false), change_reason: z.string().trim().min(1).max(1000).optional() },
   annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false },
   handler: async ({ updates, dry_run, confirm, change_reason }, ctx) => {
