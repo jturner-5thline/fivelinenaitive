@@ -32,7 +32,7 @@ import {
 } from '@/lib/qboClientName';
 import { useLocalStorageState } from '@/hooks/useLocalStorageState';
 import { MonthlyCashBalanceCard } from './MonthlyCashBalanceCard';
-import { CASH_ENTITIES } from '@/lib/dashboardTiles/cashBalanceByEntity';
+import { fetchFirmLiquiditySnapshot, lastCompletedCashMonthEnd } from '@/lib/dashboardTiles/firmLiquiditySnapshot';
 
 const DEBT_REALM_ID = '193514877331929';
 const FINSERV_REALM_ID = '9341451968897660';
@@ -162,26 +162,8 @@ function useCreditCardBalances() {
 /* ─── Firm Liquidity: Chase & M&T bank accounts across all realms ─── */
 function useFirmLiquidity() {
   return useQuery({
-    queryKey: ['controller-firm-liquidity'],
-    queryFn: async () => {
-      const { data, error } = await supabase
-        .from('quickbooks_accounts')
-        .select('name, current_balance, realm_id, synced_at')
-        .eq('account_type', 'Bank')
-        .or('name.ilike.%chase%,name.ilike.%m&t%,name.ilike.%m & t%');
-
-      if (error) throw error;
-
-      return (data ?? [])
-        .map((row) => ({
-          name: `${CASH_ENTITIES.find(entity => entity.realmId === row.realm_id)?.name ?? row.name}${/m\s*&\s*t/i.test(row.name) ? ' (M&T)' : ''}`,
-          accountName: row.name,
-          balance: Number(row.current_balance) || 0,
-          realm_id: row.realm_id,
-          updated_at: row.synced_at ?? null,
-        }))
-        .sort((a, b) => b.balance - a.balance);
-    },
+    queryKey: ['controller-firm-liquidity', lastCompletedCashMonthEnd()],
+    queryFn: () => fetchFirmLiquiditySnapshot(supabase),
   });
 }
 
@@ -249,6 +231,7 @@ function CurrencyTooltip({ active, payload, label }: any) {
       {payload[0]?.payload?.accountName && (
         <p className="mb-1 text-white/70">{payload[0].payload.accountName}</p>
       )}
+      {payload[0]?.payload?.period_end && <p className="mb-1 text-white/70">As of {payload[0].payload.period_end}</p>}
       {payload.map((p: any, i: number) => (
         <p key={i} className="font-medium text-white/90">
           {formatCurrencyFull(p.value)}
@@ -278,6 +261,8 @@ function ControllerDashboardInner() {
     granularity === 'quarterly' ? 'Quarterly' : 'Yearly';
   const periodBadge = `${granularityLabel} · ${timeframe.label}`;
   const snapshotBadge = `Snapshot · today · ${timeframe.label}`;
+  const liquidityMonthEnd = lastCompletedCashMonthEnd();
+  const liquidityMonthLabel = new Date(`${liquidityMonthEnd}T12:00:00`).toLocaleDateString('en-US', { month: 'long', year: 'numeric' });
 
   const period = useMemo(
     () => ({ start: timeframe.start, end: timeframe.end, label: timeframe.label }),
@@ -327,17 +312,18 @@ function ControllerDashboardInner() {
     sourceLabel: string,
     value: number,
     extras: Array<{ metric: string; value: string }> = [],
+    asOf?: string,
   ) => {
     openDrill({
       kind: 'value',
       sourceLabel,
       selection: label,
-      period,
+      period: asOf ? { start: asOf, end: asOf, label: `As of ${asOf}` } : period,
       granularity,
       externalLink: { href: QBO_CHART_OF_ACCOUNTS_URL, label: 'View account in QuickBooks' },
       rows: [
         { metric: 'Account', value: label },
-        { metric: 'Current Balance', value: formatCurrencyFull(value) },
+        { metric: asOf ? 'Month-end Balance' : 'Current Balance', value: formatCurrencyFull(value) },
         ...extras,
       ],
     });
@@ -506,15 +492,18 @@ function ControllerDashboardInner() {
       {/* Month-end cash per entity from stored QBO balance sheets (own range, not the header selector). */}
       <MonthlyCashBalanceCard />
 
-      {/* Firm Liquidity — current snapshot. */}
+      {/* Firm Liquidity — last completed QuickBooks month-end, never today's accounts. */}
       <ChartCard
         title="Firm Liquidity"
-        subtitle="All connected entities · current snapshot"
-        badge={snapshotBadge}
+        subtitle={`All connected entities · ${liquidityMonthLabel} month-end`}
+        badge={`As of ${liquidityMonthEnd}`}
         isLoading={firmLiquidity.isLoading}
         isError={firmLiquidity.isError}
         isEmpty={!firmLiquidity.data?.length}
       >
+        {firmLiquidity.data?.filter(row => row.note).map(row => (
+          <p key={`${row.realm_id}:${row.accountName}`} className="text-xs text-amber-400">{row.name}: {row.note}</p>
+        ))}
         <div className="overflow-x-auto" role="group" aria-label="Firm liquidity bank accounts">
         <div className="h-[280px] min-w-[600px]">
           <ResponsiveContainer width="100%" height="100%">
@@ -549,9 +538,11 @@ function ControllerDashboardInner() {
                   Number(d?.balance) || 0,
                   [
                     { metric: 'Entity', value: String(d?.name ?? '') },
+                    { metric: 'Source period end', value: String(d?.period_end ?? '') },
                     { metric: 'QBO Realm', value: String(d?.realm_id ?? '') },
                     { metric: 'Last sync', value: d?.updated_at ? new Date(d.updated_at).toLocaleString() : '—' },
                   ],
+                  d?.period_end,
                 )}
               />
             </BarChart>
