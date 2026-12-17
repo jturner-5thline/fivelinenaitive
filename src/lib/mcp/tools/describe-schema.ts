@@ -7,6 +7,7 @@ import { LENDER_RELATED_FIELDS } from "../lenderRelatedFields";
 
 /** Extra tables worth describing even though they are not Insights datasets. */
 const EXTRA_TABLES = [
+  "invoice_deal_links",
   "deal_writeups",
   "deal_memos",
   "deal_checklist_items",

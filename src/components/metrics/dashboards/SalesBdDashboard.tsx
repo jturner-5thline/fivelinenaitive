@@ -1,5 +1,8 @@
 import { useEffect, useState } from "react";
 import { createPortal } from "react-dom";
+import { useSearchParams } from "react-router-dom";
+import { ReferralsPartnersTab } from "@/components/partners/referrals/ReferralsPartnersTab";
+import { InvoiceDealLinksReview } from "@/components/partners/referrals/InvoiceDealLinksReview";
 import { Settings as SettingsIcon, Search, X } from "lucide-react";
 import { Input } from "@/components/ui/input";
 import { ReferralSourceDeals } from "@/components/partners/ReferralSourceDeals";
@@ -24,12 +27,27 @@ import { PartnerRulesSettings } from "@/components/settings/PartnerRulesSettings
  * (previously the standalone `/sales-bd` route). Same widgets, same data;
  * only the page chrome was dropped in favour of the Insights shell.
  */
+type BdView = 'overview' | 'referrals' | 'invoices';
+const BD_VIEWS: Array<{ key: BdView; label: string }> = [
+  { key: 'overview', label: 'Overview' },
+  { key: 'referrals', label: 'Referrals & Partners' },
+  { key: 'invoices', label: 'Invoice links' },
+];
+
 function SalesBdDashboardInner() {
   const [viewPartnerId, setViewPartnerId] = useState<string | null>(null);
   const [viewChannelEntry, setViewChannelEntry] = useState<ChannelEntry | null>(null);
   const [search, setSearch] = useState<string>('');
   const [pipelineView, setPipelineView] = useState<'referral' | 'channel'>('referral');
   const [rulesOpen, setRulesOpen] = useState(false);
+  const [searchParams, setSearchParams] = useSearchParams();
+  const viewParam = searchParams.get('bd_view');
+  const view: BdView = viewParam === 'referrals' || viewParam === 'invoices' ? viewParam : 'overview';
+  const setView = (next: BdView) => setSearchParams(prev => {
+    const p = new URLSearchParams(prev);
+    if (next === 'overview') p.delete('bd_view'); else p.set('bd_view', next);
+    return p;
+  }, { replace: true });
   const { data: partners = [] } = usePartners();
   const viewPartner = viewPartnerId ? partners.find(p => p.id === viewPartnerId) || null : null;
   const canEditPartnerRules = useCanEditPartnerRules();
@@ -62,6 +80,23 @@ function SalesBdDashboardInner() {
       </div>
 
       <div className="mx-auto max-w-[1400px] space-y-6">
+        <div role="tablist" aria-label="Sales & BD sections" className="inline-flex h-8 max-w-full items-center overflow-x-auto rounded-md border border-border bg-muted/30 p-0.5">
+          {BD_VIEWS.map(v => (
+            <button
+              key={v.key}
+              type="button"
+              role="tab"
+              aria-selected={view === v.key}
+              onClick={() => setView(v.key)}
+              className={`h-7 whitespace-nowrap rounded px-3 text-xs font-medium transition-colors ${view === v.key ? 'bg-primary text-primary-foreground' : 'text-muted-foreground hover:text-foreground'}`}
+            >
+              {v.label}
+            </button>
+          ))}
+        </div>
+        {view === 'referrals' && <ReferralsPartnersTab />}
+        {view === 'invoices' && <InvoiceDealLinksReview />}
+        {view === 'overview' && (<>
         <ReferralSourceMetricWidgets
           belowSourcesSlot={
             <ReferralSourceDeals
@@ -127,6 +162,7 @@ function SalesBdDashboardInner() {
           );
         })()}
         <BdRevenuePerHourWidget />
+        </>)}
       </div>
 
       <PartnerDetailPanel partner={viewPartner} onClose={() => setViewPartnerId(null)} />

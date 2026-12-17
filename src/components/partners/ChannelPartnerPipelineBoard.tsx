@@ -16,6 +16,7 @@ import { liquidGlassCard, LIQUID_GLASS_SERIES } from '@/components/metrics/liqui
 import { CHANNEL_PARTNER_STAGES, type ChannelPartnerStageKey } from '@/lib/channelPartnerStages';
 import { cn } from '@/lib/utils';
 import { ChannelPartnerDetailDialog } from './ChannelPartnerDetailDialog';
+import { UnlinkedPartnerDeals } from './referrals/UnlinkedPartnerDeals';
 import { useChannelPartnerSignals, type ChannelPartnerSignal } from '@/hooks/useChannelPartnerSignals';
 import { lastContactLabel, nextCheckInLabel } from '@/lib/channelPartnerDisplay';
 import { findOrCreateCompany, isMissingPrimaryContact } from '@/lib/crm/companyReuse';
@@ -309,6 +310,7 @@ export function ChannelPartnerPipelineBoard({ search = '', searchSlot, toggleSlo
         </DndContext>
       </TooltipProvider>
       <p className="text-[10px] text-muted-foreground">{total} channel partner{total === 1 ? '' : 's'}</p>
+      <UnlinkedPartnerDeals />
       <AddChannelPartnerDialog open={addOpen} onOpenChange={setAddOpen} existing={existing} />
       <ChannelPartnerDetailDialog partnerId={detail?.id ?? null} crmCompanyId={detail?.crm_company_id ?? null} name={detail?.name ?? ''} onOpenChange={o => { if (!o) setDetail(null); }} />
     </div>

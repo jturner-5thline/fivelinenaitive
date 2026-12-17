@@ -125,6 +125,13 @@ export type Database = {
             foreignKeyName: "activity_logs_deal_id_fkey"
             columns: ["deal_id"]
             isOneToOne: false
+            referencedRelation: "referral_credited_deals"
+            referencedColumns: ["deal_id"]
+          },
+          {
+            foreignKeyName: "activity_logs_deal_id_fkey"
+            columns: ["deal_id"]
+            isOneToOne: false
             referencedRelation: "v_deal_owner_resolution"
             referencedColumns: ["deal_id"]
           },
@@ -985,6 +992,13 @@ export type Database = {
             foreignKeyName: "agent_conversations_context_deal_id_fkey"
             columns: ["context_deal_id"]
             isOneToOne: false
+            referencedRelation: "referral_credited_deals"
+            referencedColumns: ["deal_id"]
+          },
+          {
+            foreignKeyName: "agent_conversations_context_deal_id_fkey"
+            columns: ["context_deal_id"]
+            isOneToOne: false
             referencedRelation: "v_deal_owner_resolution"
             referencedColumns: ["deal_id"]
           },
@@ -1199,6 +1213,13 @@ export type Database = {
             isOneToOne: false
             referencedRelation: "deals"
             referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "agent_runs_deal_id_fkey"
+            columns: ["deal_id"]
+            isOneToOne: false
+            referencedRelation: "referral_credited_deals"
+            referencedColumns: ["deal_id"]
           },
           {
             foreignKeyName: "agent_runs_deal_id_fkey"
@@ -3015,6 +3036,13 @@ export type Database = {
             foreignKeyName: "calendar_item_sources_deal_id_fkey"
             columns: ["deal_id"]
             isOneToOne: false
+            referencedRelation: "referral_credited_deals"
+            referencedColumns: ["deal_id"]
+          },
+          {
+            foreignKeyName: "calendar_item_sources_deal_id_fkey"
+            columns: ["deal_id"]
+            isOneToOne: false
             referencedRelation: "v_deal_owner_resolution"
             referencedColumns: ["deal_id"]
           },
@@ -3207,6 +3235,13 @@ export type Database = {
             isOneToOne: false
             referencedRelation: "deals"
             referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "cashflow_cash_in_items_deal_id_fkey"
+            columns: ["deal_id"]
+            isOneToOne: false
+            referencedRelation: "referral_credited_deals"
+            referencedColumns: ["deal_id"]
           },
           {
             foreignKeyName: "cashflow_cash_in_items_deal_id_fkey"
@@ -4137,6 +4172,13 @@ export type Database = {
             foreignKeyName: "claap_match_feedback_chosen_deal_id_fkey"
             columns: ["chosen_deal_id"]
             isOneToOne: false
+            referencedRelation: "referral_credited_deals"
+            referencedColumns: ["deal_id"]
+          },
+          {
+            foreignKeyName: "claap_match_feedback_chosen_deal_id_fkey"
+            columns: ["chosen_deal_id"]
+            isOneToOne: false
             referencedRelation: "v_deal_owner_resolution"
             referencedColumns: ["deal_id"]
           },
@@ -4160,6 +4202,13 @@ export type Database = {
             isOneToOne: false
             referencedRelation: "deals"
             referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "claap_match_feedback_suggested_deal_id_fkey"
+            columns: ["suggested_deal_id"]
+            isOneToOne: false
+            referencedRelation: "referral_credited_deals"
+            referencedColumns: ["deal_id"]
           },
           {
             foreignKeyName: "claap_match_feedback_suggested_deal_id_fkey"
@@ -4240,6 +4289,13 @@ export type Database = {
             isOneToOne: false
             referencedRelation: "deals"
             referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "claap_match_suggestions_deal_id_fkey"
+            columns: ["deal_id"]
+            isOneToOne: false
+            referencedRelation: "referral_credited_deals"
+            referencedColumns: ["deal_id"]
           },
           {
             foreignKeyName: "claap_match_suggestions_deal_id_fkey"
@@ -4449,6 +4505,13 @@ export type Database = {
             isOneToOne: false
             referencedRelation: "deals"
             referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "claap_meetings_deal_id_fkey"
+            columns: ["deal_id"]
+            isOneToOne: false
+            referencedRelation: "referral_credited_deals"
+            referencedColumns: ["deal_id"]
           },
           {
             foreignKeyName: "claap_meetings_deal_id_fkey"
@@ -5158,6 +5221,13 @@ export type Database = {
             foreignKeyName: "claap_transcripts_deal_id_fkey"
             columns: ["deal_id"]
             isOneToOne: false
+            referencedRelation: "referral_credited_deals"
+            referencedColumns: ["deal_id"]
+          },
+          {
+            foreignKeyName: "claap_transcripts_deal_id_fkey"
+            columns: ["deal_id"]
+            isOneToOne: false
             referencedRelation: "v_deal_owner_resolution"
             referencedColumns: ["deal_id"]
           },
@@ -5519,6 +5589,13 @@ export type Database = {
             foreignKeyName: "client_request_drafts_deal_id_fkey"
             columns: ["deal_id"]
             isOneToOne: false
+            referencedRelation: "referral_credited_deals"
+            referencedColumns: ["deal_id"]
+          },
+          {
+            foreignKeyName: "client_request_drafts_deal_id_fkey"
+            columns: ["deal_id"]
+            isOneToOne: false
             referencedRelation: "v_deal_owner_resolution"
             referencedColumns: ["deal_id"]
           },
@@ -5585,6 +5662,13 @@ export type Database = {
             isOneToOne: false
             referencedRelation: "deals"
             referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "client_requests_deal_id_fkey"
+            columns: ["deal_id"]
+            isOneToOne: false
+            referencedRelation: "referral_credited_deals"
+            referencedColumns: ["deal_id"]
           },
           {
             foreignKeyName: "client_requests_deal_id_fkey"
@@ -6310,6 +6394,13 @@ export type Database = {
             foreignKeyName: "contact_activities_deal_id_fkey"
             columns: ["deal_id"]
             isOneToOne: false
+            referencedRelation: "referral_credited_deals"
+            referencedColumns: ["deal_id"]
+          },
+          {
+            foreignKeyName: "contact_activities_deal_id_fkey"
+            columns: ["deal_id"]
+            isOneToOne: false
             referencedRelation: "v_deal_owner_resolution"
             referencedColumns: ["deal_id"]
           },
@@ -6483,6 +6574,13 @@ export type Database = {
             isOneToOne: false
             referencedRelation: "deals"
             referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "contact_deals_deal_id_fkey"
+            columns: ["deal_id"]
+            isOneToOne: false
+            referencedRelation: "referral_credited_deals"
+            referencedColumns: ["deal_id"]
           },
           {
             foreignKeyName: "contact_deals_deal_id_fkey"
@@ -8338,6 +8436,13 @@ export type Database = {
             foreignKeyName: "copilot_deal_messages_deal_id_fkey"
             columns: ["deal_id"]
             isOneToOne: false
+            referencedRelation: "referral_credited_deals"
+            referencedColumns: ["deal_id"]
+          },
+          {
+            foreignKeyName: "copilot_deal_messages_deal_id_fkey"
+            columns: ["deal_id"]
+            isOneToOne: false
             referencedRelation: "v_deal_owner_resolution"
             referencedColumns: ["deal_id"]
           },
@@ -8664,6 +8769,13 @@ export type Database = {
             isOneToOne: false
             referencedRelation: "deals"
             referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "crm_company_activities_deal_id_fkey"
+            columns: ["deal_id"]
+            isOneToOne: false
+            referencedRelation: "referral_credited_deals"
+            referencedColumns: ["deal_id"]
           },
           {
             foreignKeyName: "crm_company_activities_deal_id_fkey"
@@ -9244,6 +9356,13 @@ export type Database = {
             foreignKeyName: "data_room_audit_log_deal_id_fkey"
             columns: ["deal_id"]
             isOneToOne: false
+            referencedRelation: "referral_credited_deals"
+            referencedColumns: ["deal_id"]
+          },
+          {
+            foreignKeyName: "data_room_audit_log_deal_id_fkey"
+            columns: ["deal_id"]
+            isOneToOne: false
             referencedRelation: "v_deal_owner_resolution"
             referencedColumns: ["deal_id"]
           },
@@ -9392,6 +9511,13 @@ export type Database = {
             foreignKeyName: "data_room_comments_deal_id_fkey"
             columns: ["deal_id"]
             isOneToOne: false
+            referencedRelation: "referral_credited_deals"
+            referencedColumns: ["deal_id"]
+          },
+          {
+            foreignKeyName: "data_room_comments_deal_id_fkey"
+            columns: ["deal_id"]
+            isOneToOne: false
             referencedRelation: "v_deal_owner_resolution"
             referencedColumns: ["deal_id"]
           },
@@ -9437,6 +9563,13 @@ export type Database = {
             isOneToOne: false
             referencedRelation: "deals"
             referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "data_room_exports_deal_id_fkey"
+            columns: ["deal_id"]
+            isOneToOne: false
+            referencedRelation: "referral_credited_deals"
+            referencedColumns: ["deal_id"]
           },
           {
             foreignKeyName: "data_room_exports_deal_id_fkey"
@@ -9489,6 +9622,13 @@ export type Database = {
             isOneToOne: false
             referencedRelation: "deals"
             referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "data_room_file_permissions_deal_id_fkey"
+            columns: ["deal_id"]
+            isOneToOne: false
+            referencedRelation: "referral_credited_deals"
+            referencedColumns: ["deal_id"]
           },
           {
             foreignKeyName: "data_room_file_permissions_deal_id_fkey"
@@ -9568,6 +9708,13 @@ export type Database = {
             foreignKeyName: "data_room_share_links_deal_id_fkey"
             columns: ["deal_id"]
             isOneToOne: false
+            referencedRelation: "referral_credited_deals"
+            referencedColumns: ["deal_id"]
+          },
+          {
+            foreignKeyName: "data_room_share_links_deal_id_fkey"
+            columns: ["deal_id"]
+            isOneToOne: false
             referencedRelation: "v_deal_owner_resolution"
             referencedColumns: ["deal_id"]
           },
@@ -9632,6 +9779,13 @@ export type Database = {
             foreignKeyName: "deal_access_requests_deal_id_fkey"
             columns: ["deal_id"]
             isOneToOne: false
+            referencedRelation: "referral_credited_deals"
+            referencedColumns: ["deal_id"]
+          },
+          {
+            foreignKeyName: "deal_access_requests_deal_id_fkey"
+            columns: ["deal_id"]
+            isOneToOne: false
             referencedRelation: "v_deal_owner_resolution"
             referencedColumns: ["deal_id"]
           },
@@ -9676,6 +9830,13 @@ export type Database = {
             isOneToOne: false
             referencedRelation: "deals"
             referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "deal_activity_deal_id_fkey"
+            columns: ["deal_id"]
+            isOneToOne: false
+            referencedRelation: "referral_credited_deals"
+            referencedColumns: ["deal_id"]
           },
           {
             foreignKeyName: "deal_activity_deal_id_fkey"
@@ -9817,6 +9978,13 @@ export type Database = {
             foreignKeyName: "deal_advance_reasons_deal_id_fkey"
             columns: ["deal_id"]
             isOneToOne: false
+            referencedRelation: "referral_credited_deals"
+            referencedColumns: ["deal_id"]
+          },
+          {
+            foreignKeyName: "deal_advance_reasons_deal_id_fkey"
+            columns: ["deal_id"]
+            isOneToOne: false
             referencedRelation: "v_deal_owner_resolution"
             referencedColumns: ["deal_id"]
           },
@@ -9852,6 +10020,13 @@ export type Database = {
             isOneToOne: true
             referencedRelation: "deals"
             referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "deal_ai_settings_deal_id_fkey"
+            columns: ["deal_id"]
+            isOneToOne: true
+            referencedRelation: "referral_credited_deals"
+            referencedColumns: ["deal_id"]
           },
           {
             foreignKeyName: "deal_ai_settings_deal_id_fkey"
@@ -9912,6 +10087,13 @@ export type Database = {
             foreignKeyName: "deal_ai_status_snapshots_deal_id_fkey"
             columns: ["deal_id"]
             isOneToOne: false
+            referencedRelation: "referral_credited_deals"
+            referencedColumns: ["deal_id"]
+          },
+          {
+            foreignKeyName: "deal_ai_status_snapshots_deal_id_fkey"
+            columns: ["deal_id"]
+            isOneToOne: false
             referencedRelation: "v_deal_owner_resolution"
             referencedColumns: ["deal_id"]
           },
@@ -9950,6 +10132,13 @@ export type Database = {
             isOneToOne: false
             referencedRelation: "deals"
             referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "deal_aliases_deal_id_fkey"
+            columns: ["deal_id"]
+            isOneToOne: false
+            referencedRelation: "referral_credited_deals"
+            referencedColumns: ["deal_id"]
           },
           {
             foreignKeyName: "deal_aliases_deal_id_fkey"
@@ -10088,6 +10277,13 @@ export type Database = {
             foreignKeyName: "deal_audit_log_deal_id_fkey"
             columns: ["deal_id"]
             isOneToOne: false
+            referencedRelation: "referral_credited_deals"
+            referencedColumns: ["deal_id"]
+          },
+          {
+            foreignKeyName: "deal_audit_log_deal_id_fkey"
+            columns: ["deal_id"]
+            isOneToOne: false
             referencedRelation: "v_deal_owner_resolution"
             referencedColumns: ["deal_id"]
           },
@@ -10141,6 +10337,13 @@ export type Database = {
             isOneToOne: false
             referencedRelation: "deals"
             referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "deal_calendar_items_deal_id_fkey"
+            columns: ["deal_id"]
+            isOneToOne: false
+            referencedRelation: "referral_credited_deals"
+            referencedColumns: ["deal_id"]
           },
           {
             foreignKeyName: "deal_calendar_items_deal_id_fkey"
@@ -10207,6 +10410,13 @@ export type Database = {
             foreignKeyName: "deal_call_transcripts_deal_id_fkey"
             columns: ["deal_id"]
             isOneToOne: false
+            referencedRelation: "referral_credited_deals"
+            referencedColumns: ["deal_id"]
+          },
+          {
+            foreignKeyName: "deal_call_transcripts_deal_id_fkey"
+            columns: ["deal_id"]
+            isOneToOne: false
             referencedRelation: "v_deal_owner_resolution"
             referencedColumns: ["deal_id"]
           },
@@ -10260,6 +10470,13 @@ export type Database = {
             isOneToOne: false
             referencedRelation: "deals"
             referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "deal_checklist_items_deal_id_fkey"
+            columns: ["deal_id"]
+            isOneToOne: false
+            referencedRelation: "referral_credited_deals"
+            referencedColumns: ["deal_id"]
           },
           {
             foreignKeyName: "deal_checklist_items_deal_id_fkey"
@@ -10344,6 +10561,13 @@ export type Database = {
             foreignKeyName: "deal_checklist_status_deal_id_fkey"
             columns: ["deal_id"]
             isOneToOne: false
+            referencedRelation: "referral_credited_deals"
+            referencedColumns: ["deal_id"]
+          },
+          {
+            foreignKeyName: "deal_checklist_status_deal_id_fkey"
+            columns: ["deal_id"]
+            isOneToOne: false
             referencedRelation: "v_deal_owner_resolution"
             referencedColumns: ["deal_id"]
           },
@@ -10406,6 +10630,13 @@ export type Database = {
             isOneToOne: false
             referencedRelation: "deals"
             referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "deal_claap_recordings_deal_id_fkey"
+            columns: ["deal_id"]
+            isOneToOne: false
+            referencedRelation: "referral_credited_deals"
+            referencedColumns: ["deal_id"]
           },
           {
             foreignKeyName: "deal_claap_recordings_deal_id_fkey"
@@ -10518,6 +10749,13 @@ export type Database = {
             foreignKeyName: "deal_computed_metrics_deal_id_fkey"
             columns: ["deal_id"]
             isOneToOne: false
+            referencedRelation: "referral_credited_deals"
+            referencedColumns: ["deal_id"]
+          },
+          {
+            foreignKeyName: "deal_computed_metrics_deal_id_fkey"
+            columns: ["deal_id"]
+            isOneToOne: false
             referencedRelation: "v_deal_owner_resolution"
             referencedColumns: ["deal_id"]
           },
@@ -10572,6 +10810,13 @@ export type Database = {
             isOneToOne: false
             referencedRelation: "deals"
             referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "deal_data_room_custom_folders_deal_id_fkey"
+            columns: ["deal_id"]
+            isOneToOne: false
+            referencedRelation: "referral_credited_deals"
+            referencedColumns: ["deal_id"]
           },
           {
             foreignKeyName: "deal_data_room_custom_folders_deal_id_fkey"
@@ -10652,6 +10897,13 @@ export type Database = {
             isOneToOne: true
             referencedRelation: "deals"
             referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "deal_drive_folders_deal_id_fkey"
+            columns: ["deal_id"]
+            isOneToOne: true
+            referencedRelation: "referral_credited_deals"
+            referencedColumns: ["deal_id"]
           },
           {
             foreignKeyName: "deal_drive_folders_deal_id_fkey"
@@ -10749,6 +11001,13 @@ export type Database = {
             foreignKeyName: "deal_email_prompts_deal_id_fkey"
             columns: ["deal_id"]
             isOneToOne: false
+            referencedRelation: "referral_credited_deals"
+            referencedColumns: ["deal_id"]
+          },
+          {
+            foreignKeyName: "deal_email_prompts_deal_id_fkey"
+            columns: ["deal_id"]
+            isOneToOne: false
             referencedRelation: "v_deal_owner_resolution"
             referencedColumns: ["deal_id"]
           },
@@ -10793,6 +11052,13 @@ export type Database = {
             isOneToOne: false
             referencedRelation: "deals"
             referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "deal_emails_deal_id_fkey"
+            columns: ["deal_id"]
+            isOneToOne: false
+            referencedRelation: "referral_credited_deals"
+            referencedColumns: ["deal_id"]
           },
           {
             foreignKeyName: "deal_emails_deal_id_fkey"
@@ -10852,6 +11118,13 @@ export type Database = {
             isOneToOne: false
             referencedRelation: "deals"
             referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "deal_financial_data_deal_id_fkey"
+            columns: ["deal_id"]
+            isOneToOne: false
+            referencedRelation: "referral_credited_deals"
+            referencedColumns: ["deal_id"]
           },
           {
             foreignKeyName: "deal_financial_data_deal_id_fkey"
@@ -10950,6 +11223,13 @@ export type Database = {
             foreignKeyName: "deal_financial_files_deal_id_fkey"
             columns: ["deal_id"]
             isOneToOne: false
+            referencedRelation: "referral_credited_deals"
+            referencedColumns: ["deal_id"]
+          },
+          {
+            foreignKeyName: "deal_financial_files_deal_id_fkey"
+            columns: ["deal_id"]
+            isOneToOne: false
             referencedRelation: "v_deal_owner_resolution"
             referencedColumns: ["deal_id"]
           },
@@ -11019,6 +11299,13 @@ export type Database = {
             isOneToOne: false
             referencedRelation: "deals"
             referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "deal_financial_insights_deal_id_fkey"
+            columns: ["deal_id"]
+            isOneToOne: false
+            referencedRelation: "referral_credited_deals"
+            referencedColumns: ["deal_id"]
           },
           {
             foreignKeyName: "deal_financial_insights_deal_id_fkey"
@@ -11134,6 +11421,13 @@ export type Database = {
             foreignKeyName: "deal_flag_notes_deal_id_fkey"
             columns: ["deal_id"]
             isOneToOne: false
+            referencedRelation: "referral_credited_deals"
+            referencedColumns: ["deal_id"]
+          },
+          {
+            foreignKeyName: "deal_flag_notes_deal_id_fkey"
+            columns: ["deal_id"]
+            isOneToOne: false
             referencedRelation: "v_deal_owner_resolution"
             referencedColumns: ["deal_id"]
           },
@@ -11218,6 +11512,13 @@ export type Database = {
             isOneToOne: false
             referencedRelation: "deals"
             referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "deal_kpi_links_deal_id_fkey"
+            columns: ["deal_id"]
+            isOneToOne: false
+            referencedRelation: "referral_credited_deals"
+            referencedColumns: ["deal_id"]
           },
           {
             foreignKeyName: "deal_kpi_links_deal_id_fkey"
@@ -11452,6 +11753,13 @@ export type Database = {
             foreignKeyName: "deal_lenders_deal_id_fkey"
             columns: ["deal_id"]
             isOneToOne: false
+            referencedRelation: "referral_credited_deals"
+            referencedColumns: ["deal_id"]
+          },
+          {
+            foreignKeyName: "deal_lenders_deal_id_fkey"
+            columns: ["deal_id"]
+            isOneToOne: false
             referencedRelation: "v_deal_owner_resolution"
             referencedColumns: ["deal_id"]
           },
@@ -11504,6 +11812,13 @@ export type Database = {
             isOneToOne: false
             referencedRelation: "deals"
             referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "deal_meeting_history_deal_id_fkey"
+            columns: ["deal_id"]
+            isOneToOne: false
+            referencedRelation: "referral_credited_deals"
+            referencedColumns: ["deal_id"]
           },
           {
             foreignKeyName: "deal_meeting_history_deal_id_fkey"
@@ -11567,6 +11882,13 @@ export type Database = {
             foreignKeyName: "deal_memo_approvals_deal_id_fkey"
             columns: ["deal_id"]
             isOneToOne: false
+            referencedRelation: "referral_credited_deals"
+            referencedColumns: ["deal_id"]
+          },
+          {
+            foreignKeyName: "deal_memo_approvals_deal_id_fkey"
+            columns: ["deal_id"]
+            isOneToOne: false
             referencedRelation: "v_deal_owner_resolution"
             referencedColumns: ["deal_id"]
           },
@@ -11618,6 +11940,13 @@ export type Database = {
             isOneToOne: false
             referencedRelation: "deals"
             referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "deal_memo_audit_logs_deal_id_fkey"
+            columns: ["deal_id"]
+            isOneToOne: false
+            referencedRelation: "referral_credited_deals"
+            referencedColumns: ["deal_id"]
           },
           {
             foreignKeyName: "deal_memo_audit_logs_deal_id_fkey"
@@ -11693,6 +12022,13 @@ export type Database = {
             foreignKeyName: "deal_memo_comments_deal_id_fkey"
             columns: ["deal_id"]
             isOneToOne: false
+            referencedRelation: "referral_credited_deals"
+            referencedColumns: ["deal_id"]
+          },
+          {
+            foreignKeyName: "deal_memo_comments_deal_id_fkey"
+            columns: ["deal_id"]
+            isOneToOne: false
             referencedRelation: "v_deal_owner_resolution"
             referencedColumns: ["deal_id"]
           },
@@ -11739,6 +12075,13 @@ export type Database = {
             isOneToOne: false
             referencedRelation: "deals"
             referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "deal_memo_views_deal_id_fkey"
+            columns: ["deal_id"]
+            isOneToOne: false
+            referencedRelation: "referral_credited_deals"
+            referencedColumns: ["deal_id"]
           },
           {
             foreignKeyName: "deal_memo_views_deal_id_fkey"
@@ -11829,6 +12172,13 @@ export type Database = {
             foreignKeyName: "deal_memos_deal_id_fkey"
             columns: ["deal_id"]
             isOneToOne: true
+            referencedRelation: "referral_credited_deals"
+            referencedColumns: ["deal_id"]
+          },
+          {
+            foreignKeyName: "deal_memos_deal_id_fkey"
+            columns: ["deal_id"]
+            isOneToOne: true
             referencedRelation: "v_deal_owner_resolution"
             referencedColumns: ["deal_id"]
           },
@@ -11887,6 +12237,13 @@ export type Database = {
             foreignKeyName: "deal_milestones_deal_id_fkey"
             columns: ["deal_id"]
             isOneToOne: false
+            referencedRelation: "referral_credited_deals"
+            referencedColumns: ["deal_id"]
+          },
+          {
+            foreignKeyName: "deal_milestones_deal_id_fkey"
+            columns: ["deal_id"]
+            isOneToOne: false
             referencedRelation: "v_deal_owner_resolution"
             referencedColumns: ["deal_id"]
           },
@@ -11931,6 +12288,13 @@ export type Database = {
             isOneToOne: false
             referencedRelation: "deals"
             referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "deal_ownership_deal_id_fkey"
+            columns: ["deal_id"]
+            isOneToOne: false
+            referencedRelation: "referral_credited_deals"
+            referencedColumns: ["deal_id"]
           },
           {
             foreignKeyName: "deal_ownership_deal_id_fkey"
@@ -11987,6 +12351,13 @@ export type Database = {
             isOneToOne: true
             referencedRelation: "deals"
             referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "deal_pipeline_configs_deal_id_fkey"
+            columns: ["deal_id"]
+            isOneToOne: true
+            referencedRelation: "referral_credited_deals"
+            referencedColumns: ["deal_id"]
           },
           {
             foreignKeyName: "deal_pipeline_configs_deal_id_fkey"
@@ -12110,6 +12481,13 @@ export type Database = {
             foreignKeyName: "deal_qualifier_agreements_deal_id_fkey"
             columns: ["deal_id"]
             isOneToOne: true
+            referencedRelation: "referral_credited_deals"
+            referencedColumns: ["deal_id"]
+          },
+          {
+            foreignKeyName: "deal_qualifier_agreements_deal_id_fkey"
+            columns: ["deal_id"]
+            isOneToOne: true
             referencedRelation: "v_deal_owner_resolution"
             referencedColumns: ["deal_id"]
           },
@@ -12174,6 +12552,13 @@ export type Database = {
             foreignKeyName: "deal_qualifiers_deal_id_fkey"
             columns: ["deal_id"]
             isOneToOne: false
+            referencedRelation: "referral_credited_deals"
+            referencedColumns: ["deal_id"]
+          },
+          {
+            foreignKeyName: "deal_qualifiers_deal_id_fkey"
+            columns: ["deal_id"]
+            isOneToOne: false
             referencedRelation: "v_deal_owner_resolution"
             referencedColumns: ["deal_id"]
           },
@@ -12226,6 +12611,13 @@ export type Database = {
             isOneToOne: false
             referencedRelation: "deals"
             referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "deal_related_parties_deal_id_fkey"
+            columns: ["deal_id"]
+            isOneToOne: false
+            referencedRelation: "referral_credited_deals"
+            referencedColumns: ["deal_id"]
           },
           {
             foreignKeyName: "deal_related_parties_deal_id_fkey"
@@ -12286,6 +12678,13 @@ export type Database = {
             foreignKeyName: "deal_research_cache_deal_id_fkey"
             columns: ["deal_id"]
             isOneToOne: false
+            referencedRelation: "referral_credited_deals"
+            referencedColumns: ["deal_id"]
+          },
+          {
+            foreignKeyName: "deal_research_cache_deal_id_fkey"
+            columns: ["deal_id"]
+            isOneToOne: false
             referencedRelation: "v_deal_owner_resolution"
             referencedColumns: ["deal_id"]
           },
@@ -12321,6 +12720,13 @@ export type Database = {
             isOneToOne: false
             referencedRelation: "deals"
             referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "deal_saas_lenders_deal_id_fkey"
+            columns: ["deal_id"]
+            isOneToOne: false
+            referencedRelation: "referral_credited_deals"
+            referencedColumns: ["deal_id"]
           },
           {
             foreignKeyName: "deal_saas_lenders_deal_id_fkey"
@@ -12390,6 +12796,13 @@ export type Database = {
             foreignKeyName: "deal_saas_mappings_deal_id_fkey"
             columns: ["deal_id"]
             isOneToOne: false
+            referencedRelation: "referral_credited_deals"
+            referencedColumns: ["deal_id"]
+          },
+          {
+            foreignKeyName: "deal_saas_mappings_deal_id_fkey"
+            columns: ["deal_id"]
+            isOneToOne: false
             referencedRelation: "v_deal_owner_resolution"
             referencedColumns: ["deal_id"]
           },
@@ -12430,6 +12843,13 @@ export type Database = {
             foreignKeyName: "deal_saas_model_deal_id_fkey"
             columns: ["deal_id"]
             isOneToOne: true
+            referencedRelation: "referral_credited_deals"
+            referencedColumns: ["deal_id"]
+          },
+          {
+            foreignKeyName: "deal_saas_model_deal_id_fkey"
+            columns: ["deal_id"]
+            isOneToOne: true
             referencedRelation: "v_deal_owner_resolution"
             referencedColumns: ["deal_id"]
           },
@@ -12462,6 +12882,13 @@ export type Database = {
             isOneToOne: true
             referencedRelation: "deals"
             referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "deal_saas_sensitivity_deal_id_fkey"
+            columns: ["deal_id"]
+            isOneToOne: true
+            referencedRelation: "referral_credited_deals"
+            referencedColumns: ["deal_id"]
           },
           {
             foreignKeyName: "deal_saas_sensitivity_deal_id_fkey"
@@ -12625,6 +13052,13 @@ export type Database = {
             foreignKeyName: "deal_space_conversations_deal_id_fkey"
             columns: ["deal_id"]
             isOneToOne: false
+            referencedRelation: "referral_credited_deals"
+            referencedColumns: ["deal_id"]
+          },
+          {
+            foreignKeyName: "deal_space_conversations_deal_id_fkey"
+            columns: ["deal_id"]
+            isOneToOne: false
             referencedRelation: "v_deal_owner_resolution"
             referencedColumns: ["deal_id"]
           },
@@ -12722,6 +13156,13 @@ export type Database = {
             foreignKeyName: "deal_space_documents_deal_id_fkey"
             columns: ["deal_id"]
             isOneToOne: false
+            referencedRelation: "referral_credited_deals"
+            referencedColumns: ["deal_id"]
+          },
+          {
+            foreignKeyName: "deal_space_documents_deal_id_fkey"
+            columns: ["deal_id"]
+            isOneToOne: false
             referencedRelation: "v_deal_owner_resolution"
             referencedColumns: ["deal_id"]
           },
@@ -12778,6 +13219,13 @@ export type Database = {
             isOneToOne: false
             referencedRelation: "deals"
             referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "deal_space_financials_deal_id_fkey"
+            columns: ["deal_id"]
+            isOneToOne: false
+            referencedRelation: "referral_credited_deals"
+            referencedColumns: ["deal_id"]
           },
           {
             foreignKeyName: "deal_space_financials_deal_id_fkey"
@@ -13044,6 +13492,13 @@ export type Database = {
             foreignKeyName: "deal_space_notes_deal_id_fkey"
             columns: ["deal_id"]
             isOneToOne: false
+            referencedRelation: "referral_credited_deals"
+            referencedColumns: ["deal_id"]
+          },
+          {
+            foreignKeyName: "deal_space_notes_deal_id_fkey"
+            columns: ["deal_id"]
+            isOneToOne: false
             referencedRelation: "v_deal_owner_resolution"
             referencedColumns: ["deal_id"]
           },
@@ -13119,6 +13574,13 @@ export type Database = {
             isOneToOne: false
             referencedRelation: "deals"
             referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "deal_stage_history_deal_id_fkey"
+            columns: ["deal_id"]
+            isOneToOne: false
+            referencedRelation: "referral_credited_deals"
+            referencedColumns: ["deal_id"]
           },
           {
             foreignKeyName: "deal_stage_history_deal_id_fkey"
@@ -13224,6 +13686,13 @@ export type Database = {
             foreignKeyName: "deal_status_notes_deal_id_fkey"
             columns: ["deal_id"]
             isOneToOne: false
+            referencedRelation: "referral_credited_deals"
+            referencedColumns: ["deal_id"]
+          },
+          {
+            foreignKeyName: "deal_status_notes_deal_id_fkey"
+            columns: ["deal_id"]
+            isOneToOne: false
             referencedRelation: "v_deal_owner_resolution"
             referencedColumns: ["deal_id"]
           },
@@ -13262,6 +13731,13 @@ export type Database = {
             isOneToOne: true
             referencedRelation: "deals"
             referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "deal_status_report_drafts_deal_id_fkey"
+            columns: ["deal_id"]
+            isOneToOne: true
+            referencedRelation: "referral_credited_deals"
+            referencedColumns: ["deal_id"]
           },
           {
             foreignKeyName: "deal_status_report_drafts_deal_id_fkey"
@@ -13460,6 +13936,13 @@ export type Database = {
             foreignKeyName: "deal_writeups_deal_id_fkey"
             columns: ["deal_id"]
             isOneToOne: true
+            referencedRelation: "referral_credited_deals"
+            referencedColumns: ["deal_id"]
+          },
+          {
+            foreignKeyName: "deal_writeups_deal_id_fkey"
+            columns: ["deal_id"]
+            isOneToOne: true
             referencedRelation: "v_deal_owner_resolution"
             referencedColumns: ["deal_id"]
           },
@@ -13486,6 +13969,7 @@ export type Database = {
           contact_title: string | null
           contract_end_date: string | null
           contract_start_date: string | null
+          counted_as_referral: boolean | null
           created_at: string
           crm_company_id: string | null
           current_lender_id: string | null
@@ -13605,6 +14089,7 @@ export type Database = {
           contact_title?: string | null
           contract_end_date?: string | null
           contract_start_date?: string | null
+          counted_as_referral?: boolean | null
           created_at?: string
           crm_company_id?: string | null
           current_lender_id?: string | null
@@ -13723,6 +14208,7 @@ export type Database = {
           contact_title?: string | null
           contract_end_date?: string | null
           contract_start_date?: string | null
+          counted_as_referral?: boolean | null
           created_at?: string
           crm_company_id?: string | null
           current_lender_id?: string | null
@@ -13863,6 +14349,13 @@ export type Database = {
             isOneToOne: false
             referencedRelation: "deals"
             referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "deals_merged_into_fkey"
+            columns: ["merged_into"]
+            isOneToOne: false
+            referencedRelation: "referral_credited_deals"
+            referencedColumns: ["deal_id"]
           },
           {
             foreignKeyName: "deals_merged_into_fkey"
@@ -14010,6 +14503,13 @@ export type Database = {
             isOneToOne: false
             referencedRelation: "deals"
             referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "diligence_report_comments_deal_id_fkey"
+            columns: ["deal_id"]
+            isOneToOne: false
+            referencedRelation: "referral_credited_deals"
+            referencedColumns: ["deal_id"]
           },
           {
             foreignKeyName: "diligence_report_comments_deal_id_fkey"
@@ -14263,6 +14763,13 @@ export type Database = {
             isOneToOne: false
             referencedRelation: "deals"
             referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "email_analysis_deal_id_fkey"
+            columns: ["deal_id"]
+            isOneToOne: false
+            referencedRelation: "referral_credited_deals"
+            referencedColumns: ["deal_id"]
           },
           {
             foreignKeyName: "email_analysis_deal_id_fkey"
@@ -15197,6 +15704,13 @@ export type Database = {
             foreignKeyName: "email_threads_matched_deal_id_fkey"
             columns: ["matched_deal_id"]
             isOneToOne: false
+            referencedRelation: "referral_credited_deals"
+            referencedColumns: ["deal_id"]
+          },
+          {
+            foreignKeyName: "email_threads_matched_deal_id_fkey"
+            columns: ["matched_deal_id"]
+            isOneToOne: false
             referencedRelation: "v_deal_owner_resolution"
             referencedColumns: ["deal_id"]
           },
@@ -15297,6 +15811,13 @@ export type Database = {
             isOneToOne: false
             referencedRelation: "deals"
             referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "email_workflow_events_deal_id_fkey"
+            columns: ["deal_id"]
+            isOneToOne: false
+            referencedRelation: "referral_credited_deals"
+            referencedColumns: ["deal_id"]
           },
           {
             foreignKeyName: "email_workflow_events_deal_id_fkey"
@@ -16094,6 +16615,13 @@ export type Database = {
             foreignKeyName: "file_ai_classifications_deal_id_fkey"
             columns: ["deal_id"]
             isOneToOne: false
+            referencedRelation: "referral_credited_deals"
+            referencedColumns: ["deal_id"]
+          },
+          {
+            foreignKeyName: "file_ai_classifications_deal_id_fkey"
+            columns: ["deal_id"]
+            isOneToOne: false
             referencedRelation: "v_deal_owner_resolution"
             referencedColumns: ["deal_id"]
           },
@@ -16142,6 +16670,13 @@ export type Database = {
             isOneToOne: false
             referencedRelation: "deals"
             referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "file_checklist_map_deal_id_fkey"
+            columns: ["deal_id"]
+            isOneToOne: false
+            referencedRelation: "referral_credited_deals"
+            referencedColumns: ["deal_id"]
           },
           {
             foreignKeyName: "file_checklist_map_deal_id_fkey"
@@ -16327,6 +16862,13 @@ export type Database = {
             isOneToOne: false
             referencedRelation: "deals"
             referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "financial_comments_deal_id_fkey"
+            columns: ["deal_id"]
+            isOneToOne: false
+            referencedRelation: "referral_credited_deals"
+            referencedColumns: ["deal_id"]
           },
           {
             foreignKeyName: "financial_comments_deal_id_fkey"
@@ -16610,6 +17152,13 @@ export type Database = {
             foreignKeyName: "finserv_deal_projects_deal_id_fkey"
             columns: ["deal_id"]
             isOneToOne: false
+            referencedRelation: "referral_credited_deals"
+            referencedColumns: ["deal_id"]
+          },
+          {
+            foreignKeyName: "finserv_deal_projects_deal_id_fkey"
+            columns: ["deal_id"]
+            isOneToOne: false
             referencedRelation: "v_deal_owner_resolution"
             referencedColumns: ["deal_id"]
           },
@@ -16657,6 +17206,13 @@ export type Database = {
             isOneToOne: false
             referencedRelation: "deals"
             referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "finserv_mrr_components_deal_id_fkey"
+            columns: ["deal_id"]
+            isOneToOne: false
+            referencedRelation: "referral_credited_deals"
+            referencedColumns: ["deal_id"]
           },
           {
             foreignKeyName: "finserv_mrr_components_deal_id_fkey"
@@ -16736,6 +17292,13 @@ export type Database = {
             foreignKeyName: "flex_auto_removal_audit_deal_id_fkey"
             columns: ["deal_id"]
             isOneToOne: false
+            referencedRelation: "referral_credited_deals"
+            referencedColumns: ["deal_id"]
+          },
+          {
+            foreignKeyName: "flex_auto_removal_audit_deal_id_fkey"
+            columns: ["deal_id"]
+            isOneToOne: false
             referencedRelation: "v_deal_owner_resolution"
             referencedColumns: ["deal_id"]
           },
@@ -16783,6 +17346,13 @@ export type Database = {
             isOneToOne: false
             referencedRelation: "deals"
             referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "flex_info_notifications_deal_id_fkey"
+            columns: ["deal_id"]
+            isOneToOne: false
+            referencedRelation: "referral_credited_deals"
+            referencedColumns: ["deal_id"]
           },
           {
             foreignKeyName: "flex_info_notifications_deal_id_fkey"
@@ -16846,6 +17416,13 @@ export type Database = {
             foreignKeyName: "flex_notifications_deal_id_fkey"
             columns: ["deal_id"]
             isOneToOne: false
+            referencedRelation: "referral_credited_deals"
+            referencedColumns: ["deal_id"]
+          },
+          {
+            foreignKeyName: "flex_notifications_deal_id_fkey"
+            columns: ["deal_id"]
+            isOneToOne: false
             referencedRelation: "v_deal_owner_resolution"
             referencedColumns: ["deal_id"]
           },
@@ -16893,6 +17470,13 @@ export type Database = {
             isOneToOne: false
             referencedRelation: "deals"
             referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "flex_sync_history_deal_id_fkey"
+            columns: ["deal_id"]
+            isOneToOne: false
+            referencedRelation: "referral_credited_deals"
+            referencedColumns: ["deal_id"]
           },
           {
             foreignKeyName: "flex_sync_history_deal_id_fkey"
@@ -17279,6 +17863,13 @@ export type Database = {
             foreignKeyName: "gamma_analytics_deal_id_fkey"
             columns: ["deal_id"]
             isOneToOne: false
+            referencedRelation: "referral_credited_deals"
+            referencedColumns: ["deal_id"]
+          },
+          {
+            foreignKeyName: "gamma_analytics_deal_id_fkey"
+            columns: ["deal_id"]
+            isOneToOne: false
             referencedRelation: "v_deal_owner_resolution"
             referencedColumns: ["deal_id"]
           },
@@ -17459,6 +18050,13 @@ export type Database = {
             isOneToOne: false
             referencedRelation: "deals"
             referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "gamma_generations_deal_id_fkey"
+            columns: ["deal_id"]
+            isOneToOne: false
+            referencedRelation: "referral_credited_deals"
+            referencedColumns: ["deal_id"]
           },
           {
             foreignKeyName: "gamma_generations_deal_id_fkey"
@@ -18209,6 +18807,13 @@ export type Database = {
             foreignKeyName: "hubspot_sync_logs_deal_id_fkey"
             columns: ["deal_id"]
             isOneToOne: false
+            referencedRelation: "referral_credited_deals"
+            referencedColumns: ["deal_id"]
+          },
+          {
+            foreignKeyName: "hubspot_sync_logs_deal_id_fkey"
+            columns: ["deal_id"]
+            isOneToOne: false
             referencedRelation: "v_deal_owner_resolution"
             referencedColumns: ["deal_id"]
           },
@@ -18898,6 +19503,105 @@ export type Database = {
         }
         Relationships: []
       }
+      invoice_deal_links: {
+        Row: {
+          company_id: string
+          confirmed_at: string | null
+          confirmed_by: string | null
+          created_at: string
+          deal_id: string | null
+          id: string
+          match_reason: string | null
+          match_score: number | null
+          qb_invoice_id: string
+          realm_id: string
+          status: string
+          suggested_deal_id: string | null
+          updated_at: string
+        }
+        ComputedFields: never
+        Insert: {
+          company_id: string
+          confirmed_at?: string | null
+          confirmed_by?: string | null
+          created_at?: string
+          deal_id?: string | null
+          id?: string
+          match_reason?: string | null
+          match_score?: number | null
+          qb_invoice_id: string
+          realm_id: string
+          status?: string
+          suggested_deal_id?: string | null
+          updated_at?: string
+        }
+        Update: {
+          company_id?: string
+          confirmed_at?: string | null
+          confirmed_by?: string | null
+          created_at?: string
+          deal_id?: string | null
+          id?: string
+          match_reason?: string | null
+          match_score?: number | null
+          qb_invoice_id?: string
+          realm_id?: string
+          status?: string
+          suggested_deal_id?: string | null
+          updated_at?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "invoice_deal_links_company_id_fkey"
+            columns: ["company_id"]
+            isOneToOne: false
+            referencedRelation: "companies"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "invoice_deal_links_deal_id_fkey"
+            columns: ["deal_id"]
+            isOneToOne: false
+            referencedRelation: "deals"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "invoice_deal_links_deal_id_fkey"
+            columns: ["deal_id"]
+            isOneToOne: false
+            referencedRelation: "referral_credited_deals"
+            referencedColumns: ["deal_id"]
+          },
+          {
+            foreignKeyName: "invoice_deal_links_deal_id_fkey"
+            columns: ["deal_id"]
+            isOneToOne: false
+            referencedRelation: "v_deal_owner_resolution"
+            referencedColumns: ["deal_id"]
+          },
+          {
+            foreignKeyName: "invoice_deal_links_suggested_deal_id_fkey"
+            columns: ["suggested_deal_id"]
+            isOneToOne: false
+            referencedRelation: "deals"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "invoice_deal_links_suggested_deal_id_fkey"
+            columns: ["suggested_deal_id"]
+            isOneToOne: false
+            referencedRelation: "referral_credited_deals"
+            referencedColumns: ["deal_id"]
+          },
+          {
+            foreignKeyName: "invoice_deal_links_suggested_deal_id_fkey"
+            columns: ["suggested_deal_id"]
+            isOneToOne: false
+            referencedRelation: "v_deal_owner_resolution"
+            referencedColumns: ["deal_id"]
+          },
+        ]
+      }
       ip_allowlist: {
         Row: {
           created_at: string
@@ -19238,6 +19942,13 @@ export type Database = {
             foreignKeyName: "lender_disqualifications_deal_id_fkey"
             columns: ["deal_id"]
             isOneToOne: false
+            referencedRelation: "referral_credited_deals"
+            referencedColumns: ["deal_id"]
+          },
+          {
+            foreignKeyName: "lender_disqualifications_deal_id_fkey"
+            columns: ["deal_id"]
+            isOneToOne: false
             referencedRelation: "v_deal_owner_resolution"
             referencedColumns: ["deal_id"]
           },
@@ -19492,6 +20203,13 @@ export type Database = {
             isOneToOne: false
             referencedRelation: "deals"
             referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "lender_history_warning_dismissals_deal_id_fkey"
+            columns: ["deal_id"]
+            isOneToOne: false
+            referencedRelation: "referral_credited_deals"
+            referencedColumns: ["deal_id"]
           },
           {
             foreignKeyName: "lender_history_warning_dismissals_deal_id_fkey"
@@ -19906,6 +20624,13 @@ export type Database = {
             isOneToOne: false
             referencedRelation: "deals"
             referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "lender_pass_detections_deal_id_fkey"
+            columns: ["deal_id"]
+            isOneToOne: false
+            referencedRelation: "referral_credited_deals"
+            referencedColumns: ["deal_id"]
           },
           {
             foreignKeyName: "lender_pass_detections_deal_id_fkey"
@@ -20596,6 +21321,13 @@ export type Database = {
             foreignKeyName: "mapping_patterns_deal_id_fkey"
             columns: ["deal_id"]
             isOneToOne: false
+            referencedRelation: "referral_credited_deals"
+            referencedColumns: ["deal_id"]
+          },
+          {
+            foreignKeyName: "mapping_patterns_deal_id_fkey"
+            columns: ["deal_id"]
+            isOneToOne: false
             referencedRelation: "v_deal_owner_resolution"
             referencedColumns: ["deal_id"]
           },
@@ -20966,6 +21698,13 @@ export type Database = {
             foreignKeyName: "mcp_deal_create_log_deal_id_fkey"
             columns: ["deal_id"]
             isOneToOne: false
+            referencedRelation: "referral_credited_deals"
+            referencedColumns: ["deal_id"]
+          },
+          {
+            foreignKeyName: "mcp_deal_create_log_deal_id_fkey"
+            columns: ["deal_id"]
+            isOneToOne: false
             referencedRelation: "v_deal_owner_resolution"
             referencedColumns: ["deal_id"]
           },
@@ -21136,6 +21875,13 @@ export type Database = {
             isOneToOne: false
             referencedRelation: "deals"
             referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "meeting_deal_links_deal_id_fkey"
+            columns: ["deal_id"]
+            isOneToOne: false
+            referencedRelation: "referral_credited_deals"
+            referencedColumns: ["deal_id"]
           },
           {
             foreignKeyName: "meeting_deal_links_deal_id_fkey"
@@ -21521,6 +22267,13 @@ export type Database = {
             foreignKeyName: "model_annotations_deal_id_fkey"
             columns: ["deal_id"]
             isOneToOne: false
+            referencedRelation: "referral_credited_deals"
+            referencedColumns: ["deal_id"]
+          },
+          {
+            foreignKeyName: "model_annotations_deal_id_fkey"
+            columns: ["deal_id"]
+            isOneToOne: false
             referencedRelation: "v_deal_owner_resolution"
             referencedColumns: ["deal_id"]
           },
@@ -21763,6 +22516,13 @@ export type Database = {
             isOneToOne: true
             referencedRelation: "deals"
             referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "naitive_deal_stage_meta_deal_id_fkey"
+            columns: ["deal_id"]
+            isOneToOne: true
+            referencedRelation: "referral_credited_deals"
+            referencedColumns: ["deal_id"]
           },
           {
             foreignKeyName: "naitive_deal_stage_meta_deal_id_fkey"
@@ -22078,6 +22838,13 @@ export type Database = {
             foreignKeyName: "naitive_stage_milestones_deal_id_fkey"
             columns: ["deal_id"]
             isOneToOne: false
+            referencedRelation: "referral_credited_deals"
+            referencedColumns: ["deal_id"]
+          },
+          {
+            foreignKeyName: "naitive_stage_milestones_deal_id_fkey"
+            columns: ["deal_id"]
+            isOneToOne: false
             referencedRelation: "v_deal_owner_resolution"
             referencedColumns: ["deal_id"]
           },
@@ -22382,6 +23149,13 @@ export type Database = {
             isOneToOne: false
             referencedRelation: "deals"
             referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "notification_audit_deal_id_fkey"
+            columns: ["deal_id"]
+            isOneToOne: false
+            referencedRelation: "referral_credited_deals"
+            referencedColumns: ["deal_id"]
           },
           {
             foreignKeyName: "notification_audit_deal_id_fkey"
@@ -22875,6 +23649,13 @@ export type Database = {
             isOneToOne: false
             referencedRelation: "deals"
             referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "outstanding_items_deal_id_fkey"
+            columns: ["deal_id"]
+            isOneToOne: false
+            referencedRelation: "referral_credited_deals"
+            referencedColumns: ["deal_id"]
           },
           {
             foreignKeyName: "outstanding_items_deal_id_fkey"
@@ -23544,6 +24325,13 @@ export type Database = {
             foreignKeyName: "pending_deal_notifications_deal_id_fkey"
             columns: ["deal_id"]
             isOneToOne: false
+            referencedRelation: "referral_credited_deals"
+            referencedColumns: ["deal_id"]
+          },
+          {
+            foreignKeyName: "pending_deal_notifications_deal_id_fkey"
+            columns: ["deal_id"]
+            isOneToOne: false
             referencedRelation: "v_deal_owner_resolution"
             referencedColumns: ["deal_id"]
           },
@@ -23611,6 +24399,13 @@ export type Database = {
             foreignKeyName: "pending_deal_suggestions_deal_id_fkey"
             columns: ["deal_id"]
             isOneToOne: false
+            referencedRelation: "referral_credited_deals"
+            referencedColumns: ["deal_id"]
+          },
+          {
+            foreignKeyName: "pending_deal_suggestions_deal_id_fkey"
+            columns: ["deal_id"]
+            isOneToOne: false
             referencedRelation: "v_deal_owner_resolution"
             referencedColumns: ["deal_id"]
           },
@@ -23665,6 +24460,13 @@ export type Database = {
             isOneToOne: false
             referencedRelation: "deals"
             referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "pending_lender_notifications_deal_id_fkey"
+            columns: ["deal_id"]
+            isOneToOne: false
+            referencedRelation: "referral_credited_deals"
+            referencedColumns: ["deal_id"]
           },
           {
             foreignKeyName: "pending_lender_notifications_deal_id_fkey"
@@ -23849,6 +24651,13 @@ export type Database = {
             isOneToOne: false
             referencedRelation: "deals"
             referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "pilot_kpi_events_deal_id_fkey"
+            columns: ["deal_id"]
+            isOneToOne: false
+            referencedRelation: "referral_credited_deals"
+            referencedColumns: ["deal_id"]
           },
           {
             foreignKeyName: "pilot_kpi_events_deal_id_fkey"
@@ -25523,6 +26332,13 @@ export type Database = {
             foreignKeyName: "recognition_log_chosen_deal_id_fkey"
             columns: ["chosen_deal_id"]
             isOneToOne: false
+            referencedRelation: "referral_credited_deals"
+            referencedColumns: ["deal_id"]
+          },
+          {
+            foreignKeyName: "recognition_log_chosen_deal_id_fkey"
+            columns: ["chosen_deal_id"]
+            isOneToOne: false
             referencedRelation: "v_deal_owner_resolution"
             referencedColumns: ["deal_id"]
           },
@@ -25571,6 +26387,13 @@ export type Database = {
             isOneToOne: false
             referencedRelation: "deals"
             referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "recognition_overrides_deal_id_fkey"
+            columns: ["deal_id"]
+            isOneToOne: false
+            referencedRelation: "referral_credited_deals"
+            referencedColumns: ["deal_id"]
           },
           {
             foreignKeyName: "recognition_overrides_deal_id_fkey"
@@ -26531,6 +27354,13 @@ export type Database = {
             isOneToOne: false
             referencedRelation: "deals"
             referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "scheduled_followup_actions_deal_id_fkey"
+            columns: ["deal_id"]
+            isOneToOne: false
+            referencedRelation: "referral_credited_deals"
+            referencedColumns: ["deal_id"]
           },
           {
             foreignKeyName: "scheduled_followup_actions_deal_id_fkey"
@@ -28266,6 +29096,13 @@ export type Database = {
             foreignKeyName: "tasks_deal_id_fkey"
             columns: ["deal_id"]
             isOneToOne: false
+            referencedRelation: "referral_credited_deals"
+            referencedColumns: ["deal_id"]
+          },
+          {
+            foreignKeyName: "tasks_deal_id_fkey"
+            columns: ["deal_id"]
+            isOneToOne: false
             referencedRelation: "v_deal_owner_resolution"
             referencedColumns: ["deal_id"]
           },
@@ -28489,6 +29326,13 @@ export type Database = {
             foreignKeyName: "upload_jobs_deal_id_fkey"
             columns: ["deal_id"]
             isOneToOne: false
+            referencedRelation: "referral_credited_deals"
+            referencedColumns: ["deal_id"]
+          },
+          {
+            foreignKeyName: "upload_jobs_deal_id_fkey"
+            columns: ["deal_id"]
+            isOneToOne: false
             referencedRelation: "v_deal_owner_resolution"
             referencedColumns: ["deal_id"]
           },
@@ -28569,6 +29413,13 @@ export type Database = {
             isOneToOne: false
             referencedRelation: "deals"
             referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "uploaded_items_deal_id_fkey"
+            columns: ["deal_id"]
+            isOneToOne: false
+            referencedRelation: "referral_credited_deals"
+            referencedColumns: ["deal_id"]
           },
           {
             foreignKeyName: "uploaded_items_deal_id_fkey"
@@ -29750,6 +30601,13 @@ export type Database = {
             foreignKeyName: "vdr_documents_deal_id_fkey"
             columns: ["deal_id"]
             isOneToOne: false
+            referencedRelation: "referral_credited_deals"
+            referencedColumns: ["deal_id"]
+          },
+          {
+            foreignKeyName: "vdr_documents_deal_id_fkey"
+            columns: ["deal_id"]
+            isOneToOne: false
             referencedRelation: "v_deal_owner_resolution"
             referencedColumns: ["deal_id"]
           },
@@ -29865,6 +30723,13 @@ export type Database = {
             isOneToOne: false
             referencedRelation: "deals"
             referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "vdr_irl_requests_deal_id_fkey"
+            columns: ["deal_id"]
+            isOneToOne: false
+            referencedRelation: "referral_credited_deals"
+            referencedColumns: ["deal_id"]
           },
           {
             foreignKeyName: "vdr_irl_requests_deal_id_fkey"
@@ -30004,6 +30869,13 @@ export type Database = {
             isOneToOne: false
             referencedRelation: "deals"
             referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "vdr_tasks_deal_id_fkey"
+            columns: ["deal_id"]
+            isOneToOne: false
+            referencedRelation: "referral_credited_deals"
+            referencedColumns: ["deal_id"]
           },
           {
             foreignKeyName: "vdr_tasks_deal_id_fkey"
@@ -30248,6 +31120,13 @@ export type Database = {
             isOneToOne: false
             referencedRelation: "deals"
             referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "weekly_time_entries_deal_id_fkey"
+            columns: ["deal_id"]
+            isOneToOne: false
+            referencedRelation: "referral_credited_deals"
+            referencedColumns: ["deal_id"]
           },
           {
             foreignKeyName: "weekly_time_entries_deal_id_fkey"
@@ -31570,6 +32449,13 @@ export type Database = {
             foreignKeyName: "deal_stage_history_deal_id_fkey"
             columns: ["deal_id"]
             isOneToOne: false
+            referencedRelation: "referral_credited_deals"
+            referencedColumns: ["deal_id"]
+          },
+          {
+            foreignKeyName: "deal_stage_history_deal_id_fkey"
+            columns: ["deal_id"]
+            isOneToOne: false
             referencedRelation: "v_deal_owner_resolution"
             referencedColumns: ["deal_id"]
           },
@@ -31596,6 +32482,13 @@ export type Database = {
             isOneToOne: false
             referencedRelation: "deals"
             referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "deal_stage_history_deal_id_fkey"
+            columns: ["deal_id"]
+            isOneToOne: false
+            referencedRelation: "referral_credited_deals"
+            referencedColumns: ["deal_id"]
           },
           {
             foreignKeyName: "deal_stage_history_deal_id_fkey"
@@ -31694,6 +32587,55 @@ export type Database = {
         }
         Relationships: []
       }
+      referral_credited_deals: {
+        Row: {
+          channel_partner_id: string | null
+          company_id: string | null
+          counted_as_referral: boolean | null
+          credit_basis: string | null
+          credit_type: string | null
+          deal_id: string | null
+          deal_name: string | null
+          sourced_via: string | null
+        }
+        ComputedFields: never
+        Insert: {
+          channel_partner_id?: string | null
+          company_id?: string | null
+          counted_as_referral?: boolean | null
+          credit_basis?: never
+          credit_type?: never
+          deal_id?: string | null
+          deal_name?: string | null
+          sourced_via?: string | null
+        }
+        Update: {
+          channel_partner_id?: string | null
+          company_id?: string | null
+          counted_as_referral?: boolean | null
+          credit_basis?: never
+          credit_type?: never
+          deal_id?: string | null
+          deal_name?: string | null
+          sourced_via?: string | null
+        }
+        Relationships: [
+          {
+            foreignKeyName: "deals_channel_partner_id_fkey"
+            columns: ["channel_partner_id"]
+            isOneToOne: false
+            referencedRelation: "channel_partners"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "deals_company_id_fkey"
+            columns: ["company_id"]
+            isOneToOne: false
+            referencedRelation: "companies"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       v_deal_owner_resolution: {
         Row: {
           candidate_user_id: string | null
@@ -31737,6 +32679,13 @@ export type Database = {
             isOneToOne: false
             referencedRelation: "deals"
             referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "deal_stage_history_deal_id_fkey"
+            columns: ["deal_id"]
+            isOneToOne: false
+            referencedRelation: "referral_credited_deals"
+            referencedColumns: ["deal_id"]
           },
           {
             foreignKeyName: "deal_stage_history_deal_id_fkey"
@@ -32501,6 +33450,14 @@ export type Database = {
           fiscal_year: number
         }[]
       }
+      deal_referral_credit: {
+        Args: {
+          p_channel_partner_id: string
+          p_counted: boolean
+          p_sourced_via: string
+        }
+        Returns: string
+      }
       debug_claap_prefill_source: {
         Args: { p_meeting_id: string }
         Returns: Json
@@ -32897,6 +33854,7 @@ export type Database = {
         Args: Record<PropertyKey, never>
         Returns: string
       }
+      invoice_link_norm_name: { Args: { p: string }; Returns: string }
       is_5thline_user: { Args: { _user_id: string }; Returns: boolean }
       is_admin: { Args: { _user_id: string }; Returns: boolean }
       is_admin_agent_activated: {
@@ -32925,6 +33883,7 @@ export type Database = {
         Args: { _email: string; _page_key: string }
         Returns: boolean
       }
+      is_excluded_deal_name: { Args: { p: string }; Returns: boolean }
       is_fifth_line_internal_admin: {
         Args: Record<PropertyKey, never>
         Returns: boolean
@@ -32932,6 +33891,10 @@ export type Database = {
       is_flex_hidden_stage: { Args: { p_stage: string }; Returns: boolean }
       is_freemail_domain: { Args: { d: string }; Returns: boolean }
       is_internal_staff_user: {
+        Args: Record<PropertyKey, never>
+        Returns: boolean
+      }
+      is_partner_rules_editor: {
         Args: Record<PropertyKey, never>
         Returns: boolean
       }
@@ -32944,6 +33907,16 @@ export type Database = {
         Returns: boolean
       }
       is_user_approved: { Args: { _user_id: string }; Returns: boolean }
+      list_invoice_deal_links: {
+        Args: {
+          p_company_id: string
+          p_limit?: number
+          p_offset?: number
+          p_search?: string
+          p_status?: string
+        }
+        Returns: Json
+      }
       log_admin_action: {
         Args: {
           _action_type: string
@@ -33469,6 +34442,10 @@ export type Database = {
         }
         Returns: string
       }
+      referral_partner_report: {
+        Args: { p_company_id: string; p_months?: number }
+        Returns: Json
+      }
       refresh_deal_stage_metrics: {
         Args: Record<PropertyKey, never>
         Returns: undefined
@@ -33569,8 +34546,22 @@ export type Database = {
         }
         Returns: Json
       }
+      set_invoice_deal_link: {
+        Args: {
+          p_action: string
+          p_company_id: string
+          p_deal_id?: string
+          p_qb_invoice_id: string
+          p_realm_id: string
+        }
+        Returns: Json
+      }
       show_limit: { Args: Record<PropertyKey, never>; Returns: number }
       show_trgm: { Args: { "": string }; Returns: string[] }
+      suggest_invoice_deal_links: {
+        Args: { p_company_id: string }
+        Returns: Json
+      }
       update_deal_fees: {
         Args: {
           p_change_reason?: string

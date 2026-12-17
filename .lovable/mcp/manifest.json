@@ -12,7 +12,7 @@
   "mcp": {
     "server": {
       "name": "naitive",
-      "version": "0.9.0",
+      "version": "0.10.0",
       "title": "naitive"
     },
     "tools": [
@@ -3106,7 +3106,7 @@
       {
         "name": "list_deals",
         "title": "List deals",
-        "description": "List EVERY deal the signed-in user can see, across ALL pipelines. No implicit pipeline, owner, stage, or status filter is applied — results are only narrowed by the filters you pass explicitly. By default returns a summary column set: id, company, stage (raw pipeline-scoped stage id), stage_label (the human stage name from the deal's assigned pipeline — ALWAYS report this, never the raw id, because stage ids are overloaded across pipelines), pipeline_id, pipeline_name, value, closing_date, created_at, deal_owner, manager, status, sourced_via, updated_at. Filter by lead source with `sourced_via` (e.g. \"Inbound\"; case-insensitive; `sourced_via_match: \"starts_with\"` also matches variants like \"Referral - Service Provider\"). Pass `fields: \"*\"` to get EVERY column on each deal (all pipeline-specific fields included — this is how you extract complete deal records in bulk), or a comma-separated column list to choose your own set; use `describe_schema` with table `deals` to see the available column names. Pagination: pass `limit` and `offset`; the response includes `total_count` (matching rows regardless of limit), `returned`, `next_offset`, and `has_more` — keep calling with `next_offset` until `has_more` is false to walk the entire set across all pipelines. The response also includes `pipeline_breakdown` (distinct pipelines present in this page) so you can confirm coverage.",
+        "description": "List EVERY deal the signed-in user can see, across ALL pipelines. No implicit pipeline, owner, stage, or status filter is applied — results are only narrowed by the filters you pass explicitly. By default returns a summary column set: id, company, stage (raw pipeline-scoped stage id), stage_label (the human stage name from the deal's assigned pipeline — ALWAYS report this, never the raw id, because stage ids are overloaded across pipelines), pipeline_id, pipeline_name, value, closing_date, created_at, deal_owner, manager, status, sourced_via, counted_as_referral (true = Yes, false = No, null = Auto), updated_at; every row also carries referral_credit (\"referral\", \"channel_partner\" or null) from the shared rule: Counted as referral, else Sourced Via Referral / Channel Partner. Filter on the field with `counted_as_referral` (auto | yes | no). Filter by lead source with `sourced_via` (e.g. \"Inbound\"; case-insensitive; `sourced_via_match: \"starts_with\"` also matches variants like \"Referral - Service Provider\"). Pass `fields: \"*\"` to get EVERY column on each deal (all pipeline-specific fields included — this is how you extract complete deal records in bulk), or a comma-separated column list to choose your own set; use `describe_schema` with table `deals` to see the available column names. Pagination: pass `limit` and `offset`; the response includes `total_count` (matching rows regardless of limit), `returned`, `next_offset`, and `has_more` — keep calling with `next_offset` until `has_more` is false to walk the entire set across all pipelines. The response also includes `pipeline_breakdown` (distinct pipelines present in this page) so you can confirm coverage.",
         "annotations": {
           "readOnlyHint": true,
           "idempotentHint": true,
@@ -3167,6 +3167,15 @@
               "type": "string",
               "format": "uuid",
               "description": "Only deals linked to this channel partner (deals.channel_partner_id)."
+            },
+            "counted_as_referral": {
+              "type": "string",
+              "enum": [
+                "auto",
+                "yes",
+                "no"
+              ],
+              "description": "Only deals whose \"Counted as referral\" field is Auto (not set), Yes or No."
             },
             "sourced_via": {
               "anyOf": [
@@ -3504,7 +3513,7 @@
       {
         "name": "update_deal",
         "title": "Update deal",
-        "description": "Update a deal's stage and/or high-level fields (value, closing_date, deal_owner, manager, narrative, is_flagged, flag_notes, notes = the Status Note box, replaced). Optional deal_type sets the Deal Type (array of ids or labels from list_field_options deals.deal_type, case-insensitive; unknown values are rejected with the valid list); deal_type_mode replace (default) stores exactly that list ([] clears), add merges into the current types; the old and new values are written to the deal activity and audit log and the response returns deal_type as an array of ids (use bulk_set_deal_types for many deals). Bulk through this tool: pass deal_type_updates (array or JSON string of up to 200 { deal_id, deal_type, mode }) to run the same operation as bulk_set_deal_types; dry_run then defaults to TRUE, the top-level deal_id is ignored (pass the first deal's id), only Deal Types change and every other argument is ignored, and the result is the compact bulk result (summary counts plus one short row per item: deal_id, company, old_deal_type, new_deal_type, status, error), or counts plus failed rows with response_mode summary. response_mode summary on a normal single-deal call returns only id, company, pipeline_name, stage_label, deal_type and deal_type_change instead of the whole record (full, the default). Optional channel_partner_id links (or with null, unlinks) the channel partner that brought the deal; when the deal has no intro person yet, the partner's primary contact becomes referred_by_contact_id and the partner's company becomes referred_by_crm_company_id (recorded in the deal audit log as automatic). Optional sourced_via corrects the lead source (workspace Sourced Via option, case-insensitive; e.g. a deal mislabeled Referral can be set to Channel Partner), referred_by_contact_id / referral_source_contact_id set or fix the person who made the intro (a contact in the deal's workspace; null clears) and referred_by sets or clears the referral source display name (deals with a referred_by name count in Referral Source tiers); referred_by_crm_company_id sets a same-workspace referring company (null clears); setting an intro contact defaults its company when empty, regardless of sourced_via. Each of these changes is written to the deal audit log with old and new values. The returned deal carries channel_partner_missing: true when Sourced Via is Channel Partner but no partner is linked. Optional crm_company_id links an accessible CRM company in the same workspace, with atomic MCP deal activity and no-op identical retries. Optional pipeline_id requires stage (id or display label) from the accessible target pipeline in the same workspace; pipeline and stage update atomically with history and activity. Only fields you pass are changed; omitted new fields retain existing behavior. Distressed Debt deals also accept dd_sale_type (multi-select array; a single string is also accepted), dd_principal, dd_expected_price, dd_credit_bid, dd_bid_deadline, dd_auction_date, dd_close_deadline, dd_intermediary_name (Sale Agent), dd_intermediary_contact_id (Sale Agent Contact, same workspace), dd_total_debt, dd_default_status, dd_asking_price, dd_arr, dd_net_retention, dd_ebitda, dd_months_of_cash and success_fee_percent (Our Fee; null clears; all rejected on deals outside that pipeline; each change is written to the deal audit log). Returns the updated deal with crm_company_id, pipeline_id, pipeline_name, stage and stage_label. Requires user approval.",
+        "description": "Update a deal's stage and/or high-level fields (value, closing_date, deal_owner, manager, narrative, is_flagged, flag_notes, notes = the Status Note box, replaced). Optional deal_type sets the Deal Type (array of ids or labels from list_field_options deals.deal_type, case-insensitive; unknown values are rejected with the valid list); deal_type_mode replace (default) stores exactly that list ([] clears), add merges into the current types; the old and new values are written to the deal activity and audit log and the response returns deal_type as an array of ids (use bulk_set_deal_types for many deals). Bulk through this tool: pass deal_type_updates (array or JSON string of up to 200 { deal_id, deal_type, mode }) to run the same operation as bulk_set_deal_types; dry_run then defaults to TRUE, the top-level deal_id is ignored (pass the first deal's id), only Deal Types change and every other argument is ignored, and the result is the compact bulk result (summary counts plus one short row per item: deal_id, company, old_deal_type, new_deal_type, status, error), or counts plus failed rows with response_mode summary. response_mode summary on a normal single-deal call returns only id, company, pipeline_name, stage_label, deal_type and deal_type_change instead of the whole record (full, the default). Optional channel_partner_id links (or with null, unlinks) the channel partner that brought the deal; when the deal has no intro person yet, the partner's primary contact becomes referred_by_contact_id and the partner's company becomes referred_by_crm_company_id (recorded in the deal audit log as automatic). Optional sourced_via corrects the lead source (workspace Sourced Via option, case-insensitive; e.g. a deal mislabeled Referral can be set to Channel Partner), referred_by_contact_id / referral_source_contact_id set or fix the person who made the intro (a contact in the deal's workspace; null clears) and referred_by sets or clears the referral source display name (deals with a referred_by name count in Referral Source tiers); referred_by_crm_company_id sets a same-workspace referring company (null clears); setting an intro contact defaults its company when empty, regardless of sourced_via. Optional counted_as_referral sets the \"Counted as referral\" override (true = Yes, false = No, null = Auto, which follows Sourced Via: Referral or Channel Partner count); it overrides Sourced Via in every referral and partner metric and only Partner Rules admins may change it. Each of these changes is written to the deal audit log with old and new values. The returned deal carries channel_partner_missing: true when Sourced Via is Channel Partner but no partner is linked. Optional crm_company_id links an accessible CRM company in the same workspace, with atomic MCP deal activity and no-op identical retries. Optional pipeline_id requires stage (id or display label) from the accessible target pipeline in the same workspace; pipeline and stage update atomically with history and activity. Only fields you pass are changed; omitted new fields retain existing behavior. Distressed Debt deals also accept dd_sale_type (multi-select array; a single string is also accepted), dd_principal, dd_expected_price, dd_credit_bid, dd_bid_deadline, dd_auction_date, dd_close_deadline, dd_intermediary_name (Sale Agent), dd_intermediary_contact_id (Sale Agent Contact, same workspace), dd_total_debt, dd_default_status, dd_asking_price, dd_arr, dd_net_retention, dd_ebitda, dd_months_of_cash and success_fee_percent (Our Fee; null clears; all rejected on deals outside that pipeline; each change is written to the deal audit log). Returns the updated deal with crm_company_id, pipeline_id, pipeline_name, stage and stage_label. Requires user approval.",
         "annotations": {
           "readOnlyHint": false,
           "destructiveHint": false,
@@ -3804,6 +3813,13 @@
               "minLength": 1,
               "maxLength": 120,
               "description": "Sourced Via (list_field_options deals.sourced_via), case-insensitive. Audited."
+            },
+            "counted_as_referral": {
+              "type": [
+                "boolean",
+                "null"
+              ],
+              "description": "Counted as referral: true = Yes, false = No, null = Auto (follow Sourced Via: Referral or Channel Partner count). Overrides Sourced Via in all referral and partner metrics. Only Partner Rules admins can change it; audited."
             },
             "referred_by_contact_id": {
               "anyOf": [
@@ -9013,7 +9029,7 @@
       {
         "name": "describe_schema",
         "title": "Describe table schema",
-        "description": "Field discovery: return the column list for one or more platform tables — column name, data type, nullability, default, and (for enum columns) the complete set of allowed values. Use this before pulling data so you know exactly which fields exist rather than guessing names; pair it with `list_deals` (`fields: \"*\"`) or `query_insights_dataset` to extract complete records. Omit `tables` to get the describable table list. Describable tables: activity_logs, agenda_comment_threads, agenda_comments, ai_action_log, cash_flow_imports, cash_flow_override_history, cashflow_cash_in_items, cashflow_deal_overrides, cashflow_sidebar_data, cell_comments, channel_entries, channel_types, claap_call_email_drafts, claap_meeting_participants, claap_meetings, client_request_drafts, client_requests, companies, company_agent_access, company_email_style_guide, company_feature_overrides, company_features, company_invitations, company_join_requests, company_members, company_settings, company_write_up_fields, contact_activities, contact_audit_log, contact_company_associations, contact_company_match_audit, contact_deals, contact_field_suggestion_audit, contact_field_suggestions, contact_tagging_rules, contact_types, contacts, copilot_conversations, copilot_deal_messages, copilot_user_preferences, crm_companies, crm_company_activities, crm_company_attachments, crm_company_team, crm_contact_attachments, crm_industry_options, custom_metrics, dashboard_grid_layouts, dashboard_layouts, deal_access_requests, deal_activity, deal_advance_reasons, deal_ai_settings, deal_ai_status_snapshots, deal_aliases, deal_attachments, deal_audit_log, deal_calendar_items, deal_call_transcripts, deal_checklist_items, deal_checklist_status, deal_claap_recordings, deal_computed_metrics, deal_data_room_custom_folders, deal_document_exclusions, deal_drive_folders, deal_email_prompts, deal_emails, deal_financial_data, deal_financial_files, deal_financial_insights, deal_fit_profiles, deal_flag_notes, deal_info_requests, deal_kpi_links, deal_lender_recommendation_exclusions, deal_lenders, deal_meeting_history, deal_memo_approvals, deal_memo_audit_logs, deal_memo_comments, deal_memo_views, deal_memos, deal_milestones, deal_ownership, deal_pipeline_configs, deal_pipelines, deal_research_cache, deal_saas_lenders, deal_saas_mappings, deal_saas_model, deal_saas_sensitivity, deal_saved_views, deal_sla_rules, deal_space_conversations, deal_space_document_summaries, deal_space_documents, deal_space_financials, deal_space_messages, deal_space_note_comments, deal_space_note_templates, deal_space_note_versions, deal_space_notes, deal_stage_durations, deal_stage_history, deal_stage_history_notes, deal_stage_transitions, deal_status_notes, deal_status_report_drafts, deal_writeups, deals, default_milestones, duplicate_deal_suppressions, email_analysis, email_block_library, email_cadence_jobs, email_cadence_profiles, email_distribution_stats, email_drafts, email_intelligence_settings, email_label_assignments, email_label_rules, email_labels, email_priority_signal_log, email_send_log, email_send_state, email_snippets, email_suppression_log, email_templates, email_templates_v2, email_thread_labels, email_threads, email_workflow_events, email_workflows, emails, event_claap_recordings, external_deal_lenders, external_deals, finserv_deal_projects, flex_auto_removal_audit, flex_info_notifications, flex_notifications, flex_sync_history, flex_sync_settings, funding_source_acquisition_plans, gmail_messages, gmail_sent_messages, harvest_sync_state, harvest_time_entries, insights_metric_targets, lender_attachments, lender_audit_logs, lender_contacts, lender_disqualifications, lender_doc_flags, lender_duplicate_dismissals, lender_fit_attributes, lender_history_warning_dismissals, lender_master_note_history, lender_match_rules, lender_match_weight_calibrations, lender_notes, lender_notes_history, lender_outcome_stats, lender_pass_detections, lender_pass_patterns, lender_qa_regression_tests, lender_recommendation_outcomes, lender_recommendation_run_items, lender_recommendation_runs, lender_stage_configs, lender_sync_request_decisions, lender_sync_requests, lender_sync_settings, master_lenders, mcp_hours_write_log, meeting_claap_resolution, meeting_deal_links, meeting_holds, meeting_synthesized_notes, meeting_task_suggestions, meeting_title_templates, metric_manual_inputs, monthly_entity_headcount, ms_synced_emails, naitive_stage_milestones, outbound_email_templates, outstanding_items, partner_channel_types, partner_companies, partner_contacts, pending_deal_notifications, pending_deal_suggestions, pending_lender_notifications, pending_mention_emails, proposed_meeting_slots, qb_cashflow_mapping_rules, qbo_cashflow_snapshots, qbo_pnl_snapshots, quickbooks_accounts, quickbooks_bills, quickbooks_credit_memos, quickbooks_customers, quickbooks_estimates, quickbooks_expenses, quickbooks_invoices, quickbooks_payments, quickbooks_reports, quickbooks_vendors, referral_meeting_exclusions, referral_sources, scheduled_cash_flows, scheduled_emails, staged_email_drafts, subtask_checklist_items, suppressed_emails, task_activity, task_attachments, task_collaborators, task_comments, task_dependencies, task_duplicate_candidates, task_followers, task_label_assignments, task_labels, task_mentions, task_projects, task_saved_views, task_tag_assignments, task_tags, task_templates, task_time_entries, task_view_tabs, task_watchers, tasks, team_interaction_metrics, user_deal_summary_preferences, user_email_ai_preferences, user_email_preferences, user_meeting_notes, v_deal_owner_resolution, v_deal_stage_transitions, vdr_task_document_links, vdr_task_request_links, vdr_tasks, weekly_hours_tasks, weekly_time_entries, wf_contacts, wf_deals, wf_lenders, wf_meeting_notes, wf_tasks.",
+        "description": "Field discovery: return the column list for one or more platform tables — column name, data type, nullability, default, and (for enum columns) the complete set of allowed values. Use this before pulling data so you know exactly which fields exist rather than guessing names; pair it with `list_deals` (`fields: \"*\"`) or `query_insights_dataset` to extract complete records. Omit `tables` to get the describable table list. Describable tables: activity_logs, agenda_comment_threads, agenda_comments, ai_action_log, cash_flow_imports, cash_flow_override_history, cashflow_cash_in_items, cashflow_deal_overrides, cashflow_sidebar_data, cell_comments, channel_entries, channel_types, claap_call_email_drafts, claap_meeting_participants, claap_meetings, client_request_drafts, client_requests, companies, company_agent_access, company_email_style_guide, company_feature_overrides, company_features, company_invitations, company_join_requests, company_members, company_settings, company_write_up_fields, contact_activities, contact_audit_log, contact_company_associations, contact_company_match_audit, contact_deals, contact_field_suggestion_audit, contact_field_suggestions, contact_tagging_rules, contact_types, contacts, copilot_conversations, copilot_deal_messages, copilot_user_preferences, crm_companies, crm_company_activities, crm_company_attachments, crm_company_team, crm_contact_attachments, crm_industry_options, custom_metrics, dashboard_grid_layouts, dashboard_layouts, deal_access_requests, deal_activity, deal_advance_reasons, deal_ai_settings, deal_ai_status_snapshots, deal_aliases, deal_attachments, deal_audit_log, deal_calendar_items, deal_call_transcripts, deal_checklist_items, deal_checklist_status, deal_claap_recordings, deal_computed_metrics, deal_data_room_custom_folders, deal_document_exclusions, deal_drive_folders, deal_email_prompts, deal_emails, deal_financial_data, deal_financial_files, deal_financial_insights, deal_fit_profiles, deal_flag_notes, deal_info_requests, deal_kpi_links, deal_lender_recommendation_exclusions, deal_lenders, deal_meeting_history, deal_memo_approvals, deal_memo_audit_logs, deal_memo_comments, deal_memo_views, deal_memos, deal_milestones, deal_ownership, deal_pipeline_configs, deal_pipelines, deal_research_cache, deal_saas_lenders, deal_saas_mappings, deal_saas_model, deal_saas_sensitivity, deal_saved_views, deal_sla_rules, deal_space_conversations, deal_space_document_summaries, deal_space_documents, deal_space_financials, deal_space_messages, deal_space_note_comments, deal_space_note_templates, deal_space_note_versions, deal_space_notes, deal_stage_durations, deal_stage_history, deal_stage_history_notes, deal_stage_transitions, deal_status_notes, deal_status_report_drafts, deal_writeups, deals, default_milestones, duplicate_deal_suppressions, email_analysis, email_block_library, email_cadence_jobs, email_cadence_profiles, email_distribution_stats, email_drafts, email_intelligence_settings, email_label_assignments, email_label_rules, email_labels, email_priority_signal_log, email_send_log, email_send_state, email_snippets, email_suppression_log, email_templates, email_templates_v2, email_thread_labels, email_threads, email_workflow_events, email_workflows, emails, event_claap_recordings, external_deal_lenders, external_deals, finserv_deal_projects, flex_auto_removal_audit, flex_info_notifications, flex_notifications, flex_sync_history, flex_sync_settings, funding_source_acquisition_plans, gmail_messages, gmail_sent_messages, harvest_sync_state, harvest_time_entries, insights_metric_targets, invoice_deal_links, lender_attachments, lender_audit_logs, lender_contacts, lender_disqualifications, lender_doc_flags, lender_duplicate_dismissals, lender_fit_attributes, lender_history_warning_dismissals, lender_master_note_history, lender_match_rules, lender_match_weight_calibrations, lender_notes, lender_notes_history, lender_outcome_stats, lender_pass_detections, lender_pass_patterns, lender_qa_regression_tests, lender_recommendation_outcomes, lender_recommendation_run_items, lender_recommendation_runs, lender_stage_configs, lender_sync_request_decisions, lender_sync_requests, lender_sync_settings, master_lenders, mcp_hours_write_log, meeting_claap_resolution, meeting_deal_links, meeting_holds, meeting_synthesized_notes, meeting_task_suggestions, meeting_title_templates, metric_manual_inputs, monthly_entity_headcount, ms_synced_emails, naitive_stage_milestones, outbound_email_templates, outstanding_items, partner_channel_types, partner_companies, partner_contacts, pending_deal_notifications, pending_deal_suggestions, pending_lender_notifications, pending_mention_emails, proposed_meeting_slots, qb_cashflow_mapping_rules, qbo_cashflow_snapshots, qbo_pnl_snapshots, quickbooks_accounts, quickbooks_bills, quickbooks_credit_memos, quickbooks_customers, quickbooks_estimates, quickbooks_expenses, quickbooks_invoices, quickbooks_payments, quickbooks_reports, quickbooks_vendors, referral_meeting_exclusions, referral_sources, scheduled_cash_flows, scheduled_emails, staged_email_drafts, subtask_checklist_items, suppressed_emails, task_activity, task_attachments, task_collaborators, task_comments, task_dependencies, task_duplicate_candidates, task_followers, task_label_assignments, task_labels, task_mentions, task_projects, task_saved_views, task_tag_assignments, task_tags, task_templates, task_time_entries, task_view_tabs, task_watchers, tasks, team_interaction_metrics, user_deal_summary_preferences, user_email_ai_preferences, user_email_preferences, user_meeting_notes, v_deal_owner_resolution, v_deal_stage_transitions, vdr_task_document_links, vdr_task_request_links, vdr_tasks, weekly_hours_tasks, weekly_time_entries, wf_contacts, wf_deals, wf_lenders, wf_meeting_notes, wf_tasks.",
         "annotations": {
           "readOnlyHint": true,
           "idempotentHint": true,
@@ -9664,6 +9680,200 @@
               "type": "string",
               "pattern": "^\\d{4}-\\d{2}$",
               "description": "Last month YYYY-MM inclusive (default: the current month)."
+            }
+          },
+          "additionalProperties": false,
+          "$schema": "http://json-schema.org/draft-07/schema#"
+        },
+        "outputSchema": null
+      },
+      {
+        "name": "list_invoice_deal_links",
+        "title": "List invoice to deal links",
+        "description": "Read-only. Lists the workspace's QuickBooks invoices with their link to a deal: link_status is unmatched (no candidate yet), suggested (the matcher's best candidate, never confirmed automatically), confirmed or rejected (\"not a deal\"). Each row has realm_id, qb_invoice_id, doc_number, customer_name, customer_company, customer_email, txn_date, total_amt (invoiced amount), balance, invoice_status, deal_id, deal_name, suggested_deal_id, match_reason, match_score, confirmed_by and confirmed_at. counts gives invoices and invoiced amount per link_status over the whole workspace. Revenue per deal or referral source = the sum of total_amt over confirmed links. QuickBooks data is never changed; only links are stored. Run suggest_invoice_deal_links first to refresh suggestions.",
+        "annotations": {
+          "readOnlyHint": true,
+          "idempotentHint": true,
+          "openWorldHint": false
+        },
+        "inputSchema": {
+          "type": "object",
+          "properties": {
+            "status": {
+              "type": "string",
+              "enum": [
+                "unmatched",
+                "suggested",
+                "confirmed",
+                "rejected"
+              ],
+              "description": "Only invoices in this link state. Omit for all."
+            },
+            "search": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 200,
+              "description": "Substring match on customer name, customer company, invoice number or linked deal name."
+            },
+            "limit": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 500,
+              "default": 100
+            },
+            "offset": {
+              "type": "integer",
+              "minimum": 0,
+              "default": 0
+            }
+          },
+          "additionalProperties": false,
+          "$schema": "http://json-schema.org/draft-07/schema#"
+        },
+        "outputSchema": null
+      },
+      {
+        "name": "suggest_invoice_deal_links",
+        "title": "Suggest deals for unlinked invoices",
+        "description": "Runs the invoice matcher for the caller's workspace and stores, for each QuickBooks invoice that has not been reviewed, the best candidate deal and the reason: customer name vs the deal's company name and aliases; customer email or domain vs deal contacts and company domains; invoice date inside the deal's active period (first stage entry through closed, plus 18 months). It only writes suggestions: it never confirms a link, never touches confirmed or rejected links and never changes QuickBooks data. Safe to run again. Returns invoices_checked, suggestions_written, suggested_total, unmatched and already_reviewed. Takes no arguments.",
+        "annotations": {
+          "readOnlyHint": false,
+          "destructiveHint": false,
+          "idempotentHint": true,
+          "openWorldHint": false
+        },
+        "inputSchema": {
+          "$schema": "https://json-schema.org/draft/2020-12/schema",
+          "type": "object",
+          "properties": {},
+          "additionalProperties": false
+        },
+        "outputSchema": null
+      },
+      {
+        "name": "set_invoice_deal_link",
+        "title": "Confirm or reject an invoice to deal link",
+        "description": "Reviews one QuickBooks invoice's link to a deal (identify the invoice by realm_id + qb_invoice_id from list_invoice_deal_links). action confirm links the invoice to deal_id, or to the suggested deal when deal_id is omitted; passing another deal_id is \"pick another deal\". action reject marks the invoice as not a deal. action reset removes the link so the invoice is unmatched again. One deal per invoice. Confirmed links count toward invoiced revenue for the deal and its referral source; each confirm or removal is written to the deal audit log with who and when. Only the link is stored: QuickBooks data is never changed. Requires user approval.",
+        "annotations": {
+          "readOnlyHint": false,
+          "destructiveHint": false,
+          "idempotentHint": true,
+          "openWorldHint": false
+        },
+        "inputSchema": {
+          "type": "object",
+          "properties": {
+            "realm_id": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 40,
+              "description": "QuickBooks company (realm) id of the invoice."
+            },
+            "qb_invoice_id": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 40,
+              "description": "QuickBooks invoice id (qb_invoice_id)."
+            },
+            "action": {
+              "type": "string",
+              "enum": [
+                "confirm",
+                "reject",
+                "reset"
+              ]
+            },
+            "deal_id": {
+              "type": "string",
+              "format": "uuid",
+              "description": "Deal to confirm against (same workspace). Only with action confirm; defaults to the suggested deal."
+            }
+          },
+          "required": [
+            "realm_id",
+            "qb_invoice_id",
+            "action"
+          ],
+          "additionalProperties": false,
+          "$schema": "http://json-schema.org/draft-07/schema#"
+        },
+        "outputSchema": null
+      },
+      {
+        "name": "get_referral_partner_report",
+        "title": "Get the Referrals & Partners report",
+        "description": "Read-only. The Sales & BD \"Referrals & Partners\" numbers, computed by the same backend routine as the dashboard tab. firm_view: one row per calendar year from Dec 2022 with referral, channel_partner and combined columns of deals_added, qualified (reached Proposal Issued or later per Partner Rules), signed (reached Final Credit Items or later) and invoiced_revenue (confirmed invoice links, invoiced not paid). sources: one row per referrer (Referral Sources pipeline contact) or channel partner firm with type, tier_or_stage, deals_added, qualified, signed, invoiced_revenue, qualified_pipeline (deal value of open qualified deals), last_touch_at, bd_hours (meetings and recordings with the source, split evenly when several sources attended, internal-only meetings excluded), revenue_per_bd_hour and pipeline_per_bd_hour (null = no meetings in the period). period_months 12 (default) or 24 is the trailing window for the source table (deal dates, invoice dates and meeting dates); firm_view is not affected by it. Referral-credited deal = Counted as referral Yes, or Auto with Sourced Via Referral / Channel Partner; internal (staff) referrers are excluded. totals covers the returned rows. definitions explains each metric.",
+        "annotations": {
+          "readOnlyHint": true,
+          "idempotentHint": true,
+          "openWorldHint": false
+        },
+        "inputSchema": {
+          "type": "object",
+          "properties": {
+            "period_months": {
+              "type": "number",
+              "enum": [
+                12,
+                24
+              ],
+              "default": 12,
+              "description": "Trailing window for the per-source table: 12 (default) or 24 months."
+            },
+            "type": {
+              "type": "string",
+              "enum": [
+                "all",
+                "referral",
+                "channel_partner"
+              ],
+              "default": "all",
+              "description": "Only referrers or only channel partner firms."
+            },
+            "tier_or_stage": {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 40
+              },
+              "maxItems": 10,
+              "description": "Only these tiers / stages, e.g. [\"Tier 1\",\"Engaged\"]; \"(none)\" = sources without one. Case-insensitive."
+            },
+            "sort_by": {
+              "type": "string",
+              "enum": [
+                "name",
+                "type",
+                "tier_or_stage",
+                "deals_added",
+                "qualified",
+                "signed",
+                "invoiced_revenue",
+                "qualified_pipeline",
+                "last_touch_at",
+                "bd_hours",
+                "revenue_per_bd_hour",
+                "pipeline_per_bd_hour"
+              ],
+              "default": "invoiced_revenue"
+            },
+            "sort_dir": {
+              "type": "string",
+              "enum": [
+                "asc",
+                "desc"
+              ],
+              "default": "desc"
+            },
+            "include_firm_view": {
+              "type": "boolean",
+              "default": true
+            },
+            "only_active": {
+              "type": "boolean",
+              "default": false,
+              "description": "True drops sources with no deals, revenue, pipeline or BD hours in the period."
             }
           },
           "additionalProperties": false,

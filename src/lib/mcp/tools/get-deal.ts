@@ -1,4 +1,5 @@
 import { defineTool } from "@lovable.dev/mcp-js";
+import { loadReferralCredit } from "../referralCredit";
 import { z } from "zod";
 import { isChannelPartnerMissing } from "../../crm/companyReuse";
 import { presentDealRow } from "../dealFieldOptions";
@@ -257,8 +258,9 @@ export default defineTool({
       }
     }
 
+    const referralCredit = (await loadReferralCredit(sb, [deal_id]).catch(() => null))?.get(deal_id) ?? null;
     return textResult({
-      deal: { ...presentDealRow(dealWithLabels as Record<string, unknown>), qualifiers: qualifiersRes.data, channel_partner_missing: isChannelPartnerMissing(dealWithLabels as { sourced_via?: string | null; channel_partner_id?: string | null }) },
+      deal: { ...presentDealRow(dealWithLabels as Record<string, unknown>), qualifiers: qualifiersRes.data, referral_credit: referralCredit, channel_partner_missing: isChannelPartnerMissing(dealWithLabels as { sourced_via?: string | null; channel_partner_id?: string | null }) },
       qualifiers: qualifiersRes.data,
       client_contacts: clientContacts,
       crm_company: companyRes.data ?? null,

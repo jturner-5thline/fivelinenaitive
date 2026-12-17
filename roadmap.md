@@ -1,5 +1,15 @@
 # Roadmap
 
+## Referral & channel partner tracking
+- [x] Backend: `deals.counted_as_referral` (admin-only, audited), shared referral-credit definition, `invoice_deal_links` + matcher + review routines, `referral_partner_report`. Rolled-back database test passed (permission, audit, confirm / pick another / reject / reset, other-workspace isolation).
+- [x] Screens: Sales & BD tabs Overview / Referrals & Partners / Invoice links; Unlinked partner deals under the Channel Partner pipeline; deal page searchable partner picker and Counted as referral. Signed-in preview checked at 1280x1800 and 390x844 with every save intercepted.
+- [x] Connector: get_referral_partner_report, list_invoice_deal_links, suggest_invoice_deal_links, set_invoice_deal_link; counted_as_referral on update_deal / list_deals / get_deal; server 0.10.0, 197 tools.
+- [x] Matcher run once for 5th Line: 335 suggestions, 245 unmatched, nothing confirmed.
+- [ ] James / John to confirm invoice links (revenue is $0 until then) and backfill Counted as referral — needs their review.
+- [ ] Publish and refresh the Claude connector — needs the user to publish.
+- [ ] 5th Line has no synced calendar events, so BD hours come from Claap recordings only — needs calendars synced into naitive to add calendar meetings.
+- [ ] Existing phone layout: the "Owners" button overlaps the Referral Sources / Channel Partners toggle at 390px — not changed in this request.
+
 ## Insights report-link navigation
 - [x] Reproduced delayed settings resetting Forecasts to JT; apply each linked tab once and preserve the unsaved-change guard, including custom tabs.
 - [x] Five interaction regressions pass; automatic build OK. Signed-in preview at 1530×845 and 390×844 preserves navigation with delayed, intercepted settings reads; no saved data or communications changed. Broader suite: 1203 passed, 19 unrelated failures; existing carousel lint errors remain. Published deployment not checked.
