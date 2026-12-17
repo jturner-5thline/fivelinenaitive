@@ -8,7 +8,7 @@ import { useCompany } from '@/hooks/useCompany';
 import { Button } from '@/components/ui/button';
 import { cn } from '@/lib/utils';
 import {
-  financialRowsFor, FINANCIAL_SEGMENTS, type FinancialRowPart, FINANCIAL_YEARS,
+  financialRowsFor, financialSections, financialSectionLabel, financialCalcRowsFor, type FinancialRowPart, FINANCIAL_YEARS,
   financialMetricKey, financialPeriods, formatFinancial, parseFinancialInput,
   FINANCIAL_CALC_ROWS, computeTtmSum, computeYtdSum, YTD_CALC_TITLE, deriveQuarterValue, linkedSourceLabel, readLinkedSource, type FinancialRowDef,
 } from './financialsPlan';
@@ -19,10 +19,10 @@ type GridRow = FinancialRowDef & { source?: string; calc?: 'ttm' | 'ytd' };
 /** Calculated YTD and TTM sums stay below P&L on Financials; KPIs & Metrics contains efficiency rows only. */
 const gridRows = (seg: string, part: FinancialRowPart): GridRow[] => part === 'ttm'
   ? financialRowsFor(seg, part)
-  : [...financialRowsFor(seg, part), ...FINANCIAL_CALC_ROWS];
+  : [...financialRowsFor(seg, part), ...financialCalcRowsFor(seg)];
 const cellId = (seg: string, row: string, period: string) => `${seg}|${row}|${period}`;
 
-/** Spreadsheet-style editor for Consolidated, FinServ and Debt Services plan financials. */
+/** Spreadsheet-style editor for the unit plan financials plus the firm-level OPEX & Partner Comp section. */
 export interface FinancialsPlanGridHandle { save: () => Promise<boolean>; isDirty: () => boolean }
 
 export const FinancialsPlanGrid = forwardRef<FinancialsPlanGridHandle, { canEdit: boolean; year: number; mode: Mode; part?: FinancialRowPart; scenario?: PlanScenario }>(function FinancialsPlanGrid({ canEdit, year, mode, part = 'base', scenario: scenarioProp = DEFAULT_PLAN_SCENARIO }, ref) {
@@ -41,7 +41,8 @@ export const FinancialsPlanGrid = forwardRef<FinancialsPlanGridHandle, { canEdit
   const inputs = useRef<Map<string, HTMLInputElement>>(new Map());
 
   const periods = useMemo(() => (mode === 'quarterly' ? FINANCIAL_YEARS.flatMap((y) => financialPeriods(y, 'quarterly')) : financialPeriods(year, mode)), [year, mode]);
-  const rowsFlat = useMemo(() => FINANCIAL_SEGMENTS.flatMap((s) => gridRows(s.key, part).map((r) => ({ seg: s.key, row: r }))), [part]);
+  const sections = useMemo(() => financialSections(part), [part]);
+  const rowsFlat = useMemo(() => financialSections(part).flatMap((s) => gridRows(s.key, part).map((r) => ({ seg: s.key, row: r }))), [part]);
 
   // Only the newest load may fill the grid: a slower read for another scenario must never land in this one.
   const loadSeq = useRef(0);
@@ -103,7 +104,7 @@ export const FinancialsPlanGrid = forwardRef<FinancialsPlanGridHandle, { canEdit
         const metric_key = financialMetricKey(seg, row);
         if (n === null) deletes.push({ key: metric_key, period });
         else {
-          const segLabel = FINANCIAL_SEGMENTS.find((s) => s.key === seg)?.label;
+          const segLabel = financialSectionLabel(seg);
           const rowLabel = financialRowsFor(seg, part).find((r) => r.key === row)?.label;
           upserts.push({ company_id: company.id, owner_user_id: user.id, metric_key, metric_label: `Financials · ${segLabel} · ${rowLabel}`, period_month: period, target_value: n, scenario });
         }
@@ -151,7 +152,7 @@ export const FinancialsPlanGrid = forwardRef<FinancialsPlanGridHandle, { canEdit
     <div className="flex-1 min-h-0 flex flex-col gap-3 min-w-0 max-w-full">
       <div className="flex flex-wrap items-center justify-between gap-2 min-w-0">
         <div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground min-w-0">
-          <Button size="sm" variant="ghost" className="h-6 px-2 py-0 text-xs" onClick={() => setExpanded(new Set(FINANCIAL_SEGMENTS.map((x) => x.key)))}>Expand all</Button>
+          <Button size="sm" variant="ghost" className="h-6 px-2 py-0 text-xs" onClick={() => setExpanded(new Set(sections.map((x) => x.key)))}>Expand all</Button>
           <Button size="sm" variant="ghost" className="h-6 px-2 py-0 text-xs" onClick={() => setExpanded(new Set())}>Collapse all</Button>
           {canEdit && dirtyKeys.length > 0 && (
             <Button size="sm" variant="ghost" className="h-8" onClick={() => setValues(initial)}>Discard</Button>
@@ -171,7 +172,7 @@ export const FinancialsPlanGrid = forwardRef<FinancialsPlanGridHandle, { canEdit
               </tr>
             </thead>
             <tbody>
-              {FINANCIAL_SEGMENTS.map((seg, si) => (
+              {sections.map((seg, si) => (
                 <Fragment key={seg.key}>
                   <tr className="cursor-pointer" onClick={() => toggleSeg(seg.key)}>
                     <td colSpan={1 + periods.length} className={SHEET_GROUP_TD}>
@@ -182,7 +183,7 @@ export const FinancialsPlanGrid = forwardRef<FinancialsPlanGridHandle, { canEdit
                     </td>
                   </tr>
                   {expanded.has(seg.key) && gridRows(seg.key, part).map((row, ri) => {
-                    const r = FINANCIAL_SEGMENTS.slice(0, si).reduce((n, x) => n + gridRows(x.key, part).length, 0) + ri;
+                    const r = sections.slice(0, si).reduce((n, x) => n + gridRows(x.key, part).length, 0) + ri;
                     return (
                       <tr key={row.key} className={cn('hover:bg-muted/20', row.source && 'sheet-ttm-row', row.key === FINANCIAL_CALC_ROWS[0].key && 'sheet-ttm-start')}>
                         <td className={SHEET_TITLE_TD}>

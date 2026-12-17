@@ -45,6 +45,18 @@ export const FINANCIAL_ROWS: FinancialRowDef[] = [
   { key: 'ending-cash-balance', label: 'Ending Cash Balance', format: 'currency', quarterly: 'last-month', linked: LIQUIDITY_CHART_LINK },
 ];
 
+/**
+ * Firm-level section shown below the unit sections on the Financials tab only. Its rows exist once
+ * (never per unit), are entered monthly per scenario, have no YTD or TTM rows and do not roll into any other row.
+ */
+export const FINANCIAL_FIRM_SECTION = { key: 'firm', label: 'OPEX & Partner Comp' } as const;
+export const FINANCIAL_FIRM_ROWS: FinancialRowDef[] = [
+  { key: 'opex-core', label: 'OPEX: Core', format: 'currency', quarterly: 'sum-months' },
+  { key: 'opex-discretionary', label: 'OPEX: Discretionary', format: 'currency', quarterly: 'sum-months' },
+  { key: 'partner-comp', label: 'Partner Comp', format: 'currency', quarterly: 'sum-months' },
+];
+export type FinancialSection = { key: string; label: string };
+
 /** The three YYYY-MM keys of a YYYY-Qn period. */
 export function quarterMonths(period: string): string[] {
   const y = period.slice(0, 4); const q = Number(period.slice(-1));
@@ -133,9 +145,17 @@ export const FINANCIAL_CALC_ROWS: FinancialCalcRow[] = [
 ];
 
 export type FinancialRowPart = 'all' | 'base' | 'ttm';
+/** Sections in display order: the unit sections, then the firm-level section on the Financials tab ('base') only. */
+export function financialSections(part: FinancialRowPart = 'base'): FinancialSection[] {
+  return part === 'ttm' ? [...FINANCIAL_SEGMENTS] : [...FINANCIAL_SEGMENTS, FINANCIAL_FIRM_SECTION];
+}
+export const financialSectionLabel = (key: string) => financialSections('base').find((s) => s.key === key)?.label;
+/** Calculated YTD/TTM rows under a section; the firm-level section has none. */
+export const financialCalcRowsFor = (segment: string): FinancialCalcRow[] => (segment === FINANCIAL_FIRM_SECTION.key ? [] : FINANCIAL_CALC_ROWS);
 /** Rows for one segment. Consolidated adds TTM Avg Headcount; segment units label total expenses as unit expenses.
  *  'base' = P&L rows (Financials tab), 'ttm' = TTM rows (KPIs & Metrics tab); storage keys are the same either way. */
 export function financialRowsFor(segment: string, part: FinancialRowPart = 'all'): FinancialRowDef[] {
+  if (segment === FINANCIAL_FIRM_SECTION.key) return part === 'ttm' ? [] : FINANCIAL_FIRM_ROWS;
   const base = FINANCIAL_ROWS.map((r) =>
     r.key === 'total-firm-expenses' && segment !== 'consolidated' ? { ...r, label: 'Total Unit Expenses (COGS+OP)' } : r,
   );

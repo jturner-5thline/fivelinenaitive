@@ -988,6 +988,13 @@
       "when": 1797521309212,
       "tag": "0140_referral_partner_tracking",
       "breakpoints": true
+    },
+    {
+      "idx": 141,
+      "version": "7",
+      "when": 1797538023438,
+      "tag": "0141_master_plan_opex_partner_comp_rows",
+      "breakpoints": true
     }
   ]
 }

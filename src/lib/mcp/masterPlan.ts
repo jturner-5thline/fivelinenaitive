@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import { ytdRowFor, VISIBLE_ENTRIES, ENTITY_TAB, ENTITY_TAB_KEYS, ENTITY_TAB_LABELS } from '@/components/metrics/dashboards/plans/masterPlanTabs';
-import { FINANCIAL_YEARS, FINANCIAL_SEGMENTS, financialRowsFor, financialMetricKey, financialPeriods, FINANCIAL_CALC_ROWS, YTD_ROW_PREFIX, YTD_CALC_DESCRIPTION, computeTtmSum, computeYtdSum, deriveQuarterValue, linkedSourceLabel, readLinkedSource, LIQUIDITY_CHART_LINK, type FinancialRowDef, type QuarterRule } from '@/components/metrics/dashboards/plans/financialsPlan';
+import { FINANCIAL_YEARS, FINANCIAL_SEGMENTS, financialRowsFor, financialMetricKey, financialPeriods, financialSections, financialSectionLabel, financialCalcRowsFor, YTD_ROW_PREFIX, YTD_CALC_DESCRIPTION, computeTtmSum, computeYtdSum, deriveQuarterValue, linkedSourceLabel, readLinkedSource, LIQUIDITY_CHART_LINK, type FinancialRowDef, type QuarterRule } from '@/components/metrics/dashboards/plans/financialsPlan';
 import { buildPlanMetricKey } from '@/components/metrics/dashboards/plans/plannableWidgetsRegistry';
 import { HEADCOUNT_COMPANY_ID, HEADCOUNT_UNITS, headcountMonthlyTotal, headcountSummary } from '@/lib/monthlyHeadcount';
 import { DEFAULT_PLAN_SCENARIO, isScenarioMetricKey, scenarioForMetricKey, type PlanScenario } from '@/lib/planScenario';
@@ -26,8 +26,8 @@ export function masterPlanCatalog() {
     return { ...base, metric_keys: [metric_key], editable: true };
   };
   // Calculated YTD and TTM sums: read-only, never stored, rejected by writes. Each YTD row sits before its TTM pair.
-  const sumRows = (seg: string): CatalogRow[] => FINANCIAL_CALC_ROWS.map(r => ({ key: r.key, label: r.label, format: r.format, metric_key: financialMetricKey(seg, r.key), metric_keys: [], linked_dashboards: [], editable: false, derived: true, source_metric_key: financialMetricKey(seg, r.source), calculation: r.calc === 'ytd' ? YTD_CALC_DESCRIPTION : 'Sum of trailing 12 months (monthly) or 4 quarters (quarterly) of the source row; 2027 onward' }));
-  const financials = { key: 'financials', label: 'Financials', sections: FINANCIAL_SEGMENTS.map(s => ({ key: s.key, label: s.label, rows: [...financialRowsFor(s.key, 'base').map(r => finRow(s.key, r)), ...sumRows(s.key)] })) };
+  const sumRows = (seg: string): CatalogRow[] => financialCalcRowsFor(seg).map(r => ({ key: r.key, label: r.label, format: r.format, metric_key: financialMetricKey(seg, r.key), metric_keys: [], linked_dashboards: [], editable: false, derived: true, source_metric_key: financialMetricKey(seg, r.source), calculation: r.calc === 'ytd' ? YTD_CALC_DESCRIPTION : 'Sum of trailing 12 months (monthly) or 4 quarters (quarterly) of the source row; 2027 onward' }));
+  const financials = { key: 'financials', label: 'Financials', sections: financialSections('base').map(s => ({ key: s.key, label: s.label, rows: [...financialRowsFor(s.key, 'base').map(r => finRow(s.key, r)), ...sumRows(s.key)] })) };
   const kpiRows = FINANCIAL_SEGMENTS.map(s => ({ key: s.key, label: s.label, rows: financialRowsFor(s.key, 'ttm').map(r => finRow(s.key, r)) }));
   const sections = VISIBLE_ENTRIES.map(([dk, def]) => ({ key: dk as string, label: ENTITY_TAB_LABELS[dk] ?? def.label, rows: def.widgets.flatMap(w => {
     const linked = VISIBLE_ENTRIES.filter(([, d]) => d.widgets.some(x => x.key === w.key));
@@ -60,7 +60,7 @@ export function normalizeTargetUpdates(updates: Array<{ metric_key: string; peri
       const tab = VISIBLE_ENTRIES.find(([k]) => key.startsWith(`plan:${k}:`));
       const label = tab ? `${tab[1].label} · ${tab[1].widgets.find(w => key === buildPlanMetricKey(tab[0], w.key))?.label}` : (() => {
         const [, , segment, metric] = key.split(':');
-        return `Financials · ${FINANCIAL_SEGMENTS.find(s => s.key === segment)?.label} · ${financialRowsFor(segment).find(r => r.key === metric)?.label}`;
+        return `Financials · ${financialSectionLabel(segment)} · ${financialRowsFor(segment).find(r => r.key === metric)?.label}`;
       })();
       result.set(id, { metric_key: key, metric_label: label, period: u.period, value: u.value });
     }

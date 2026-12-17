@@ -100,3 +100,22 @@ describe('calculated YTD sums', () => {
     expect(FINANCIAL_CALC_ROWS.map((r) => r.key)).toEqual(['ytd-sum-revenue', 'ttm-sum-revenue', 'ytd-sum-gross-margin', 'ttm-sum-gross-margin', 'ytd-sum-total-opex', 'ttm-sum-total-opex', 'ytd-sum-total-expenses', 'ttm-sum-total-expenses', 'ytd-sum-net-operating-income', 'ttm-sum-net-operating-income', 'ytd-sum-cashflow-from-ops']);
   });
 });
+
+
+import { financialSections, financialCalcRowsFor } from './financialsPlan';
+import { isScenarioMetricKey } from '@/lib/planScenario';
+describe('OPEX & Partner Comp section', () => {
+  it('sits below Tech on Financials only, with three rows and no calculated rows', () => {
+    expect(financialSections('base').map((s) => s.label)).toEqual([...FINANCIAL_SEGMENTS.map((s) => s.label), 'OPEX & Partner Comp']);
+    expect(financialSections('ttm').some((s) => s.key === 'firm')).toBe(false);
+    expect(financialRowsFor('firm', 'base').map((r) => [r.key, r.label, r.format, r.quarterly])).toEqual([
+      ['opex-core', 'OPEX: Core', 'currency', 'sum-months'], ['opex-discretionary', 'OPEX: Discretionary', 'currency', 'sum-months'], ['partner-comp', 'Partner Comp', 'currency', 'sum-months']]);
+    expect(financialRowsFor('firm', 'ttm')).toEqual([]);
+    expect(financialCalcRowsFor('firm')).toEqual([]);
+    expect(financialCalcRowsFor('tech').length).toBeGreaterThan(0);
+  });
+  it('is stored per scenario and never under a unit', () => {
+    expect(isScenarioMetricKey(financialMetricKey('firm', 'partner-comp'))).toBe(true);
+    for (const s of FINANCIAL_SEGMENTS) expect(financialRowsFor(s.key).some((r) => /opex-core|opex-discretionary|partner-comp/.test(r.key))).toBe(false);
+  });
+});

@@ -26,7 +26,7 @@ beforeEach(() => {
 describe('Master Plan catalog and calculations', () => {
   it('covers all five current tabs, without an All or hidden dashboard tab', () => {
     expect(buildMasterPlan([], [], undefined, 'both').tabs.map(t => t.key)).toEqual(['financials', 'entity-metrics', 'headcount', 'sales-dashboard', 'sales-bd-roi']);
-    expect(masterPlanCatalog()[0].sections.flatMap(s => s.rows).filter(r => r.editable)).toHaveLength(32);
+    expect(masterPlanCatalog()[0].sections.flatMap(s => s.rows).filter(r => r.editable)).toHaveLength(35);
   });
   it('puts TTM rows on KPIs & Metrics by segment and Debt Advisory/FinServ on Sales Dashboard', () => {
     const cat = masterPlanCatalog();
@@ -269,7 +269,7 @@ describe('calculated YTD rows', () => {
   const row = (plan: ReturnType<typeof buildMasterPlan>, tab: string, section: string, key: string) => plan.tabs.find(x => x.key === tab)!.sections.find(s => s.key === section)!.rows.find(r => r.key === key)!;
   const val = (plan: ReturnType<typeof buildMasterPlan>, tab: string, section: string, key: string, period: string) => row(plan, tab, section, key).cells.find(c => c.period === period)!.value;
   it('pairs each Financials YTD row directly before its TTM row, with YTD Cashflow from Ops last, in all four sections', () => {
-    for (const s of masterPlanCatalog()[0].sections) {
+    for (const s of masterPlanCatalog()[0].sections.filter(x => x.key !== 'firm')) {
       const calc = s.rows.filter(r => r.derived && !r.linked_source);
       expect(calc.map(r => r.label)).toEqual(['YTD Revenue', 'TTM Revenue', 'YTD Gross Margin', 'TTM Gross Margin', 'YTD Operating Expenses', 'TTM Operating Expenses', 'YTD Total Expenses', 'TTM Total Expenses', 'YTD Net Operating Income', 'TTM Net Operating Income', 'YTD Cashflow from Ops']);
       expect(s.rows.at(-1)!.key).toBe('ytd-sum-cashflow-from-ops');
@@ -317,5 +317,61 @@ describe('calculated YTD rows', () => {
       for (const scenario of ['conservative', 'operating'] as const)
         expect(() => normalizeTargetUpdates([{ metric_key, period: '2027-01', value: 1 }], scenario)).toThrow(/calculated row/);
     expect(() => normalizeTargetUpdates([{ metric_key: 'plan:consolidated-debt-pipeline:ytd-sum-active-deals', period: '2027-01', value: 1 }])).toThrow(/Unknown/);
+  });
+});
+
+
+describe('OPEX & Partner Comp (firm-level section)', () => {
+  const core = 'plan:financials:firm:opex-core'; const disc = 'plan:financials:firm:opex-discretionary'; const comp = 'plan:financials:firm:partner-comp';
+  const t = (metric_key: string, period_month: string, target_value: number, scenario = 'conservative') => ({ metric_key, period_month, target_value, scenario });
+  const saved = [t(core, '2027-01', 100), t(core, '2027-02', 50), t(core, '2027-03', 25), t(core, '2027-01', 900, 'operating'), t(comp, '2027-04', 40, 'reach'), t('plan:financials:consolidated:total-opex', '2027-01', 7000)];
+  const fin = (scenario: 'conservative' | 'operating' | 'reach' = 'conservative') => buildMasterPlan(saved, [], 2027, 'both', undefined, scenario).tabs.find(x => x.key === 'financials')!;
+  const cell = (scenario: 'conservative' | 'operating' | 'reach', key: string, period: string) => fin(scenario).sections.find(s => s.key === 'firm')!.rows.find(r => r.key === key)!.cells.find(c => c.period === period)!;
+
+  it('is the last Financials section, after Tech, with exactly the three rows in order and no YTD or TTM rows', () => {
+    const sections = masterPlanCatalog()[0].sections;
+    expect(sections.map(s => s.label)).toEqual(['Consolidated / Parent', 'FinServ', 'Debt Services', 'Tech', 'OPEX & Partner Comp']);
+    const firm = sections.at(-1)!;
+    expect(firm.rows.map(r => [r.label, r.metric_key])).toEqual([['OPEX: Core', core], ['OPEX: Discretionary', disc], ['Partner Comp', comp]]);
+    expect(firm.rows.every(r => r.editable && !r.derived && r.format === 'currency' && r.quarterly_rule === 'sum-months')).toBe(true);
+  });
+  it('does not add the rows to any unit section or to KPIs & Metrics', () => {
+    const [financials, kpis] = masterPlanCatalog();
+    for (const s of financials.sections.filter(x => x.key !== 'firm')) expect(s.rows.some(r => /opex-core|opex-discretionary|partner-comp/.test(r.key))).toBe(false);
+    expect(kpis.sections.map(s => s.key)).toEqual(['consolidated', 'finserv', 'debt', 'tech']);
+  });
+  it('leaves every existing Financials row key and title unchanged', () => {
+    for (const s of masterPlanCatalog()[0].sections.filter(x => x.key !== 'firm')) {
+      expect(s.rows.slice(0, 9).map(r => r.key)).toEqual(['revenue', 'gross-margin', 'gross-margin-pct', 'total-opex', 'total-firm-expenses', 'net-operating-income', 'margin-pct', 'cashflow-from-ops', 'ending-cash-balance']);
+      expect(s.rows[3].label).toBe('Total Operating Expenses');
+    }
+  });
+  it('months are entered, quarters are the sum of their months, and nothing rolls into other rows', () => {
+    expect(cell('conservative', 'opex-core', '2027-02')).toMatchObject({ value: 50, editable: true });
+    expect(cell('conservative', 'opex-core', '2027-Q1')).toMatchObject({ value: 175, editable: false, derived: true });
+    expect(cell('conservative', 'opex-core', '2027-Q2').value).toBeNull();
+    const cons = fin().sections.find(s => s.key === 'consolidated')!;
+    const at = (key: string, period: string) => cons.rows.find(r => r.key === key)!.cells.find(c => c.period === period)!.value;
+    expect(at('total-opex', '2027-01')).toBe(7000);
+    expect(at('total-firm-expenses', '2027-01')).toBeNull();
+    expect(at('net-operating-income', '2027-01')).toBeNull();
+    expect(at('cashflow-from-ops', '2027-Q1')).toBeNull();
+    expect(at('ytd-sum-total-opex', '2027-03')).toBe(7000);
+  });
+  it('keeps each scenario separate', () => {
+    expect(cell('operating', 'opex-core', '2027-01').value).toBe(900);
+    expect(cell('operating', 'opex-core', '2027-02').value).toBeNull();
+    expect(cell('operating', 'opex-core', '2027-Q1').value).toBe(900);
+    expect(cell('reach', 'partner-comp', '2027-04').value).toBe(40);
+    expect(cell('conservative', 'partner-comp', '2027-04').value).toBeNull();
+  });
+  it('accepts monthly writes in every scenario and refuses quarterly, calculated and misplaced keys', () => {
+    for (const sc of ['conservative', 'operating', 'reach'] as const)
+      expect(normalizeTargetUpdates([{ metric_key: comp, period: '2027-01', value: 5 }, { metric_key: disc, period: '2027-02', value: null }], sc)).toEqual([
+        { metric_key: comp, metric_label: 'Financials · OPEX & Partner Comp · Partner Comp', period: '2027-01', value: 5 },
+        { metric_key: disc, metric_label: 'Financials · OPEX & Partner Comp · OPEX: Discretionary', period: '2027-02', value: null }]);
+    expect(() => normalizeTargetUpdates([{ metric_key: core, period: '2027-Q1', value: 5 }])).toThrow(/entered monthly/);
+    for (const bad of ['plan:financials:firm:ytd-sum-opex-core', 'plan:financials:firm:ttm-sum-opex-core', 'plan:financials:firm:revenue', 'plan:financials:consolidated:opex-core', 'plan:financials:debt:partner-comp'])
+      expect(() => normalizeTargetUpdates([{ metric_key: bad, period: '2027-01', value: 1 }])).toThrow(/Unknown Master Plan metric/);
   });
 });
