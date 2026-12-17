@@ -3,7 +3,7 @@
  * monthly and quarterly. Stored in insights_metric_targets as
  * metric_key = plan:financials:{segment}:{row}, period_month = YYYY-MM or YYYY-Qn.
  */
-import type { PlanScenario } from '@/lib/planScenario';
+import { SHARED_FINANCIALS_SECTION, type PlanScenario } from '@/lib/planScenario';
 
 export type FinancialFormat = 'currency' | 'percent' | 'number';
 
@@ -47,15 +47,17 @@ export const FINANCIAL_ROWS: FinancialRowDef[] = [
 
 /**
  * Firm-level section shown below the unit sections on the Financials tab only. Its rows exist once
- * (never per unit), are entered monthly per scenario, have no YTD or TTM rows and do not roll into any other row.
+ * (never per unit), are entered monthly, hold one value shared by every scenario (stored as the Conservative row),
+ * have no YTD or TTM rows and do not roll into any other row.
  */
-export const FINANCIAL_FIRM_SECTION = { key: 'firm', label: 'OPEX & Partner Comp' } as const;
+export const FINANCIAL_FIRM_SECTION = { key: SHARED_FINANCIALS_SECTION, label: 'OPEX & Partner Comp', note: 'Same in all scenarios.' } as const;
 export const FINANCIAL_FIRM_ROWS: FinancialRowDef[] = [
   { key: 'opex-core', label: 'OPEX: Core', format: 'currency', quarterly: 'sum-months' },
   { key: 'opex-discretionary', label: 'OPEX: Discretionary', format: 'currency', quarterly: 'sum-months' },
+  { key: 'debt-service', label: 'Debt Service', format: 'currency', quarterly: 'sum-months' },
   { key: 'partner-comp', label: 'Partner Comp', format: 'currency', quarterly: 'sum-months' },
 ];
-export type FinancialSection = { key: string; label: string };
+export type FinancialSection = { key: string; label: string; note?: string };
 
 /** The three YYYY-MM keys of a YYYY-Qn period. */
 export function quarterMonths(period: string): string[] {

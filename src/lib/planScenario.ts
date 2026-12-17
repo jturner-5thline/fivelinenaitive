@@ -19,11 +19,15 @@ export const parsePlanScenario = (raw: string | null | undefined): PlanScenario 
 /** Dashboards whose plan rows sit on the Sales Dashboard tab of the Master Plan. */
 export const SALES_SCENARIO_DASHBOARDS = ['finserv-financial-metrics', 'consolidated-debt-pipeline'];
 
+/** Financials section whose rows hold one value shown in every scenario (stored as the Conservative row). */
+export const SHARED_FINANCIALS_SECTION = 'firm';
+/** True for rows on a scenario tab that are the same in all scenarios: any scenario view reads and writes the one shared value. */
+export const isSharedAcrossScenarios = (metricKey: string) => metricKey.startsWith(`plan:financials:${SHARED_FINANCIALS_SECTION}:`);
 /** True when a plan metric key may hold Operating / Reach values (mirrors the database rule). */
 export function isScenarioMetricKey(metricKey: string): boolean {
-  const [ns, tab, , row] = metricKey.split(':');
+  const [ns, tab, section, row] = metricKey.split(':');
   if (ns !== 'plan') return false;
-  if (tab === 'financials') return !!row && !row.startsWith('ttm-');
+  if (tab === 'financials') return !!row && !row.startsWith('ttm-') && section !== SHARED_FINANCIALS_SECTION;
   return SALES_SCENARIO_DASHBOARDS.includes(tab);
 }
 /** The scenario a metric key is stored under: the selected one for scenario rows, Conservative otherwise. */

@@ -102,20 +102,29 @@ describe('calculated YTD sums', () => {
 });
 
 
-import { financialSections, financialCalcRowsFor } from './financialsPlan';
-import { isScenarioMetricKey } from '@/lib/planScenario';
+import { financialSections, financialCalcRowsFor, FINANCIAL_FIRM_SECTION } from './financialsPlan';
+import { isScenarioMetricKey, isSharedAcrossScenarios, scenarioForMetricKey } from '@/lib/planScenario';
 describe('OPEX & Partner Comp section', () => {
-  it('sits below Tech on Financials only, with three rows and no calculated rows', () => {
+  it('sits below Tech on Financials only, with four rows in order and no calculated rows', () => {
     expect(financialSections('base').map((s) => s.label)).toEqual([...FINANCIAL_SEGMENTS.map((s) => s.label), 'OPEX & Partner Comp']);
     expect(financialSections('ttm').some((s) => s.key === 'firm')).toBe(false);
+    expect(FINANCIAL_FIRM_SECTION.note).toBe('Same in all scenarios.');
     expect(financialRowsFor('firm', 'base').map((r) => [r.key, r.label, r.format, r.quarterly])).toEqual([
-      ['opex-core', 'OPEX: Core', 'currency', 'sum-months'], ['opex-discretionary', 'OPEX: Discretionary', 'currency', 'sum-months'], ['partner-comp', 'Partner Comp', 'currency', 'sum-months']]);
+      ['opex-core', 'OPEX: Core', 'currency', 'sum-months'], ['opex-discretionary', 'OPEX: Discretionary', 'currency', 'sum-months'],
+      ['debt-service', 'Debt Service', 'currency', 'sum-months'], ['partner-comp', 'Partner Comp', 'currency', 'sum-months']]);
     expect(financialRowsFor('firm', 'ttm')).toEqual([]);
     expect(financialCalcRowsFor('firm')).toEqual([]);
     expect(financialCalcRowsFor('tech').length).toBeGreaterThan(0);
   });
-  it('is stored per scenario and never under a unit', () => {
-    expect(isScenarioMetricKey(financialMetricKey('firm', 'partner-comp'))).toBe(true);
-    for (const s of FINANCIAL_SEGMENTS) expect(financialRowsFor(s.key).some((r) => /opex-core|opex-discretionary|partner-comp/.test(r.key))).toBe(false);
+  it('is stored once, as the Conservative row, for every scenario, and never under a unit', () => {
+    for (const row of ['opex-core', 'opex-discretionary', 'debt-service', 'partner-comp']) {
+      const k = financialMetricKey('firm', row);
+      expect(isSharedAcrossScenarios(k)).toBe(true);
+      expect(isScenarioMetricKey(k)).toBe(false);
+      expect(['conservative', 'operating', 'reach'].map((s) => scenarioForMetricKey(k, s as 'reach'))).toEqual(['conservative', 'conservative', 'conservative']);
+    }
+    expect(isSharedAcrossScenarios(financialMetricKey('consolidated', 'total-opex'))).toBe(false);
+    expect(scenarioForMetricKey(financialMetricKey('consolidated', 'total-opex'), 'reach')).toBe('reach');
+    for (const s of FINANCIAL_SEGMENTS) expect(financialRowsFor(s.key).some((r) => /opex-core|opex-discretionary|debt-service|partner-comp/.test(r.key))).toBe(false);
   });
 });

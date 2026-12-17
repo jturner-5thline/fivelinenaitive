@@ -3,7 +3,7 @@ import { ytdRowFor, VISIBLE_ENTRIES, ENTITY_TAB, ENTITY_TAB_KEYS, ENTITY_TAB_LAB
 import { FINANCIAL_YEARS, FINANCIAL_SEGMENTS, financialRowsFor, financialMetricKey, financialPeriods, financialSections, financialSectionLabel, financialCalcRowsFor, YTD_ROW_PREFIX, YTD_CALC_DESCRIPTION, computeTtmSum, computeYtdSum, deriveQuarterValue, linkedSourceLabel, readLinkedSource, LIQUIDITY_CHART_LINK, type FinancialRowDef, type QuarterRule } from '@/components/metrics/dashboards/plans/financialsPlan';
 import { buildPlanMetricKey } from '@/components/metrics/dashboards/plans/plannableWidgetsRegistry';
 import { HEADCOUNT_COMPANY_ID, HEADCOUNT_UNITS, headcountMonthlyTotal, headcountSummary } from '@/lib/monthlyHeadcount';
-import { DEFAULT_PLAN_SCENARIO, isScenarioMetricKey, scenarioForMetricKey, type PlanScenario } from '@/lib/planScenario';
+import { DEFAULT_PLAN_SCENARIO, isScenarioMetricKey, isSharedAcrossScenarios, scenarioForMetricKey, type PlanScenario } from '@/lib/planScenario';
 import type { supabaseForUser } from './supabase';
 
 /** Master Plan tabs that hold a value per scenario; every other tab is Conservative only. */
@@ -27,7 +27,7 @@ export function masterPlanCatalog() {
   };
   // Calculated YTD and TTM sums: read-only, never stored, rejected by writes. Each YTD row sits before its TTM pair.
   const sumRows = (seg: string): CatalogRow[] => financialCalcRowsFor(seg).map(r => ({ key: r.key, label: r.label, format: r.format, metric_key: financialMetricKey(seg, r.key), metric_keys: [], linked_dashboards: [], editable: false, derived: true, source_metric_key: financialMetricKey(seg, r.source), calculation: r.calc === 'ytd' ? YTD_CALC_DESCRIPTION : 'Sum of trailing 12 months (monthly) or 4 quarters (quarterly) of the source row; 2027 onward' }));
-  const financials = { key: 'financials', label: 'Financials', sections: financialSections('base').map(s => ({ key: s.key, label: s.label, rows: [...financialRowsFor(s.key, 'base').map(r => finRow(s.key, r)), ...sumRows(s.key)] })) };
+  const financials = { key: 'financials', label: 'Financials', sections: financialSections('base').map(s => ({ key: s.key, label: s.label, ...(s.note ? { note: s.note, shared_across_scenarios: true } : {}), rows: [...financialRowsFor(s.key, 'base').map(r => finRow(s.key, r)), ...sumRows(s.key)] })) };
   const kpiRows = FINANCIAL_SEGMENTS.map(s => ({ key: s.key, label: s.label, rows: financialRowsFor(s.key, 'ttm').map(r => finRow(s.key, r)) }));
   const sections = VISIBLE_ENTRIES.map(([dk, def]) => ({ key: dk as string, label: ENTITY_TAB_LABELS[dk] ?? def.label, rows: def.widgets.flatMap(w => {
     const linked = VISIBLE_ENTRIES.filter(([, d]) => d.widgets.some(x => x.key === w.key));
@@ -49,11 +49,12 @@ export function normalizeTargetUpdates(updates: Array<{ metric_key: string; peri
     if (!row) throw new Error(`Unknown Master Plan metric: ${u.metric_key}`);
     if (row.linked_source) throw new Error(`${u.metric_key} is a linked read-only row (${row.linked_source.label}) and cannot be written`);
     if (!row.editable) throw new Error(`${u.metric_key} is a calculated row and cannot be written`);
-    if (scenario !== DEFAULT_PLAN_SCENARIO && !isScenarioMetricKey(row.metric_key)) throw new Error(`${u.metric_key} is on a single-plan tab: Operating and Reach apply only to Financials and Sales Dashboard rows`);
+    // Shared rows accept a write from any scenario: it updates the one stored value.
+    if (scenario !== DEFAULT_PLAN_SCENARIO && !isScenarioMetricKey(row.metric_key) && !isSharedAcrossScenarios(row.metric_key)) throw new Error(`${u.metric_key} is on a single-plan tab: Operating and Reach apply only to Financials and Sales Dashboard rows`);
     if (row.quarterly_rule && u.period.includes('Q')) throw new Error(`${u.metric_key} is entered monthly; its quarterly value is calculated from the 3 months`);
     for (const key of row.metric_keys) {
       // Operating/Reach never spill into a linked row on a single-plan tab.
-      if (scenario !== DEFAULT_PLAN_SCENARIO && !isScenarioMetricKey(key)) continue;
+      if (scenario !== DEFAULT_PLAN_SCENARIO && !isScenarioMetricKey(key) && !isSharedAcrossScenarios(key)) continue;
       const id = `${key}|${u.period}`;
       const prev = result.get(id);
       if (prev && prev.value !== u.value) throw new Error(`Conflicting values for linked metric ${key} ${u.period}`);

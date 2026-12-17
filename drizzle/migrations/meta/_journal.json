@@ -995,6 +995,13 @@
       "when": 1797538023438,
       "tag": "0141_master_plan_opex_partner_comp_rows",
       "breakpoints": true
+    },
+    {
+      "idx": 142,
+      "version": "7",
+      "when": 1797538543617,
+      "tag": "0142_master_plan_shared_firm_rows",
+      "breakpoints": true
     }
   ]
 }

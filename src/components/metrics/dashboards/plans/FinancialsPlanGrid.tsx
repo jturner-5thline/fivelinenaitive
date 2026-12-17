@@ -12,7 +12,7 @@ import {
   financialMetricKey, financialPeriods, formatFinancial, parseFinancialInput,
   FINANCIAL_CALC_ROWS, computeTtmSum, computeYtdSum, YTD_CALC_TITLE, deriveQuarterValue, linkedSourceLabel, readLinkedSource, type FinancialRowDef,
 } from './financialsPlan';
-import { DEFAULT_PLAN_SCENARIO, planScenarioLabel, planSaveErrorMessage, readAllPlanRows, type PlanScenario } from '@/lib/planScenario';
+import { DEFAULT_PLAN_SCENARIO, scenarioForMetricKey, planScenarioLabel, planSaveErrorMessage, readAllPlanRows, type PlanScenario } from '@/lib/planScenario';
 
 type Mode = 'monthly' | 'quarterly';
 type GridRow = FinancialRowDef & { source?: string; calc?: 'ttm' | 'ytd' };
@@ -50,15 +50,16 @@ export const FinancialsPlanGrid = forwardRef<FinancialsPlanGridHandle, { canEdit
     if (!company?.id) return;
     const seq = ++loadSeq.current;
     setLoading(true);
-    let data: { metric_key: string; period_month: string | null; target_value: number }[];
+    let data: { metric_key: string; period_month: string | null; target_value: number; scenario: string | null }[];
     try {
       // Paged: three years of four sections is more than one response holds.
       data = await readAllPlanRows((from, to) => supabase
         .from('insights_metric_targets')
-        .select('metric_key, period_month, target_value')
+        .select('metric_key, period_month, target_value, scenario')
         .eq('company_id', company.id)
         .like('metric_key', 'plan:financials:%')
-        .eq('scenario', scenario)
+        // Shared rows (OPEX & Partner Comp) live in the Conservative plan, so every scenario view reads them from there.
+        .in('scenario', Array.from(new Set([DEFAULT_PLAN_SCENARIO, scenario])))
         .gte('period_month', `${FINANCIAL_YEARS[0]}-`)
         .lte('period_month', `${FINANCIAL_YEARS[FINANCIAL_YEARS.length - 1]}-~`)
         .order('id')
@@ -68,6 +69,8 @@ export const FinancialsPlanGrid = forwardRef<FinancialsPlanGridHandle, { canEdit
     setLoading(false);
     const next: Record<string, string> = {};
     for (const r of data) {
+      // Another scenario's cell never lands in the one being edited; shared rows always come from their single stored value.
+      if ((r.scenario ?? DEFAULT_PLAN_SCENARIO) !== scenarioForMetricKey(r.metric_key, scenario)) continue;
       const [, , seg, row] = r.metric_key.split(':');
       if (r.period_month) next[cellId(seg, row, r.period_month)] = String(r.target_value);
     }
@@ -106,7 +109,7 @@ export const FinancialsPlanGrid = forwardRef<FinancialsPlanGridHandle, { canEdit
         else {
           const segLabel = financialSectionLabel(seg);
           const rowLabel = financialRowsFor(seg, part).find((r) => r.key === row)?.label;
-          upserts.push({ company_id: company.id, owner_user_id: user.id, metric_key, metric_label: `Financials · ${segLabel} · ${rowLabel}`, period_month: period, target_value: n, scenario });
+          upserts.push({ company_id: company.id, owner_user_id: user.id, metric_key, metric_label: `Financials · ${segLabel} · ${rowLabel}`, period_month: period, target_value: n, scenario: scenarioForMetricKey(metric_key, scenario) });
         }
       }
       if (upserts.length) {
@@ -114,7 +117,7 @@ export const FinancialsPlanGrid = forwardRef<FinancialsPlanGridHandle, { canEdit
         if (error) throw error;
       }
       for (const d of deletes) {
-        const { error } = await supabase.from('insights_metric_targets').delete().eq('company_id', company.id).eq('metric_key', d.key).eq('period_month', d.period).eq('scenario', scenario);
+        const { error } = await supabase.from('insights_metric_targets').delete().eq('company_id', company.id).eq('metric_key', d.key).eq('period_month', d.period).eq('scenario', scenarioForMetricKey(d.key, scenario));
         if (error) throw error;
       }
       toast.success(part === 'base'
@@ -176,10 +179,13 @@ export const FinancialsPlanGrid = forwardRef<FinancialsPlanGridHandle, { canEdit
                 <Fragment key={seg.key}>
                   <tr className="cursor-pointer" onClick={() => toggleSeg(seg.key)}>
                     <td colSpan={1 + periods.length} className={SHEET_GROUP_TD}>
-                      <button type="button" aria-expanded={expanded.has(seg.key)} className="inline-flex items-center gap-1.5 uppercase hover:text-primary/80">
-                        <ChevronRight className={cn('h-3.5 w-3.5 transition-transform', expanded.has(seg.key) && 'rotate-90')} />
-                        {seg.label}
-                      </button>
+                      <div>
+                        <button type="button" aria-expanded={expanded.has(seg.key)} className="inline-flex items-center gap-1.5 uppercase hover:text-primary/80">
+                          <ChevronRight className={cn('h-3.5 w-3.5 transition-transform', expanded.has(seg.key) && 'rotate-90')} />
+                          {seg.label}
+                        </button>
+                        {seg.note && <span className="block pl-5 text-[10px] font-normal normal-case tracking-normal leading-tight text-muted-foreground">{seg.note}</span>}
+                      </div>
                     </td>
                   </tr>
                   {expanded.has(seg.key) && gridRows(seg.key, part).map((row, ri) => {
