@@ -55,23 +55,25 @@ describe('Master Plan opening tab', () => {
     rerender(view(true));
     await waitFor(() => expect(screen.getByRole('textbox', { name: 'Financial plan value' })).toBeInTheDocument());
   });
-  it('gives Financials and Sales Dashboard their own scenario toggle, both starting on Conservative', async () => {
+  it('gives Financials and Sales Dashboard their own scenario toggle, both starting on Operating', async () => {
     const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
     render(<QueryClientProvider client={client}><MasterPlanDialog open onOpenChange={vi.fn()} /></QueryClientProvider>);
     const checked = (group: string) => screen.getByRole('radiogroup', { name: group }).querySelector('[aria-checked="true"]')?.textContent;
-    expect(checked('Financials plan scenario')).toBe('Conservative');
-    expect(screen.getByRole('textbox', { name: 'Financial plan value' })).toHaveAttribute('data-scenario', 'conservative');
-    fireEvent.click(screen.getByRole('radio', { name: 'Operating' }));
+    expect(checked('Financials plan scenario')).toBe('Operating');
+    expect(screen.queryByRole('radio', { name: /^Conservative$/ })).toBeNull();
+    expect(screen.getAllByRole('radio')).toHaveLength(2);
     expect(screen.getByRole('textbox', { name: 'Financial plan value' })).toHaveAttribute('data-scenario', 'operating');
+    fireEvent.click(screen.getByRole('radio', { name: 'Reach' }));
+    expect(screen.getByRole('textbox', { name: 'Financial plan value' })).toHaveAttribute('data-scenario', 'reach');
     // The tab headers name the plan being edited, and Sales Dashboard is untouched by the Financials switch.
-    expect(screen.getByRole('tab', { name: /^Financials/ })).toHaveTextContent('Operating');
-    expect(screen.getByRole('tab', { name: /^Sales Dashboard/ })).toHaveTextContent('Conservative');
+    expect(screen.getByRole('tab', { name: /^Financials/ })).toHaveTextContent('Reach');
+    expect(screen.getByRole('tab', { name: /^Sales Dashboard/ })).toHaveTextContent('Operating');
     fireEvent.mouseDown(screen.getByRole('tab', { name: /^Sales Dashboard/ }), { button: 0, ctrlKey: false });
-    await waitFor(() => expect(checked('Sales Dashboard plan scenario')).toBe('Conservative'));
+    await waitFor(() => expect(checked('Sales Dashboard plan scenario')).toBe('Operating'));
     fireEvent.click(screen.getByRole('radio', { name: 'Reach' }));
     await waitFor(() => expect(checked('Sales Dashboard plan scenario')).toBe('Reach'));
     fireEvent.mouseDown(screen.getByRole('tab', { name: /^Financials/ }), { button: 0, ctrlKey: false });
-    await waitFor(() => expect(checked('Financials plan scenario')).toBe('Operating'));
+    await waitFor(() => expect(checked('Financials plan scenario')).toBe('Reach'));
     // Tabs without scenarios show no toggle.
     fireEvent.mouseDown(screen.getByRole('tab', { name: 'KPIs & Metrics' }), { button: 0, ctrlKey: false });
     await waitFor(() => expect(screen.queryByRole('radiogroup')).toBeNull());

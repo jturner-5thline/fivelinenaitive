@@ -58,7 +58,7 @@ export const FinancialsPlanGrid = forwardRef<FinancialsPlanGridHandle, { canEdit
         .select('metric_key, period_month, target_value, scenario')
         .eq('company_id', company.id)
         .like('metric_key', 'plan:financials:%')
-        // Shared rows (OPEX & Partner Comp) live in the Conservative plan, so every scenario view reads them from there.
+        // Shared rows (OPEX & Partner Comp) live in the Operating plan, so every scenario view reads them from there.
         .in('scenario', Array.from(new Set([DEFAULT_PLAN_SCENARIO, scenario])))
         .gte('period_month', `${FINANCIAL_YEARS[0]}-`)
         .lte('period_month', `${FINANCIAL_YEARS[FINANCIAL_YEARS.length - 1]}-~`)

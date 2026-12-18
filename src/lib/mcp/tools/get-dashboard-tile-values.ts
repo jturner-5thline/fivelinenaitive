@@ -107,11 +107,11 @@ async function salesDashboardV2(sb: AnySupabase, companyId: string, p: ResolvedP
   ];
 
   // ---- Sales Model table (Forecast / Actuals / Variance) ----
-  // Same paged Conservative read as the dashboard's useMasterPlanMonthly.
+  // Same paged Operating read as the dashboard's useMasterPlanMonthly.
   const planRows = await readAllPlanRows<{ metric_key: string; period_month: string | null; target_value: number }>((from, to) =>
     sb.from("insights_metric_targets").select("metric_key, period_month, target_value")
       .or("metric_key.like.plan:sales-dashboard-v2:%,metric_key.like.plan:consolidated-debt-pipeline:%")
-      .eq("company_id", companyId).eq("scenario", "conservative").order("id").range(from, to));
+      .eq("company_id", companyId).eq("scenario", "operating").order("id").range(from, to));
   const master = mergeMasterPlanRows((planRows ?? []) as Array<{ metric_key: string; period_month: string | null; target_value: number }>, new Set(MASTER_PLAN_KEYS));
   const live: Partial<Record<MetricKey, Record<string, number>>> = {
     salesCalls: countByMonth(debtCalls.map((e) => e.start as string)),

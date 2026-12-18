@@ -6,7 +6,7 @@ export default defineTool({
   name: "get_metric_targets",
   title: "Get Insights plan targets and manual metric inputs",
   description:
-    "Return the Conservative Master Plan targets (the default plan every dashboard compares against; read Operating or Reach with get_master_plan) (insights_metric_targets: metric key/label, month, target value, notes) and the manually entered metric values (metric_manual_inputs) that the Insights 'Performance to Plan' and 'Variance' widgets compare actuals against. Filter by metric_key and/or a month range (YYYY-MM).",
+    "Return the Operating Master Plan targets (the default plan every dashboard compares against; read Operating or Reach with get_master_plan) (insights_metric_targets: metric key/label, month, target value, notes) and the manually entered metric values (metric_manual_inputs) that the Insights 'Performance to Plan' and 'Variance' widgets compare actuals against. Filter by metric_key and/or a month range (YYYY-MM).",
   inputSchema: {
     metric_key: z.string().trim().max(120).optional(),
     month_from: z.string().trim().max(7).optional().describe("Inclusive lower bound, format YYYY-MM."),
@@ -21,7 +21,7 @@ export default defineTool({
     let targets = sb
       .from("insights_metric_targets")
       .select("id, metric_key, metric_label, period_month, target_value, notes, updated_at")
-      .eq("scenario", "conservative")
+      .eq("scenario", "operating")
       .order("period_month", { ascending: true })
       .limit(1000);
     let manual = sb

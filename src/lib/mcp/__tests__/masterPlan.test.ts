@@ -87,8 +87,8 @@ describe('Master Plan tool safety', () => {
     const hc = { select: vi.fn().mockReturnThis(), eq: vi.fn().mockReturnThis(), gte: vi.fn().mockReturnThis(), lt: vi.fn().mockResolvedValue({ data: [], error: null }) };
     const sb = { auth: { getUser: user }, from: vi.fn((table: string) => table === 'insights_metric_targets' ? targets : table === 'monthly_entity_headcount' ? hc : { select: () => ({ eq: () => ({ eq: () => ({ maybeSingle: member }) }) }) }) } as unknown as ReturnType<typeof supabaseForUser>;
     vi.mocked(supabaseForUser).mockReturnValue(sb);
-    const result = await readTool.handler({ tab: 'financials', year: 2027, period_type: 'monthly', scenario: 'conservative' }, ctx);
-    expect(targets.in).toHaveBeenCalledWith('scenario', ['conservative']);
+    const result = await readTool.handler({ tab: 'financials', year: 2027, period_type: 'monthly', scenario: 'operating' }, ctx);
+    expect(targets.in).toHaveBeenCalledWith('scenario', ['operating']);
     expect(ranges.mock.calls).toEqual([[0, 499], [500, 999]]);
     if (!result || typeof result !== 'object' || !('tabs' in result)) throw new Error('Expected Master Plan tabs');
     const tabs = result.tabs as ReturnType<typeof buildMasterPlan>['tabs'];
@@ -100,16 +100,16 @@ describe('Master Plan tool safety', () => {
     expect(targetTool.inputSchema.confirm.parse(undefined)).toBe(false);
   });
   it('requires explicit confirmation before a real write', async () => {
-    expect(await targetTool.handler({ updates: [target], dry_run: false, confirm: false, change_reason: undefined, scenario: 'conservative' }, ctx)).toMatchObject({ isError: true });
+    expect(await targetTool.handler({ updates: [target], dry_run: false, confirm: false, change_reason: undefined, scenario: 'operating' }, ctx)).toMatchObject({ isError: true });
     expect(rpc).not.toHaveBeenCalled();
   });
   it('forwards canonical labels, dates and nulls into one atomic RPC', async () => {
-    await targetTool.handler({ updates: [{ ...target, value: null }], dry_run: true, confirm: false, change_reason: 'Preview', scenario: 'conservative' }, ctx);
-    expect(rpc).toHaveBeenCalledWith('mcp_write_master_plan', { p_kind: 'targets', p_updates: [{ ...target, value: null, metric_label: 'Financials · FinServ · Revenue' }], p_dry_run: true, p_confirm: false, p_reason: 'Preview', p_scenario: 'conservative' });
+    await targetTool.handler({ updates: [{ ...target, value: null }], dry_run: true, confirm: false, change_reason: 'Preview', scenario: 'operating' }, ctx);
+    expect(rpc).toHaveBeenCalledWith('mcp_write_master_plan', { p_kind: 'targets', p_updates: [{ ...target, value: null, metric_label: 'Financials · FinServ · Revenue' }], p_dry_run: true, p_confirm: false, p_reason: 'Preview', p_scenario: 'operating' });
   });
   it('rejects anonymous calls before any client or data access', async () => {
     vi.mocked(requireAuth).mockReturnValueOnce({ content: [], isError: true });
-    await readTool.handler({ tab: undefined, year: undefined, period_type: 'both', scenario: 'conservative' }, ctx);
+    await readTool.handler({ tab: undefined, year: undefined, period_type: 'both', scenario: 'operating' }, ctx);
     expect(supabaseForUser).not.toHaveBeenCalled();
   });
   it('rejects other-workspace callers, including allowlisted emails', async () => {
@@ -124,7 +124,7 @@ describe('Master Plan tool safety', () => {
   });
   it('does not conceal database failures', async () => {
     rpc.mockResolvedValueOnce({ data: null, error: { message: 'Audit insert denied' } });
-    expect(await targetTool.handler({ updates: [target], dry_run: false, confirm: true, change_reason: undefined, scenario: 'conservative' }, ctx)).toEqual({ isError: true, message: 'Audit insert denied' });
+    expect(await targetTool.handler({ updates: [target], dry_run: false, confirm: true, change_reason: undefined, scenario: 'operating' }, ctx)).toEqual({ isError: true, message: 'Audit insert denied' });
   });
   it('preserves monthly headcount null clears and rejects duplicate cells', async () => {
     const input = { updates: [{ realm_id: HEADCOUNT_UNITS[0].realmId, month: '2027-02', value: null }], dry_run: true, confirm: false, change_reason: undefined };
@@ -195,77 +195,79 @@ describe('plan scenarios', () => {
   const cfo = 'plan:financials:finserv:cashflow-from-ops';
   const perHead = 'plan:financials:finserv:ttm-revenue-per-head';
   const saved = [
-    { metric_key: rev, period_month: '2027-01', target_value: 100, scenario: 'conservative' },
-    { metric_key: rev, period_month: '2027-02', target_value: 50, scenario: 'conservative' },
-    { metric_key: rev, period_month: '2027-01', target_value: 900, scenario: 'operating' },
-    { metric_key: cfo, period_month: '2027-01', target_value: 10, scenario: 'conservative' },
-    { metric_key: cfo, period_month: '2027-02', target_value: 20, scenario: 'conservative' },
-    { metric_key: cfo, period_month: '2027-03', target_value: 7, scenario: 'operating' },
-    { metric_key: perHead, period_month: '2027-01', target_value: 42, scenario: 'conservative' },
-    { metric_key: 'plan:consolidated-debt-pipeline:deals-signed', period_month: '2027-01', target_value: 3, scenario: 'conservative' },
+    { metric_key: rev, period_month: '2027-01', target_value: 100, scenario: 'operating' },
+    { metric_key: rev, period_month: '2027-02', target_value: 50, scenario: 'operating' },
+    { metric_key: rev, period_month: '2027-01', target_value: 900, scenario: 'reach' },
+    { metric_key: cfo, period_month: '2027-01', target_value: 10, scenario: 'operating' },
+    { metric_key: cfo, period_month: '2027-02', target_value: 20, scenario: 'operating' },
+    { metric_key: cfo, period_month: '2027-03', target_value: 7, scenario: 'reach' },
+    { metric_key: perHead, period_month: '2027-01', target_value: 42, scenario: 'operating' },
+    { metric_key: 'plan:consolidated-debt-pipeline:deals-signed', period_month: '2027-01', target_value: 3, scenario: 'operating' },
     { metric_key: 'plan:consolidated-debt-pipeline:deals-signed', period_month: '2027-01', target_value: 8, scenario: 'reach' },
   ];
   const cell = (plan: ReturnType<typeof buildMasterPlan>, tab: string, key: string, period: string) =>
     plan.tabs.find(t => t.key === tab)!.sections.flatMap(s => s.key === 'finserv' || tab !== 'financials' && tab !== 'entity-metrics' ? s.rows : []).find(r => r.key === key)!.cells.find(c => c.period === period)!.value;
-  it('defaults to Conservative and treats untagged rows as Conservative', () => {
+  it('defaults to Operating and treats untagged rows as Operating', () => {
     const plan = buildMasterPlan(saved, [], 2027, 'both');
-    expect(plan.scenario).toBe('conservative');
+    expect(plan.scenario).toBe('operating');
     expect(plan.scenario_tabs).toEqual(['financials', 'sales-dashboard']);
     expect(cell(plan, 'financials', 'revenue', '2027-01')).toBe(100);
     expect(cell(plan, 'sales-dashboard', 'deals-signed', '2027-01')).toBe(3);
     expect(cell(buildMasterPlan([{ metric_key: rev, period_month: '2027-01', target_value: 5 }], [], 2027, 'monthly'), 'financials', 'revenue', '2027-01')).toBe(5);
   });
   it('shows only the requested scenario on Financials and Sales Dashboard, and blanks where it has nothing', () => {
-    const op = buildMasterPlan(saved, [], 2027, 'both', undefined, 'operating');
-    expect(op.scenario).toBe('operating');
+    const op = buildMasterPlan(saved, [], 2027, 'both', undefined, 'reach');
+    expect(op.scenario).toBe('reach');
     expect(cell(op, 'financials', 'revenue', '2027-01')).toBe(900);
     expect(cell(op, 'financials', 'revenue', '2027-02')).toBeNull();
-    expect(cell(op, 'sales-dashboard', 'deals-signed', '2027-01')).toBeNull();
+    expect(cell(op, 'sales-dashboard', 'deals-signed', '2027-01')).toBe(8);
     const reach = buildMasterPlan(saved, [], 2027, 'both', undefined, 'reach');
-    expect(cell(reach, 'financials', 'revenue', '2027-01')).toBeNull();
+    expect(cell(reach, 'financials', 'revenue', '2027-01')).toBe(900);
     expect(cell(reach, 'sales-dashboard', 'deals-signed', '2027-01')).toBe(8);
   });
   it('calculates TTM sums and quarterly Cashflow from Ops within one scenario only', () => {
     const cons = buildMasterPlan(saved, [], 2027, 'both');
-    const op = buildMasterPlan(saved, [], 2027, 'both', undefined, 'operating');
+    const op = buildMasterPlan(saved, [], 2027, 'both', undefined, 'reach');
     expect(cell(cons, 'financials', 'ttm-sum-revenue', '2027-02')).toBe(150);
     expect(cell(op, 'financials', 'ttm-sum-revenue', '2027-02')).toBe(900);
     expect(cell(cons, 'financials', 'cashflow-from-ops', '2027-Q1')).toBe(30);
     expect(cell(op, 'financials', 'cashflow-from-ops', '2027-Q1')).toBe(7);
-    expect(cell(buildMasterPlan(saved, [], 2027, 'both', undefined, 'reach'), 'financials', 'cashflow-from-ops', '2027-Q1')).toBeNull();
+    expect(cell(buildMasterPlan(saved, [], 2027, 'both', undefined, 'reach'), 'financials', 'cashflow-from-ops', '2027-Q2')).toBeNull();
   });
   it('keeps the other tabs on a single plan and Ending Cash Balance linked and blank in every scenario', () => {
-    for (const sc of ['conservative', 'operating', 'reach'] as const) {
+    for (const sc of ['operating', 'reach'] as const) {
       const plan = buildMasterPlan(saved, [], 2027, 'both', undefined, sc);
       expect(cell(plan, 'entity-metrics', 'ttm-revenue-per-head', '2027-01')).toBe(42);
-      expect(plan.tabs.map(t => [t.key, t.has_scenarios, t.scenario])).toEqual([['financials', true, sc], ['entity-metrics', false, 'conservative'], ['headcount', false, 'conservative'], ['sales-dashboard', true, sc], ['sales-bd-roi', false, 'conservative']]);
+      expect(plan.tabs.map(t => [t.key, t.has_scenarios, t.scenario])).toEqual([['financials', true, sc], ['entity-metrics', false, 'operating'], ['headcount', false, 'operating'], ['sales-dashboard', true, sc], ['sales-bd-roi', false, 'operating']]);
       const ecb = plan.tabs[0].sections[1].rows.find(r => r.key === 'ending-cash-balance')!;
       expect(ecb.editable).toBe(false);
       expect(ecb.cells.every(c => c.value === null && c.editable === false)).toBe(true);
     }
   });
-  it('accepts Operating and Reach writes only for Financials and Sales Dashboard rows', async () => {
-    expect(normalizeTargetUpdates([target], 'operating').map(u => u.metric_key)).toEqual([rev]);
+  it('accepts Reach writes only for Financials and Sales Dashboard rows', async () => {
+    expect(normalizeTargetUpdates([target], 'reach').map(u => u.metric_key)).toEqual([rev]);
     expect(normalizeTargetUpdates([{ metric_key: 'plan:consolidated-debt-pipeline:deals-signed', period: '2027-01', value: 2 }], 'reach')).toHaveLength(1);
-    expect(() => normalizeTargetUpdates([{ metric_key: perHead, period: '2027-01', value: 2 }], 'operating')).toThrow('single-plan tab');
+    expect(() => normalizeTargetUpdates([{ metric_key: perHead, period: '2027-01', value: 2 }], 'reach')).toThrow('single-plan tab');
     expect(() => normalizeTargetUpdates([{ metric_key: 'plan:sales-bd-roi:ttm-cost', period: '2027-01', value: 2 }], 'reach')).toThrow('single-plan tab');
     expect(normalizeTargetUpdates([{ metric_key: perHead, period: '2027-01', value: 2 }])).toHaveLength(1);
-    expect(await targetTool.handler({ updates: [{ metric_key: perHead, period: '2027-01', value: 2 }], dry_run: true, confirm: false, change_reason: undefined, scenario: 'operating' }, ctx)).toMatchObject({ isError: true });
+    expect(await targetTool.handler({ updates: [{ metric_key: perHead, period: '2027-01', value: 2 }], dry_run: true, confirm: false, change_reason: undefined, scenario: 'reach' }, ctx)).toMatchObject({ isError: true });
     expect(rpc).not.toHaveBeenCalled();
-    await targetTool.handler({ updates: [target], dry_run: true, confirm: false, change_reason: undefined, scenario: 'operating' }, ctx);
-    expect(rpc).toHaveBeenCalledWith('mcp_write_master_plan', expect.objectContaining({ p_scenario: 'operating', p_kind: 'targets' }));
+    await targetTool.handler({ updates: [target], dry_run: true, confirm: false, change_reason: undefined, scenario: 'reach' }, ctx);
+    expect(rpc).toHaveBeenCalledWith('mcp_write_master_plan', expect.objectContaining({ p_scenario: 'reach', p_kind: 'targets' }));
   });
-  it('defaults the scenario to Conservative on both tools', () => {
-    expect(readTool.inputSchema.scenario.parse(undefined)).toBe('conservative');
-    expect(targetTool.inputSchema.scenario.parse(undefined)).toBe('conservative');
+  it('defaults the scenario to Operating on both tools', () => {
+    expect(readTool.inputSchema.scenario.parse(undefined)).toBe('operating');
+    expect(targetTool.inputSchema.scenario.parse(undefined)).toBe('operating');
     expect(targetTool.inputSchema.scenario.safeParse('aggressive').success).toBe(false);
+    expect(targetTool.inputSchema.scenario.safeParse('conservative').success).toBe(false);
+    expect(readTool.inputSchema.scenario.safeParse('conservative').success).toBe(false);
   });
 });
 
 describe('calculated YTD rows', () => {
   const rev = 'plan:financials:debt:revenue'; const cfo = 'plan:financials:debt:cashflow-from-ops'; const ds = 'plan:consolidated-debt-pipeline:deals-signed';
-  const t = (metric_key: string, period_month: string, target_value: number, scenario = 'conservative') => ({ metric_key, period_month, target_value, scenario });
-  const saved = [t(rev, '2027-01', 100), t(rev, '2027-02', 50), t(rev, '2027-03', 25), t(rev, '2027-05', 5), t(rev, '2028-01', 7), t(rev, '2027-01', 900, 'operating'), t(cfo, '2027-02', 20), t(ds, '2027-01', 3), t(ds, '2027-04', 2), t(ds, '2027-02', 9, 'reach')];
+  const t = (metric_key: string, period_month: string, target_value: number, scenario = 'operating') => ({ metric_key, period_month, target_value, scenario });
+  const saved = [t(rev, '2027-01', 100), t(rev, '2027-02', 50), t(rev, '2027-03', 25), t(rev, '2027-05', 5), t(rev, '2028-01', 7), t(rev, '2027-01', 900, 'reach'), t(cfo, '2027-02', 20), t(ds, '2027-01', 3), t(ds, '2027-04', 2), t(ds, '2027-02', 9, 'reach')];
   const row = (plan: ReturnType<typeof buildMasterPlan>, tab: string, section: string, key: string) => plan.tabs.find(x => x.key === tab)!.sections.find(s => s.key === section)!.rows.find(r => r.key === key)!;
   const val = (plan: ReturnType<typeof buildMasterPlan>, tab: string, section: string, key: string, period: string) => row(plan, tab, section, key).cells.find(c => c.period === period)!.value;
   it('pairs each Financials YTD row directly before its TTM row, with YTD Cashflow from Ops last, in all four sections', () => {
@@ -305,16 +307,16 @@ describe('calculated YTD rows', () => {
     expect(row(plan, 'financials', 'debt', 'ytd-sum-revenue').cells[0]).toMatchObject({ editable: false, derived: true });
   });
   it('calculates within the requested scenario only', () => {
-    const op = buildMasterPlan(saved, [], 2027, 'both', undefined, 'operating');
+    const op = buildMasterPlan(saved, [], 2027, 'both', undefined, 'reach');
     expect(val(op, 'financials', 'debt', 'ytd-sum-revenue', '2027-03')).toBe(900);
-    expect(val(op, 'sales-dashboard', 'consolidated-debt-pipeline', 'ytd-sum-deals-signed', '2027-12')).toBeNull();
+    expect(val(op, 'sales-dashboard', 'consolidated-debt-pipeline', 'ytd-sum-deals-signed', '2027-12')).toBe(9);
     const reach = buildMasterPlan(saved, [], 2027, 'both', undefined, 'reach');
-    expect(val(reach, 'financials', 'debt', 'ytd-sum-revenue', '2027-12')).toBeNull();
+    expect(val(reach, 'financials', 'debt', 'ytd-sum-revenue', '2027-12')).toBe(900);
     expect(val(reach, 'sales-dashboard', 'consolidated-debt-pipeline', 'ytd-sum-deals-signed', '2027-12')).toBe(9);
   });
   it('rejects writes to every ytd-sum-* key as a calculated row', () => {
     for (const metric_key of ['plan:financials:debt:ytd-sum-revenue', 'plan:financials:tech:ytd-sum-cashflow-from-ops', 'plan:consolidated-debt-pipeline:ytd-sum-deals-signed', 'plan:finserv-financial-metrics:ytd-sum-new-clients'])
-      for (const scenario of ['conservative', 'operating'] as const)
+      for (const scenario of ['operating', 'reach'] as const)
         expect(() => normalizeTargetUpdates([{ metric_key, period: '2027-01', value: 1 }], scenario)).toThrow(/calculated row/);
     expect(() => normalizeTargetUpdates([{ metric_key: 'plan:consolidated-debt-pipeline:ytd-sum-active-deals', period: '2027-01', value: 1 }])).toThrow(/Unknown/);
   });
@@ -324,11 +326,11 @@ describe('calculated YTD rows', () => {
 describe('OPEX & Partner Comp (firm-level section, same in all scenarios)', () => {
   const key = (r: string) => `plan:financials:firm:${r}`;
   const core = key('opex-core'); const disc = key('opex-discretionary'); const debt = key('debt-service'); const comp = key('partner-comp');
-  const t = (metric_key: string, period_month: string, target_value: number, scenario = 'conservative') => ({ metric_key, period_month, target_value, scenario });
-  // The stray Operating row for a shared key must never be shown: only the single stored (Conservative) value counts.
-  const saved = [t(core, '2027-01', 100), t(core, '2027-02', 50), t(core, '2027-03', 25), t(debt, '2027-04', 40), t(core, '2027-01', 900, 'operating'), t('plan:financials:consolidated:total-opex', '2027-01', 7000), t('plan:financials:consolidated:total-opex', '2027-01', 8000, 'operating')];
-  type Sc = 'conservative' | 'operating' | 'reach';
-  const fin = (scenario: Sc = 'conservative') => buildMasterPlan(saved, [], 2027, 'both', undefined, scenario).tabs.find(x => x.key === 'financials')!;
+  const t = (metric_key: string, period_month: string, target_value: number, scenario = 'operating') => ({ metric_key, period_month, target_value, scenario });
+  // The stray Reach row for a shared key must never be shown: only the single stored (Operating) value counts.
+  const saved = [t(core, '2027-01', 100), t(core, '2027-02', 50), t(core, '2027-03', 25), t(debt, '2027-04', 40), t(core, '2027-01', 900, 'reach'), t('plan:financials:consolidated:total-opex', '2027-01', 7000), t('plan:financials:consolidated:total-opex', '2027-01', 8000, 'reach')];
+  type Sc = 'operating' | 'reach';
+  const fin = (scenario: Sc = 'operating') => buildMasterPlan(saved, [], 2027, 'both', undefined, scenario).tabs.find(x => x.key === 'financials')!;
   const firm = (scenario: Sc) => fin(scenario).sections.find(s => s.key === 'firm')!;
   const cell = (scenario: Sc, k: string, period: string) => firm(scenario).rows.find(r => r.key === k)!.cells.find(c => c.period === period)!;
 
@@ -352,10 +354,10 @@ describe('OPEX & Partner Comp (firm-level section, same in all scenarios)', () =
     }
   });
   it('months are entered, quarters are the sum of their months, and nothing rolls into other rows', () => {
-    expect(cell('conservative', 'opex-core', '2027-02')).toMatchObject({ value: 50, editable: true });
-    expect(cell('conservative', 'opex-core', '2027-Q1')).toMatchObject({ value: 175, editable: false, derived: true });
-    expect(cell('conservative', 'opex-core', '2027-Q2').value).toBeNull();
-    expect(cell('conservative', 'debt-service', '2027-Q2').value).toBe(40);
+    expect(cell('operating', 'opex-core', '2027-02')).toMatchObject({ value: 50, editable: true });
+    expect(cell('operating', 'opex-core', '2027-Q1')).toMatchObject({ value: 175, editable: false, derived: true });
+    expect(cell('operating', 'opex-core', '2027-Q2').value).toBeNull();
+    expect(cell('operating', 'debt-service', '2027-Q2').value).toBe(40);
     const cons = fin().sections.find(s => s.key === 'consolidated')!;
     const at = (k: string, period: string) => cons.rows.find(r => r.key === k)!.cells.find(c => c.period === period)!.value;
     expect(at('total-opex', '2027-01')).toBe(7000);
@@ -366,22 +368,21 @@ describe('OPEX & Partner Comp (firm-level section, same in all scenarios)', () =
   });
   it('returns identical values whichever scenario is requested, while unit rows stay per scenario', () => {
     const values = (sc: Sc) => firm(sc).rows.map(r => r.cells.map(c => c.value));
-    expect(values('operating')).toEqual(values('conservative'));
-    expect(values('reach')).toEqual(values('conservative'));
-    expect(cell('operating', 'opex-core', '2027-01').value).toBe(100);
+    expect(values('reach')).toEqual(values('operating'));
+    expect(cell('reach', 'opex-core', '2027-01').value).toBe(100);
     expect(cell('reach', 'opex-core', '2027-Q1').value).toBe(175);
     const opex = (sc: Sc) => fin(sc).sections.find(s => s.key === 'consolidated')!.rows.find(r => r.key === 'total-opex')!.cells.find(c => c.period === '2027-01')!.value;
-    expect([opex('conservative'), opex('operating'), opex('reach')]).toEqual([7000, 8000, null]);
+    expect([opex('operating'), opex('reach')]).toEqual([7000, 8000]);
   });
   it('accepts monthly writes to all four keys under any scenario and refuses quarterly, calculated and misplaced keys', () => {
-    for (const sc of ['conservative', 'operating', 'reach'] as const)
+    for (const sc of ['operating', 'reach'] as const)
       expect(normalizeTargetUpdates([{ metric_key: debt, period: '2027-01', value: 5 }, { metric_key: disc, period: '2027-02', value: null }, { metric_key: core, period: '2027-03', value: 1 }, { metric_key: comp, period: '2027-04', value: 2 }], sc)).toEqual([
         { metric_key: debt, metric_label: 'Financials · OPEX & Partner Comp · Debt Service', period: '2027-01', value: 5 },
         { metric_key: disc, metric_label: 'Financials · OPEX & Partner Comp · OPEX: Discretionary', period: '2027-02', value: null },
         { metric_key: core, metric_label: 'Financials · OPEX & Partner Comp · OPEX: Core', period: '2027-03', value: 1 },
         { metric_key: comp, metric_label: 'Financials · OPEX & Partner Comp · Partner Comp', period: '2027-04', value: 2 }]);
     expect(() => normalizeTargetUpdates([{ metric_key: debt, period: '2027-Q1', value: 5 }])).toThrow(/entered monthly/);
-    expect(() => normalizeTargetUpdates([{ metric_key: 'plan:financials:finserv:ttm-revenue-per-head', period: '2027-01', value: 5 }], 'operating')).toThrow(/single-plan tab/);
+    expect(() => normalizeTargetUpdates([{ metric_key: 'plan:financials:finserv:ttm-revenue-per-head', period: '2027-01', value: 5 }], 'reach')).toThrow(/single-plan tab/);
     for (const bad of ['plan:financials:firm:ytd-sum-debt-service', 'plan:financials:firm:ttm-sum-opex-core', 'plan:financials:firm:revenue', 'plan:financials:consolidated:debt-service', 'plan:financials:debt:partner-comp'])
       expect(() => normalizeTargetUpdates([{ metric_key: bad, period: '2027-01', value: 1 }])).toThrow(/Unknown Master Plan metric/);
   });

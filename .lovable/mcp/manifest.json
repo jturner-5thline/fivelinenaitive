@@ -12,7 +12,7 @@
   "mcp": {
     "server": {
       "name": "naitive",
-      "version": "0.10.2",
+      "version": "0.10.3",
       "title": "naitive"
     },
     "tools": [
@@ -2906,7 +2906,7 @@
       {
         "name": "get_master_plan",
         "title": "Read the complete Master Plan spreadsheet",
-        "description": "Rows with unit=\"months\" (Debt Advisory Conversion Timing) hold month values. Read saved Financials, KPIs & Metrics, Sales Dashboard, Sales & BD ROI and Headcount cells, exact row titles, linked metric keys, formats, monthly and quarterly columns. Row titles are code-defined and read-only; quarterly headcount and totals are derived. Financials Cashflow from Ops is entered monthly (quarter = sum of its months); Ending Cash Balance is linked/read-only (quarter = last month), blank until its source is connected. Financials ends with one firm-level section, OPEX & Partner Comp (section key firm, shared_across_scenarios true; metric keys plan:financials:firm:opex-core, plan:financials:firm:opex-discretionary, plan:financials:firm:debt-service, plan:financials:firm:partner-comp): one set of values stored once for the firm and returned identically for every scenario, entered monthly, quarter = sum of its months, no YTD or TTM rows, not part of any unit section and not rolled into any other row. Financials and Sales Dashboard hold three separate plans: pass scenario = conservative (default), operating or reach; the response returns scenario, and each tab reports has_scenarios and the scenario it shows. KPIs & Metrics, Headcount and Sales & BD ROI are a single plan and ignore scenario. Operating and Reach start blank; derived rows (TTM sums, YTD sums, quarterly Cashflow from Ops) are calculated within the requested scenario only. YTD rows (key ytd-sum-<source row key>; Financials: revenue, gross margin, operating expenses, total expenses, net operating income, cashflow from ops in every section; Sales Dashboard: the Debt Advisory flow rows and FinServ New Clients) are read-only and never stored: editable false, derived true, with source_metric_key and calculation; each cell sums the entered months of the source row from January of that year through that month or through the last month of the quarter, and is null when none are entered. 5th Line workspace only; unsaved browser drafts are not available.",
+        "description": "Rows with unit=\"months\" (Debt Advisory Conversion Timing) hold month values. Read saved Financials, KPIs & Metrics, Sales Dashboard, Sales & BD ROI and Headcount cells, exact row titles, linked metric keys, formats, monthly and quarterly columns. Row titles are code-defined and read-only; quarterly headcount and totals are derived. Financials Cashflow from Ops is entered monthly (quarter = sum of its months); Ending Cash Balance is linked/read-only (quarter = last month), blank until its source is connected. Financials ends with one firm-level section, OPEX & Partner Comp (section key firm, shared_across_scenarios true; metric keys plan:financials:firm:opex-core, plan:financials:firm:opex-discretionary, plan:financials:firm:debt-service, plan:financials:firm:partner-comp): one set of values stored once for the firm and returned identically for every scenario, entered monthly, quarter = sum of its months, no YTD or TTM rows, not part of any unit section and not rolled into any other row. Financials and Sales Dashboard hold two separate plans: pass scenario = operating (default) or reach; the response returns scenario, and each tab reports has_scenarios and the scenario it shows. KPIs & Metrics, Headcount and Sales & BD ROI are a single plan and ignore scenario. Former Conservative figures are now Operating; Reach remains separate; derived rows (TTM sums, YTD sums, quarterly Cashflow from Ops) are calculated within the requested scenario only. YTD rows (key ytd-sum-<source row key>; Financials: revenue, gross margin, operating expenses, total expenses, net operating income, cashflow from ops in every section; Sales Dashboard: the Debt Advisory flow rows and FinServ New Clients) are read-only and never stored: editable false, derived true, with source_metric_key and calculation; each cell sums the entered months of the source row from January of that year through that month or through the last month of the quarter, and is null when none are entered. 5th Line workspace only; unsaved browser drafts are not available.",
         "annotations": {
           "readOnlyHint": true,
           "idempotentHint": true,
@@ -2935,12 +2935,11 @@
             "scenario": {
               "type": "string",
               "enum": [
-                "conservative",
                 "operating",
                 "reach"
               ],
-              "default": "conservative",
-              "description": "Plan scenario for the Financials and Sales Dashboard tabs: conservative (default), operating or reach. Other tabs ignore it."
+              "default": "operating",
+              "description": "Plan scenario for the Financials and Sales Dashboard tabs: operating (default) or reach. Other tabs ignore it."
             }
           },
           "additionalProperties": false,
@@ -2951,7 +2950,7 @@
       {
         "name": "upsert_master_plan_targets",
         "title": "Update Master Plan Financials and metric cells",
-        "description": "Preview or save up to 500 Financials/KPI monthly or quarterly cells. Discover exact metric_key values with get_master_plan. Linked KPI rows update together as in the UI; null clears a cell. Percent values are percentage points (82 = 82%). Dry run defaults true; saving requires confirm=true after explicit approval. Persistent per-cell audit, atomic batch, 5th Line editors only. Cashflow from Ops is monthly only (its quarters are the sum of their months); Ending Cash Balance is a linked read-only row. The firm-level OPEX & Partner Comp rows (plan:financials:firm:opex-core, plan:financials:firm:opex-discretionary, plan:financials:firm:debt-service, plan:financials:firm:partner-comp) are monthly only and are not scenario-specific: a write under any scenario updates the one shared value that every scenario shows, and the audit record notes the scenario it was written from. Scenarios: pass scenario = conservative (default), operating or reach to write that plan; operating and reach are accepted only for Financials and Sales Dashboard rows and are rejected for KPIs & Metrics (per-head TTM rows) and Sales & BD ROI. One call writes one scenario; the result and the audit record name it. Calculated rows (ttm-sum-* and ytd-sum-* keys) are rejected. Does not rename rows or write derived Headcount.",
+        "description": "Preview or save up to 500 Financials/KPI monthly or quarterly cells. Discover exact metric_key values with get_master_plan. Linked KPI rows update together as in the UI; null clears a cell. Percent values are percentage points (82 = 82%). Dry run defaults true; saving requires confirm=true after explicit approval. Persistent per-cell audit, atomic batch, 5th Line editors only. Cashflow from Ops is monthly only (its quarters are the sum of their months); Ending Cash Balance is a linked read-only row. The firm-level OPEX & Partner Comp rows (plan:financials:firm:opex-core, plan:financials:firm:opex-discretionary, plan:financials:firm:debt-service, plan:financials:firm:partner-comp) are monthly only and are not scenario-specific: a write under any scenario updates the one shared value that every scenario shows, and the audit record notes the scenario it was written from. Scenarios: pass scenario = operating (default) or reach to write that plan; reach is accepted only for Financials and Sales Dashboard rows and is rejected for KPIs & Metrics (per-head TTM rows) and Sales & BD ROI. One call writes one scenario; the result and the audit record name it. Calculated rows (ttm-sum-* and ytd-sum-* keys) are rejected. Does not rename rows or write derived Headcount.",
         "annotations": {
           "readOnlyHint": false,
           "destructiveHint": false,
@@ -3011,12 +3010,11 @@
             "scenario": {
               "type": "string",
               "enum": [
-                "conservative",
                 "operating",
                 "reach"
               ],
-              "default": "conservative",
-              "description": "Plan scenario to write: conservative (default), operating or reach. Operating and reach only for Financials and Sales Dashboard rows."
+              "default": "operating",
+              "description": "Plan scenario to write: operating (default) or reach. Reach only for Financials and Sales Dashboard rows."
             }
           },
           "required": [
@@ -8624,7 +8622,7 @@
       {
         "name": "get_metric_targets",
         "title": "Get Insights plan targets and manual metric inputs",
-        "description": "Return the Conservative Master Plan targets (the default plan every dashboard compares against; read Operating or Reach with get_master_plan) (insights_metric_targets: metric key/label, month, target value, notes) and the manually entered metric values (metric_manual_inputs) that the Insights 'Performance to Plan' and 'Variance' widgets compare actuals against. Filter by metric_key and/or a month range (YYYY-MM).",
+        "description": "Return the Operating Master Plan targets (the default plan every dashboard compares against; read Operating or Reach with get_master_plan) (insights_metric_targets: metric key/label, month, target value, notes) and the manually entered metric values (metric_manual_inputs) that the Insights 'Performance to Plan' and 'Variance' widgets compare actuals against. Filter by metric_key and/or a month range (YYYY-MM).",
         "annotations": {
           "readOnlyHint": true,
           "idempotentHint": true,

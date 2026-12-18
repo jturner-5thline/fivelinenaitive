@@ -1,15 +1,14 @@
 /**
  * Master Plan scenarios. Only the Financials tab (base P&L rows) and the Sales Dashboard tab
  * (Debt Advisory + FinServ sections) hold a value per scenario; every other plan row is
- * Conservative only. Stored in insights_metric_targets.scenario.
+ * Operating only. Stored in insights_metric_targets.scenario.
  */
 export const PLAN_SCENARIOS = [
-  { key: 'conservative', label: 'Conservative' },
   { key: 'operating', label: 'Operating' },
   { key: 'reach', label: 'Reach' },
 ] as const;
 export type PlanScenario = (typeof PLAN_SCENARIOS)[number]['key'];
-export const DEFAULT_PLAN_SCENARIO: PlanScenario = 'conservative';
+export const DEFAULT_PLAN_SCENARIO: PlanScenario = 'operating';
 export const PLAN_SCENARIO_KEYS = PLAN_SCENARIOS.map((s) => s.key) as [PlanScenario, ...PlanScenario[]];
 
 export const planScenarioLabel = (s: PlanScenario) => PLAN_SCENARIOS.find((x) => x.key === s)?.label ?? s;
@@ -19,7 +18,7 @@ export const parsePlanScenario = (raw: string | null | undefined): PlanScenario 
 /** Dashboards whose plan rows sit on the Sales Dashboard tab of the Master Plan. */
 export const SALES_SCENARIO_DASHBOARDS = ['finserv-financial-metrics', 'consolidated-debt-pipeline'];
 
-/** Financials section whose rows hold one value shown in every scenario (stored as the Conservative row). */
+/** Financials section whose rows hold one value shown in every scenario (stored as the Operating row). */
 export const SHARED_FINANCIALS_SECTION = 'firm';
 /** True for rows on a scenario tab that are the same in all scenarios: any scenario view reads and writes the one shared value. */
 export const isSharedAcrossScenarios = (metricKey: string) => metricKey.startsWith(`plan:financials:${SHARED_FINANCIALS_SECTION}:`);
@@ -30,13 +29,13 @@ export function isScenarioMetricKey(metricKey: string): boolean {
   if (tab === 'financials') return !!row && !row.startsWith('ttm-') && section !== SHARED_FINANCIALS_SECTION;
   return SALES_SCENARIO_DASHBOARDS.includes(tab);
 }
-/** The scenario a metric key is stored under: the selected one for scenario rows, Conservative otherwise. */
+/** The scenario a metric key is stored under: the selected one for scenario rows, Operating otherwise. */
 export const scenarioForMetricKey = (metricKey: string, scenario: PlanScenario): PlanScenario =>
   isScenarioMetricKey(metricKey) ? scenario : DEFAULT_PLAN_SCENARIO;
 
 /**
- * Operating and Reach start blank: a month with no saved value compares against 0, never against
- * the Conservative figure or a legacy seed. Conservative values are returned untouched.
+ * Reach starts blank: a month with no saved value compares against 0, never against
+ * the Operating figure or a legacy seed. Operating values are returned untouched.
  */
 export function blankUnsetPlanMonths(
   values: Record<string, Record<string, number>>, scenario: PlanScenario, widgetKeys: string[], years: number[],

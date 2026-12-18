@@ -1002,6 +1002,13 @@
       "when": 1797538543617,
       "tag": "0142_master_plan_shared_firm_rows",
       "breakpoints": true
+    },
+    {
+      "idx": 143,
+      "version": "7",
+      "when": 1797612591112,
+      "tag": "0143_master_plan_operating_reach_only",
+      "breakpoints": true
     }
   ]
 }

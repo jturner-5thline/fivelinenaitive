@@ -272,13 +272,13 @@ export function MasterPlanDialog({ open, onOpenChange, initialTab }: Props) {
   const [saving, setSaving] = useState(false);
   const [search, setSearch] = useState('');
   const [activeTab, setActiveTab] = useState<string>('financials');
-  // Each scenario tab keeps its own selection; both start on Conservative every time the pop-up opens.
+  // Each scenario tab keeps its own selection; both start on Operating every time the pop-up opens.
   const [finScenario, setFinScenario] = useState<PlanScenario>(DEFAULT_PLAN_SCENARIO);
   const [salesScenario, setSalesScenario] = useState<PlanScenario>(DEFAULT_PLAN_SCENARIO);
   useEffect(() => { if (open) { setFinScenario(DEFAULT_PLAN_SCENARIO); setSalesScenario(DEFAULT_PLAN_SCENARIO); } }, [open]);
   const salesScenarioRef = useRef(salesScenario);
   useEffect(() => { salesScenarioRef.current = salesScenario; }, [salesScenario]);
-  /** Sales Dashboard sections are stored under the selected scenario; every other widget tab is Conservative. */
+  /** Sales Dashboard sections are stored under the selected scenario; every other widget tab is Operating. */
   const scenarioForDashboard = (dk: string, selected: PlanScenario): PlanScenario => (ENTITY_TAB_KEYS.includes(dk) ? selected : DEFAULT_PLAN_SCENARIO);
   // Entity sections on the merged tab start collapsed each time the dialog opens.
   const [expandedEntities, setExpandedEntities] = useState<Set<string>>(() => new Set());

@@ -41,7 +41,7 @@ export function useFinServPlanTarget(metricSourceId: string | null | undefined, 
         .from('insights_metric_targets' as any)
         .select('metric_key, period_month, target_value')
         .in('metric_key', keys)
-        .eq('scenario', 'conservative')
+        .eq('scenario', 'operating')
         .in('period_month', months);
       query = company?.id ? query.eq('company_id', company.id) : query.is('company_id', null);
       const { data, error } = await query;

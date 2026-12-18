@@ -47,7 +47,7 @@ export const FINANCIAL_ROWS: FinancialRowDef[] = [
 
 /**
  * Firm-level section shown below the unit sections on the Financials tab only. Its rows exist once
- * (never per unit), are entered monthly, hold one value shared by every scenario (stored as the Conservative row),
+ * (never per unit), are entered monthly, hold one value shared by every scenario (stored as the Operating row),
  * have no YTD or TTM rows and do not roll into any other row.
  */
 export const FINANCIAL_FIRM_SECTION = { key: SHARED_FINANCIALS_SECTION, label: 'OPEX & Partner Comp', note: 'Same in all scenarios.' } as const;

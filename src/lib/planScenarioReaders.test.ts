@@ -17,6 +17,10 @@ describe('plan target readers', () => {
     expect(readers.length).toBeGreaterThan(8);
     expect(readers.filter((p) => !readFileSync(p, 'utf8').includes('scenario'))).toEqual([]);
   });
+  it('never reads or writes the retired Conservative plan', () => {
+    const stale = sources('src').filter((p) => /(?:eq\(\s*['"]scenario['"]\s*,|scenario\s*:)\s*['"]conservative['"]/.test(readFileSync(p, 'utf8')));
+    expect(stale).toEqual([]);
+  });
   it('never save against the old one-plan-per-cell key', () => {
     const stale = sources('src').filter((p) => /onConflict: 'company_id,metric_key,period_month'/.test(readFileSync(p, 'utf8')));
     expect(stale).toEqual([]);

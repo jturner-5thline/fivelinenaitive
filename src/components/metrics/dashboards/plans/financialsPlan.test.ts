@@ -121,7 +121,7 @@ describe('OPEX & Partner Comp section', () => {
       const k = financialMetricKey('firm', row);
       expect(isSharedAcrossScenarios(k)).toBe(true);
       expect(isScenarioMetricKey(k)).toBe(false);
-      expect(['conservative', 'operating', 'reach'].map((s) => scenarioForMetricKey(k, s as 'reach'))).toEqual(['conservative', 'conservative', 'conservative']);
+      expect(['operating', 'reach'].map((s) => scenarioForMetricKey(k, s as 'reach'))).toEqual(['operating', 'operating']);
     }
     expect(isSharedAcrossScenarios(financialMetricKey('consolidated', 'total-opex'))).toBe(false);
     expect(scenarioForMetricKey(financialMetricKey('consolidated', 'total-opex'), 'reach')).toBe('reach');

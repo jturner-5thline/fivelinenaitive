@@ -2,9 +2,10 @@ import { describe, expect, it } from 'vitest';
 import { planSaveErrorMessage, readAllPlanRows, blankUnsetPlanMonths, isScenarioMetricKey, parsePlanScenario, scenarioForMetricKey } from './planScenario';
 
 describe('plan scenarios', () => {
-  it('defaults to Conservative for missing or unknown values', () => {
-    expect(parsePlanScenario(null)).toBe('conservative');
-    expect(parsePlanScenario('aggressive')).toBe('conservative');
+  it('defaults to Operating for missing or unknown values', () => {
+    expect(parsePlanScenario(null)).toBe('operating');
+    expect(parsePlanScenario('aggressive')).toBe('operating');
+    expect(parsePlanScenario('conservative')).toBe('operating');
     expect(parsePlanScenario('reach')).toBe('reach');
   });
   it('applies only to Financials base rows and Sales Dashboard rows', () => {
@@ -18,13 +19,13 @@ describe('plan scenarios', () => {
     expect(isScenarioMetricKey('plan:sales-bd-roi:anything')).toBe(false);
     expect(isScenarioMetricKey('plan:sales-dashboard-v2:deals-signed')).toBe(false);
     expect(isScenarioMetricKey('revenue')).toBe(false);
-    expect(scenarioForMetricKey('plan:sales-bd-roi:anything', 'operating')).toBe('conservative');
+    expect(scenarioForMetricKey('plan:sales-bd-roi:anything', 'operating')).toBe('operating');
     expect(scenarioForMetricKey('plan:financials:tech:revenue', 'operating')).toBe('operating');
   });
-  it('Operating and Reach compare against blank, Conservative is untouched', () => {
+  it('Reach compares against blank, Operating is untouched', () => {
     const saved = { 'deals-signed': { '2027-01': 3 } };
-    expect(blankUnsetPlanMonths(saved, 'conservative', ['deals-signed', 'dollars-signed'], [2027])).toBe(saved);
-    const op = blankUnsetPlanMonths(saved, 'operating', ['deals-signed', 'dollars-signed'], [2027]);
+    expect(blankUnsetPlanMonths(saved, 'operating', ['deals-signed', 'dollars-signed'], [2027])).toBe(saved);
+    const op = blankUnsetPlanMonths(saved, 'reach', ['deals-signed', 'dollars-signed'], [2027]);
     expect(op['deals-signed']['2027-01']).toBe(3);
     expect(op['deals-signed']['2027-02']).toBe(0);
     expect(op['dollars-signed']['2027-12']).toBe(0);

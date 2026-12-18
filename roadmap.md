@@ -247,3 +247,9 @@
 - [x] Financials and Sales Dashboard tabs each have their own toggle and badge; every other reader defaults to Conservative; live Sales Dashboard switch; connector tools take `scenario` (server 0.7.0).
 - [x] Plan reads are paged (the old single read stopped at 1,000 rows and hid 79 saved Financials cells in the editor).
 - [x] Published at 74d1bc83a; unlock migration applied (lock constraint and both three-column unique indexes dropped). One real Operating cell saved from the preview grid, read back, cleared in the grid; conservative 2,562 rows and fingerprint unchanged. Live connector checked by dry run only (Operating accepted); a real connector save and the published UI were not exercised.
+
+## Remove Conservative Master Plan
+- [x] Moved all 2,562 figures to Operating; preservation fingerprint matches; all 1,899 historical audit records unchanged.
+- [x] Scenario controls, shared readers and connector now use Operating / Reach; default Operating; shared firm rows remain shared.
+- [x] Migration verified; 76 focused regressions and build pass. Read-only preview checked at 1280×1800 and 390×844. Full suite: 1,340 pass, 19 existing unrelated failures; same 23 changed-file lint errors as HEAD. Existing invalid-cell notice, mobile year clipping and unrelated lender-note request failures remain.
+- [ ] Publish updated app and refresh Claude connector — requires user publication; published site and live connector not checked.

@@ -14,7 +14,7 @@ vi.mock('@/integrations/supabase/client', () => ({
       const q: Record<string, (...args: never[]) => unknown> = {
         select: () => q, like: () => q, gte: () => q, lte: () => q, order: () => q,
         eq: (col: string, v: string) => { if (col === 'scenario') scenario = v; return q; },
-        // The grid asks for Conservative (shared rows) plus the scenario being viewed, which is listed last.
+        // The grid asks for Operating (shared rows) plus the scenario being viewed, which is listed last.
         in: (col: string, v: string[]) => { if (col === 'scenario') scenario = v[v.length - 1]; return q; },
         range: (f: number) => { from = f; return new Promise((resolve) => {
           if (from > 0) return resolve({ data: [], error: null });
@@ -28,23 +28,23 @@ vi.mock('@/integrations/supabase/client', () => ({
 afterEach(cleanup);
 
 describe('Financials grid scenarios', () => {
-  it('never shows a slower Conservative read inside Operating', async () => {
-    const view = (scenario: 'conservative' | 'operating') => <FinancialsPlanGrid canEdit year={2027} mode="monthly" scenario={scenario} />;
-    const { rerender } = render(view('conservative'));
-    await waitFor(() => expect(pending.conservative).toBeDefined());
-    rerender(view('operating'));
+  it('never shows a slower Operating read inside Reach', async () => {
+    const view = (scenario: 'operating' | 'reach') => <FinancialsPlanGrid canEdit year={2027} mode="monthly" scenario={scenario} />;
+    const { rerender } = render(view('operating'));
     await waitFor(() => expect(pending.operating).toBeDefined());
-    // Operating answers first (blank), Conservative answers late.
-    await act(async () => { pending.operating([]); });
-    await act(async () => { pending.conservative([{ metric_key: 'plan:financials:consolidated:revenue', period_month: '2027-01', target_value: 163038 }]); });
+    rerender(view('reach'));
+    await waitFor(() => expect(pending.reach).toBeDefined());
+    // Reach answers first (blank), Operating answers late.
+    await act(async () => { pending.reach([]); });
+    await act(async () => { pending.operating([{ metric_key: 'plan:financials:consolidated:revenue', period_month: '2027-01', target_value: 163038 }]); });
     fireEvent.click(await screen.findByRole('button', { name: 'Expand all' }));
     expect(screen.getByRole('textbox', { name: 'Consolidated / Parent Revenue Jan-27' })).toHaveValue('');
   });
   it('shows YTD rows as read-only cells that follow the source row and ignore typing and paste', async () => {
-    delete pending.conservative;
-    render(<FinancialsPlanGrid canEdit year={2027} mode="monthly" scenario="conservative" />);
-    await waitFor(() => expect(pending.conservative).toBeDefined());
-    await act(async () => { pending.conservative([
+    delete pending.operating;
+    render(<FinancialsPlanGrid canEdit year={2027} mode="monthly" scenario="operating" />);
+    await waitFor(() => expect(pending.operating).toBeDefined());
+    await act(async () => { pending.operating([
       { metric_key: 'plan:financials:consolidated:revenue', period_month: '2027-01', target_value: 100 },
       { metric_key: 'plan:financials:consolidated:revenue', period_month: '2027-03', target_value: 25 },
     ]); });
@@ -62,14 +62,14 @@ describe('Financials grid scenarios', () => {
     expect(screen.getByRole('textbox', { name: 'Consolidated / Parent YTD Revenue Mar-27' })).toHaveValue('$135');
     expect(screen.getByRole('textbox', { name: 'Consolidated / Parent YTD Revenue Jan-27' })).toHaveValue('$100');
   });
-  it('shows the one shared OPEX & Partner Comp value in every scenario and nothing else from Conservative', async () => {
-    delete pending.operating;
-    render(<FinancialsPlanGrid canEdit year={2027} mode="monthly" scenario="operating" />);
-    await waitFor(() => expect(pending.operating).toBeDefined());
-    await act(async () => { pending.operating([
-      { metric_key: 'plan:financials:firm:debt-service', period_month: '2027-01', target_value: 4200, scenario: 'conservative' },
-      { metric_key: 'plan:financials:consolidated:revenue', period_month: '2027-01', target_value: 999, scenario: 'conservative' },
-      { metric_key: 'plan:financials:consolidated:revenue', period_month: '2027-02', target_value: 55, scenario: 'operating' },
+  it('shows the one shared OPEX & Partner Comp value in every scenario and nothing else from Operating', async () => {
+    delete pending.reach;
+    render(<FinancialsPlanGrid canEdit year={2027} mode="monthly" scenario="reach" />);
+    await waitFor(() => expect(pending.reach).toBeDefined());
+    await act(async () => { pending.reach([
+      { metric_key: 'plan:financials:firm:debt-service', period_month: '2027-01', target_value: 4200, scenario: 'operating' },
+      { metric_key: 'plan:financials:consolidated:revenue', period_month: '2027-01', target_value: 999, scenario: 'operating' },
+      { metric_key: 'plan:financials:consolidated:revenue', period_month: '2027-02', target_value: 55, scenario: 'reach' },
     ]); });
     expect(screen.getByText('Same in all scenarios.')).toBeInTheDocument();
     fireEvent.click(await screen.findByRole('button', { name: 'Expand all' }));

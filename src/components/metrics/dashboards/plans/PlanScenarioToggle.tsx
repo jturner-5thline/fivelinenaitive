@@ -1,7 +1,7 @@
 import { cn } from '@/lib/utils';
 import { PLAN_SCENARIOS, planScenarioLabel, type PlanScenario } from '@/lib/planScenario';
 
-/** Conservative | Operating | Reach segmented control. `label` names what it controls for screen readers. */
+/** Operating | Reach segmented control. `label` names what it controls for screen readers. */
 export function PlanScenarioToggle({ value, onChange, label, className }: { value: PlanScenario; onChange: (s: PlanScenario) => void; label: string; className?: string }) {
   return (
     <div role="radiogroup" aria-label={label} className={cn('inline-flex items-center rounded-md border border-border p-0.5', className)}>

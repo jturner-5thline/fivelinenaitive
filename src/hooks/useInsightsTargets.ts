@@ -24,8 +24,8 @@ export function useInsightsTargets() {
       const { data, error } = await supabase
         .from('insights_metric_targets' as any)
         .select('*')
-        // Targets outside the Master Plan pop-up always mean the Conservative plan.
-        .eq('scenario', 'conservative')
+        // Targets outside the Master Plan pop-up always mean the Operating plan.
+        .eq('scenario', 'operating')
         .order('updated_at', { ascending: false });
       if (error) throw error;
       return (data || []) as unknown as MetricTarget[];
@@ -63,7 +63,7 @@ export function useUpsertMetricTarget() {
         period_month: input.periodMonth ?? null,
         target_value: input.targetValue,
         notes: input.notes ?? null,
-        scenario: 'conservative',
+        scenario: 'operating',
       };
       const { data, error } = await supabase
         .from('insights_metric_targets' as any)

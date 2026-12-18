@@ -6,7 +6,7 @@ import { HEADCOUNT_COMPANY_ID, HEADCOUNT_UNITS, headcountMonthlyTotal, headcount
 import { DEFAULT_PLAN_SCENARIO, isScenarioMetricKey, isSharedAcrossScenarios, scenarioForMetricKey, type PlanScenario } from '@/lib/planScenario';
 import type { supabaseForUser } from './supabase';
 
-/** Master Plan tabs that hold a value per scenario; every other tab is Conservative only. */
+/** Master Plan tabs that hold a value per scenario; every other tab is Operating only. */
 export const SCENARIO_TAB_KEYS = ['financials', 'sales-dashboard'];
 
 export { HEADCOUNT_COMPANY_ID };
@@ -50,7 +50,7 @@ export function normalizeTargetUpdates(updates: Array<{ metric_key: string; peri
     if (row.linked_source) throw new Error(`${u.metric_key} is a linked read-only row (${row.linked_source.label}) and cannot be written`);
     if (!row.editable) throw new Error(`${u.metric_key} is a calculated row and cannot be written`);
     // Shared rows accept a write from any scenario: it updates the one stored value.
-    if (scenario !== DEFAULT_PLAN_SCENARIO && !isScenarioMetricKey(row.metric_key) && !isSharedAcrossScenarios(row.metric_key)) throw new Error(`${u.metric_key} is on a single-plan tab: Operating and Reach apply only to Financials and Sales Dashboard rows`);
+    if (scenario !== DEFAULT_PLAN_SCENARIO && !isScenarioMetricKey(row.metric_key) && !isSharedAcrossScenarios(row.metric_key)) throw new Error(`${u.metric_key} is on a single-plan tab: Reach applies only to Financials and Sales Dashboard rows`);
     if (row.quarterly_rule && u.period.includes('Q')) throw new Error(`${u.metric_key} is entered monthly; its quarterly value is calculated from the 3 months`);
     for (const key of row.metric_keys) {
       // Operating/Reach never spill into a linked row on a single-plan tab.
@@ -84,7 +84,7 @@ export type HeadcountRecord = { realm_id: string; month: string; headcount: numb
 export function buildMasterPlan(targets: PlanTarget[], headcount: HeadcountRecord[], year: number | undefined, periodType: 'monthly' | 'quarterly' | 'both', tab?: string, scenario: PlanScenario = DEFAULT_PLAN_SCENARIO) {
   const years = year ? [year] : [...FINANCIAL_YEARS];
   const periods = years.flatMap(y => (periodType === 'both' ? ['monthly', 'quarterly'] as const : [periodType]).flatMap(m => financialPeriods(y, m).map(p => ({ ...p, period_type: m }))));
-  // Scenario rows read the requested scenario; every other row reads Conservative. Nothing crosses scenarios.
+  // Scenario rows read the requested scenario; every other row reads Operating. Nothing crosses scenarios.
   const saved = new Map(targets.filter(t => (t.scenario ?? DEFAULT_PLAN_SCENARIO) === scenarioForMetricKey(t.metric_key, scenario)).map(t => [`${t.metric_key}|${t.period_month}`, t]));
   const tabs = masterPlanCatalog().map(t => ({ ...t, has_scenarios: SCENARIO_TAB_KEYS.includes(t.key), scenario: SCENARIO_TAB_KEYS.includes(t.key) ? scenario : DEFAULT_PLAN_SCENARIO, columns: periods, sections: t.sections.map(s => ({ ...s, rows: s.rows.map(r => ({ ...r, cells: periods.map(p => {
     const monthly = (key: string | null | undefined) => (k: string) => (key ? saved.get(`${key}|${k}`)?.target_value ?? null : null);
