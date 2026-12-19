@@ -71,3 +71,13 @@ export function formatLinkedInLabel(input: string | null | undefined): string | 
   if (!url) return null;
   return url.replace(/^https?:\/\//i, '').replace(/^www\./i, '').replace(/\/+$/, '');
 }
+
+/**
+ * URL to open for a stored LinkedIn value: values that already start with
+ * http(s):// are opened as stored, anything else is normalized first.
+ */
+export function linkedInOpenUrl(input: string | null | undefined): string | null {
+  const raw = (input ?? '').trim();
+  if (!raw) return null;
+  return /^https?:\/\//i.test(raw) ? raw : normalizeLinkedInUrl(raw);
+}

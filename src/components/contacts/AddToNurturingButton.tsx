@@ -65,7 +65,10 @@ export function AddToNurturingButton({ contact, onEmailFlowChange, onRequestEmai
     },
   });
 
-  if (!contact?.id || isLoading || existingSource) return null;
+  if (!contact?.id) return null;
+  // Once the referral source exists only the button goes away: the follow-up
+  // email dialog must stay mounted or it would close the moment the add lands.
+  const showButton = !isLoading && !existingSource;
 
   const handleAdd = async () => {
     if (!name) {
@@ -117,6 +120,7 @@ export function AddToNurturingButton({ contact, onEmailFlowChange, onRequestEmai
 
   return (
     <>
+    {showButton && (
     <Button variant="outline" size="sm" onClick={handleAdd} disabled={saving}>
       {saving ? (
         <Loader2 className="h-3.5 w-3.5 mr-1 animate-spin" />
@@ -125,6 +129,7 @@ export function AddToNurturingButton({ contact, onEmailFlowChange, onRequestEmai
       )}
       Add to Nurturing
     </Button>
+    )}
     <TemplateEmailDialog
       open={emailOpen}
       onClose={() => { setEmailOpen(false); onEmailFlowChange?.(false); }}

@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { Link, useNavigate } from 'react-router-dom';
 import {
   Mail, Phone, Calendar, MessageSquare, Plus, Pencil, User, Building2,
   Briefcase, Trash2, X, CheckSquare, MoreHorizontal, ChevronRight, ChevronDown,
@@ -58,7 +58,7 @@ import { extractEmailDomain, normalizeDomain } from '@/lib/extractEmailDomain';
 import { cn } from '@/lib/utils';
 import { format, isToday, isThisWeek } from 'date-fns';
 import { Loader2, Copy, Check } from 'lucide-react';
-import { normalizeLinkedInUrl } from '@/lib/linkedin';
+import { normalizeLinkedInUrl, linkedInOpenUrl } from '@/lib/linkedin';
 import { toast } from 'sonner';
 import { AddToNurturingButton } from '@/components/contacts/AddToNurturingButton';
 import { US_STATE_OPTIONS } from '@/constants/usStates';
@@ -92,6 +92,7 @@ export function ContactDetailContent({ contactId, headerExtra, hideBackButton, o
   const [showLinkCompany, setShowLinkCompany] = useState(false);
   const [showLinkDeal, setShowLinkDeal] = useState(false);
   const [showDelete, setShowDelete] = useState(false);
+  const [unlinkTarget, setUnlinkTarget] = useState<{ kind: 'company' | 'deal'; id: string; name: string } | null>(null);
   const [showCreateTask, setShowCreateTask] = useState(false);
   const [showMoreContactInfo, setShowMoreContactInfo] = useState(false);
   const [showManageFields, setShowManageFields] = useState(false);
@@ -188,10 +189,34 @@ export function ContactDetailContent({ contactId, headerExtra, hideBackButton, o
 
   const handleAddNote = () => {
     if (!newNote.trim()) return;
-    createActivity.mutate({ contact_id: contact.id, activity_type: 'note', subject: 'Note', body: newNote });
-    setNewNote('');
-    toast.success('Note added');
+    const submitted = newNote;
+    createActivity.mutate(
+      { contact_id: contact.id, activity_type: 'note', subject: 'Note', body: submitted },
+      {
+        onSuccess: () => {
+          // Keep anything typed while the save was in flight.
+          setNewNote((current) => (current === submitted ? '' : current));
+          toast.success('Note added');
+        },
+        onError: (err: Error) => {
+          toast.error('Failed to add note', { description: err?.message });
+        },
+      },
+    );
   };
+
+  const confirmUnlink = () => {
+    if (!unlinkTarget) return;
+    const done = { onSettled: () => setUnlinkTarget(null) };
+    if (unlinkTarget.kind === 'company') {
+      unlinkFromCompany.mutate({ contactId: contact.id, companyId: unlinkTarget.id }, done);
+    } else {
+      unlinkFromDeal.mutate({ contactId: contact.id, dealId: unlinkTarget.id }, done);
+    }
+  };
+  const isUnlinking = unlinkFromCompany.isPending || unlinkFromDeal.isPending;
+  // A link whose deal is no longer readable has nothing to open or unlink.
+  const linkedDeals = contactDeals.filter((cd) => !!cd?.deal);
 
   const lifecycleColors: Record<string, string> = {
     subscriber: 'bg-muted text-muted-foreground', lead: 'bg-blue-500/10 text-blue-500',
@@ -241,7 +266,10 @@ export function ContactDetailContent({ contactId, headerExtra, hideBackButton, o
                 <Button
                   variant="outline"
                   size="sm"
-                  onClick={() => window.open(contact.linkedin_url!, '_blank', 'noopener,noreferrer')}
+                  onClick={() => {
+                    const url = linkedInOpenUrl(contact.linkedin_url);
+                    if (url) window.open(url, '_blank', 'noopener,noreferrer');
+                  }}
                 >
                   <Linkedin className="h-3.5 w-3.5 mr-1" /> Open LinkedIn
                 </Button>
@@ -473,7 +501,7 @@ export function ContactDetailContent({ contactId, headerExtra, hideBackButton, o
                         toast.error('Failed to copy');
                       }
                     }}
-                    className="absolute top-0 right-0 p-1 rounded text-muted-foreground hover:text-foreground hover:bg-muted opacity-0 group-hover/domain:opacity-100 transition-opacity"
+                    className="absolute top-0 right-0 p-1 rounded text-muted-foreground hover:text-foreground hover:bg-muted opacity-100 sm:opacity-0 sm:group-hover/domain:opacity-100 sm:focus-within:opacity-100 transition-opacity"
                   >
                     {domainCopied ? <Check className="h-3.5 w-3.5" /> : <Copy className="h-3.5 w-3.5" />}
                   </button>
@@ -548,23 +576,20 @@ export function ContactDetailContent({ contactId, headerExtra, hideBackButton, o
                   </Button>
                 </div>
                 {crmCompany ? (
-                  <button
-                    onClick={() => navigate(`/crm-companies/${crmCompany.id}`)}
-                    className="w-full flex items-center justify-between p-2 rounded-md border border-border/60 hover:bg-muted/30 text-left transition-colors min-w-0"
-                  >
-                    <div className="min-w-0 flex-1">
+                  <div className="w-full flex items-center justify-between p-2 rounded-md border border-border/60 hover:bg-muted/30 text-left transition-colors min-w-0">
+                    <Link to={`/crm-companies/${crmCompany.id}`} className="block min-w-0 flex-1 text-left">
                       <p className="text-xs font-medium text-primary truncate">{crmCompany.name}</p>
                       <p className="text-[11px] text-muted-foreground truncate">{crmCompany.industry || crmCompany.domain || ''}</p>
-                    </div>
-                    <span
-                      role="button"
-                      tabIndex={0}
-                      onClick={(e) => { e.stopPropagation(); unlinkFromCompany.mutate({ contactId: contact.id, companyId: crmCompany.id }); }}
+                    </Link>
+                    <button
+                      type="button"
+                      aria-label="Unlink company"
+                      onClick={() => setUnlinkTarget({ kind: 'company', id: crmCompany.id, name: crmCompany.name || 'this company' })}
                       className="h-5 w-5 flex items-center justify-center rounded hover:bg-muted flex-shrink-0"
                     >
                       <X className="h-3 w-3" />
-                    </span>
-                  </button>
+                    </button>
+                  </div>
                 ) : (
                   <p className="text-[11px] text-muted-foreground">No company linked</p>
                 )}
@@ -572,24 +597,24 @@ export function ContactDetailContent({ contactId, headerExtra, hideBackButton, o
 
               <div className="space-y-1.5 min-w-0">
                 <div className="flex items-center justify-between gap-2">
-                  <p className="text-[10px] uppercase tracking-wider text-foreground/80 font-semibold">Deals ({contactDeals.length})</p>
+                  <p className="text-[10px] uppercase tracking-wider text-foreground/80 font-semibold">Deals ({linkedDeals.length})</p>
                   <Button variant="ghost" size="sm" className="h-6 px-1.5 text-[11px]" onClick={() => { setNeedDeals(true); setShowLinkDeal(true); }}>
                     <Plus className="h-3 w-3 mr-0.5" /> Link
                   </Button>
                 </div>
-                {contactDeals.length === 0 ? (
+                {linkedDeals.length === 0 ? (
                   <p className="text-[11px] text-muted-foreground">No associated deals</p>
                 ) : (
                   <ul className="divide-y divide-border/60 border border-border/60 rounded-md overflow-hidden">
-                    {contactDeals.map((cd: any) => (
+                    {linkedDeals.map((cd: any) => (
                       <li key={cd.id} className="flex items-center justify-between gap-2 p-2 hover:bg-muted/30 transition-colors min-w-0">
-                        <button onClick={() => navigate(`/deal/${cd.deal?.id}`)} className="flex-1 min-w-0 text-left">
-                          <p className="text-xs font-medium text-primary truncate">{cd.deal?.company || 'Deal'}</p>
+                        <button type="button" onClick={() => navigate(`/deal/${cd.deal.id}`)} className="flex-1 min-w-0 text-left">
+                          <p className="text-xs font-medium text-primary truncate">{cd.deal.company || 'Deal'}</p>
                           <p className="text-[11px] text-muted-foreground truncate">
-                            {cd.deal?.stage || '—'}{cd.deal?.value ? ` · $${Number(cd.deal.value).toLocaleString()}` : ''}
+                            {cd.deal.stage || '—'}{cd.deal.value ? ` · $${Number(cd.deal.value).toLocaleString()}` : ''}
                           </p>
                         </button>
-                        <Button variant="ghost" size="icon" className="h-5 w-5 flex-shrink-0" onClick={() => unlinkFromDeal.mutate({ contactId: contact.id, dealId: cd.deal?.id })}>
+                        <Button variant="ghost" size="icon" className="h-5 w-5 flex-shrink-0" aria-label="Unlink deal" onClick={() => setUnlinkTarget({ kind: 'deal', id: cd.deal.id, name: cd.deal.company || 'this deal' })}>
                           <X className="h-3 w-3" />
                         </Button>
                       </li>
@@ -657,7 +682,7 @@ export function ContactDetailContent({ contactId, headerExtra, hideBackButton, o
                   onChange={e => setNewNote(e.target.value)}
                   className="text-sm min-h-[64px] bg-[var(--bg-card)] border-[var(--border-subtle)]"
                 />
-                <Button size="sm" onClick={handleAddNote} disabled={!newNote.trim()}>
+                <Button size="sm" onClick={handleAddNote} disabled={!newNote.trim() || createActivity.isPending}>
                   <Plus className="h-4 w-4" />
                 </Button>
               </div>
@@ -798,6 +823,26 @@ export function ContactDetailContent({ contactId, headerExtra, hideBackButton, o
           });
         }}
       />
+
+      <AlertDialog open={!!unlinkTarget} onOpenChange={(o) => { if (!o && !isUnlinking) setUnlinkTarget(null); }}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>{unlinkTarget?.kind === 'deal' ? 'Unlink this deal?' : 'Unlink this company?'}</AlertDialogTitle>
+            <AlertDialogDescription>
+              {`"${unlinkTarget?.name ?? ''}" will no longer be linked to ${contact.full_name || 'this contact'}. Nothing is deleted, and you can link it again later.`}
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel disabled={isUnlinking}>Cancel</AlertDialogCancel>
+            <AlertDialogAction
+              onClick={(e) => { e.preventDefault(); confirmUnlink(); }}
+              disabled={isUnlinking}
+            >
+              {isUnlinking ? 'Unlinking…' : 'Unlink'}
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
 
       <CompanyDomainMatchPrompt
         contactId={contact.id}
@@ -1119,11 +1164,15 @@ function ActivityRow({ activity, ownerName }: { activity: any; ownerName: string
     : null;
   return (
     <li className="border-b border-border/40 last:border-0">
-      <button
-        type="button"
-        onClick={() => hasBody && setOpen(o => !o)}
-        className={cn('w-full flex items-start gap-3 py-2 text-left', hasBody && 'hover:bg-muted/20 transition-colors px-2 -mx-2 rounded')}
-      >
+      {/* The toggle is a stretched sibling button so the recording link is not nested inside it. */}
+      <div className={cn('relative w-full flex items-start gap-3 py-2 text-left', hasBody && 'hover:bg-muted/20 transition-colors px-2 -mx-2 rounded')}>
+        <button
+          type="button"
+          aria-label={activity.subject || activity.activity_type}
+          aria-expanded={hasBody ? open : undefined}
+          onClick={() => hasBody && setOpen(o => !o)}
+          className="absolute inset-0 rounded"
+        />
         <Icon className="h-3.5 w-3.5 text-muted-foreground mt-1 flex-shrink-0" />
         <div className="flex-1 min-w-0">
           <div className="flex items-baseline justify-between gap-3">
@@ -1147,8 +1196,7 @@ function ActivityRow({ activity, ownerName }: { activity: any; ownerName: string
                   href={meta.recording_url}
                   target="_blank"
                   rel="noreferrer"
-                  onClick={(e) => e.stopPropagation()}
-                  className="inline-flex items-center gap-1 text-primary hover:underline"
+                  className="relative z-10 inline-flex items-center gap-1 text-primary hover:underline"
                 >
                   <ExternalLink className="h-3 w-3" /> Open recording
                 </a>
@@ -1173,7 +1221,7 @@ function ActivityRow({ activity, ownerName }: { activity: any; ownerName: string
           )}
           <p className="text-[10px] text-muted-foreground mt-1">{ownerName}</p>
         </div>
-      </button>
+      </div>
     </li>
   );
 }
@@ -1237,7 +1285,7 @@ function NoteRow({ note, ownerName }: { note: any; ownerName: string }) {
               {format(new Date(note.occurred_at), 'MMM d · h:mm a')}
             </span>
             {!editing && (
-              <div className="flex items-center gap-0.5 opacity-0 group-hover:opacity-100 transition-opacity">
+              <div className="flex items-center gap-0.5 opacity-100 sm:opacity-0 sm:group-hover:opacity-100 sm:focus-within:opacity-100 transition-opacity">
                 <Button variant="ghost" size="icon" className="h-6 w-6" onClick={() => { setDraft(note.body || ''); setEditing(true); setOpen(true); }} title="Edit">
                   <Pencil className="h-3 w-3" />
                 </Button>

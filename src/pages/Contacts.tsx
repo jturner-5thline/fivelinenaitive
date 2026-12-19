@@ -2,7 +2,7 @@ import { useMemo, useState } from 'react';
 import { Helmet } from 'react-helmet-async';
 import { createPortal } from 'react-dom';
 import { useNavigate } from 'react-router-dom';
-import { Plus, Upload, RefreshCw, Loader2, Link2, Download, Tags, ChevronDown, FileDown } from 'lucide-react';
+import { Plus, Upload, Loader2, Link2, Download, Tags, ChevronDown, FileDown } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger, DropdownMenuSub, DropdownMenuSubTrigger, DropdownMenuSubContent, DropdownMenuPortal, DropdownMenuLabel, DropdownMenuSeparator } from '@/components/ui/dropdown-menu';
 import {
@@ -15,7 +15,6 @@ import {
   AlertDialogHeader,
   AlertDialogTitle,
 } from '@/components/ui/alert-dialog';
-import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { useContacts } from '@/hooks/useContacts';
 import { ContactsTable } from '@/components/contacts/ContactsTable';
 import { CreateContactModal } from '@/components/contacts/CreateContactModal';
@@ -47,7 +46,6 @@ export default function Contacts() {
   const [quickFilter, setQuickFilter] = useState('all');
   const [page, setPage] = useState(0);
   const [pageSize, setPageSize] = useState(50);
-  const [isSyncingContacts, setIsSyncingContacts] = useState(false);
   const [isMatching, setIsMatching] = useState(false);
   const [matchPreview, setMatchPreview] = useState<
     { would_match: number; unmatched_total: number; samples: Array<{ contact: string; email: string; company: string }> } | null
@@ -68,41 +66,6 @@ export default function Contacts() {
     () => contactImportConfig({ userId: user?.id, orgCompanyId: company?.id ?? null }),
     [user?.id, company?.id],
   );
-
-  const handleSyncContacts = async () => {
-    setIsSyncingContacts(true);
-    try {
-      let afterCursor: string | undefined;
-      let columnMap: Record<string, string> | undefined;
-      let totalSynced = 0;
-      let columnsCreated: string[] = [];
-
-      do {
-        const body: any = {};
-        if (afterCursor) { body.after = afterCursor; body.columnMap = columnMap; }
-        const { data, error } = await supabase.functions.invoke('sync-hubspot-contacts', { body });
-        if (error) throw error;
-        const result = data as any;
-        if (result.error) throw new Error(result.error);
-
-        totalSynced += result.count || 0;
-        if (result.columns_created?.length) columnsCreated = [...columnsCreated, ...result.columns_created];
-        afterCursor = result.timed_out ? result.resume_after : undefined;
-        columnMap = result.column_map;
-
-        if (result.timed_out) {
-          toast.info(`Synced ${totalSynced} contacts so far, continuing...`);
-        }
-      } while (afterCursor);
-
-      toast.success(`Synced ${totalSynced} contacts from HubSpot${columnsCreated.length ? ` (${columnsCreated.length} new fields)` : ''}`);
-      queryClient.invalidateQueries({ queryKey: ['contacts'] });
-    } catch (error: any) {
-      toast.error('Failed to sync contacts', { description: error.message });
-    } finally {
-      setIsSyncingContacts(false);
-    }
-  };
 
   const handlePreviewMatchCompanies = async () => {
     setIsPreviewingMatch(true);
@@ -143,7 +106,10 @@ export default function Contacts() {
   };
 
   const handleExport = async (format: 'xlsx' | 'csv' = 'xlsx') => {
-    if (!company?.id) return;
+    if (!company?.id) {
+      toast.error('Export is unavailable until your workspace has loaded');
+      return;
+    }
     setIsExporting(true);
     try {
       const count = await exportContactsToXlsx({
@@ -175,6 +141,8 @@ export default function Contacts() {
   const totalCount = result?.totalCount ?? 0;
   const totalPages = result?.totalPages ?? 0;
   const isSearchPending = searchableTerm.length > 0 && isFetching;
+  const canExport = !!company?.id;
+  const selectionResetKey = JSON.stringify([page, pageSize, quickFilter, matchMode, advancedFilters]);
 
   const handleQuickFilterChange = (value: string) => {
     setQuickFilter(value);
@@ -246,6 +214,7 @@ export default function Contacts() {
                   search={search}
                   onSearchChange={handleSearchChange}
                   isFetching={isSearchPending}
+                  selectionResetKey={selectionResetKey}
                   title="Contacts"
                   toolbarActions={createPortal(
                     <div className="crm-companies-header-actions fixed top-[16px] right-4 z-[1001] flex items-center gap-1.5 shrink-0">
@@ -270,7 +239,7 @@ export default function Contacts() {
                     <Link2 className="h-4 w-4 mr-2" /> Match Companies
                   </DropdownMenuItem>
                   <DropdownMenuSub>
-                    <DropdownMenuSubTrigger disabled={isExporting}>
+                    <DropdownMenuSubTrigger disabled={isExporting || !canExport}>
                       <Download className="h-4 w-4 mr-2" /> Export
                     </DropdownMenuSubTrigger>
                     <DropdownMenuPortal>
@@ -286,10 +255,10 @@ export default function Contacts() {
                           </div>
                         </DropdownMenuLabel>
                         <DropdownMenuSeparator />
-                        <DropdownMenuItem onSelect={() => handleExport('csv')} disabled={isExporting}>
+                        <DropdownMenuItem onSelect={() => handleExport('csv')} disabled={isExporting || !canExport}>
                           CSV (.csv)
                         </DropdownMenuItem>
-                        <DropdownMenuItem onSelect={() => handleExport('xlsx')} disabled={isExporting}>
+                        <DropdownMenuItem onSelect={() => handleExport('xlsx')} disabled={isExporting || !canExport}>
                           Excel (.xlsx)
                         </DropdownMenuItem>
                       </DropdownMenuSubContent>

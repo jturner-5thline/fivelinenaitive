@@ -1,5 +1,5 @@
-import { useState, useMemo, useRef } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { useState, useMemo, useRef, useEffect } from 'react';
+import { Link, useNavigate } from 'react-router-dom';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
 import { Badge } from '@/components/ui/badge';
 import { contactTypeBadgeClass } from './contactTypeBadge';
@@ -30,7 +30,6 @@ import { ColumnSettingsButton, SortableHeaderContext, SortableTh } from '@/compo
 
 interface ContactsTableProps {
   contacts: Contact[];
-  onBulkAction?: (action: string, contactIds: string[]) => void;
   search?: string;
   onSearchChange?: (value: string) => void;
   toolbarExtras?: React.ReactNode;
@@ -39,6 +38,8 @@ interface ContactsTableProps {
   title?: string;
   footer?: React.ReactNode;
   isFetching?: boolean;
+  /** Changes whenever the page or the parent's filters change; clears the row selection. */
+  selectionResetKey?: string;
 }
 
 const lifecycleColors: Record<string, string> = {
@@ -78,7 +79,7 @@ const CONTACT_HEADERS: Record<string, { label: string; field?: string }> = {
 };
 const CONTACT_COLUMNS: CrmColumnDef[] = Object.entries(CONTACT_HEADERS).map(([id, h]) => ({ id, label: h.label }));
 
-export function ContactsTable({ contacts, onBulkAction, search: controlledSearch, onSearchChange, toolbarExtras, toolbarActions, footer, isFetching, title }: ContactsTableProps) {
+export function ContactsTable({ contacts, search: controlledSearch, onSearchChange, toolbarExtras, toolbarActions, footer, isFetching, title, selectionResetKey }: ContactsTableProps) {
   const navigate = useNavigate();
   const cols = useCrmTableColumns('contacts', CONTACT_COLUMNS);
   const [localSearch, setLocalSearch] = useState('');
@@ -90,6 +91,10 @@ export function ContactsTable({ contacts, onBulkAction, search: controlledSearch
   const [contactTypeFilter, setContactTypeFilter] = useState<string>('all');
   const [ownerFilter, setOwnerFilter] = useState<string>('all');
   const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
+  // A selection must never outlive the list it was made on.
+  useEffect(() => {
+    setSelectedIds(prev => (prev.size === 0 ? prev : new Set()));
+  }, [selectionResetKey, search, lifecycleFilter, statusFilter, contactTypeFilter, ownerFilter]);
   const { sortField, sortDir, handleSort } = useTriStateSort({
     field: 'created_at',
     direction: 'desc',
@@ -170,6 +175,8 @@ export function ContactsTable({ contacts, onBulkAction, search: controlledSearch
           className={cn(props.className, 'cursor-pointer border-0 hover:bg-foreground/[0.025] focus-visible:bg-foreground/[0.03] transition-colors [&>td]:py-1 [&>td]:h-[31px]')}
           onClick={activate}
           onKeyDown={(e: React.KeyboardEvent) => {
+            // Keys pressed on a control inside the row belong to that control.
+            if (e.target !== e.currentTarget) return;
             if (e.key === 'Enter' || e.key === ' ') {
               e.preventDefault();
               activate();
@@ -255,11 +262,6 @@ export function ContactsTable({ contacts, onBulkAction, search: controlledSearch
             </DropdownMenuTrigger>
             <DropdownMenuContent>
               <DropdownMenuItem onClick={() => setBulkAssignOpen(true)}>Assign Owner</DropdownMenuItem>
-              <DropdownMenuSeparator />
-              <DropdownMenuItem onClick={() => onBulkAction?.('assign_sdr', Array.from(selectedIds))}>Assign SDR Owner</DropdownMenuItem>
-              <DropdownMenuItem onClick={() => onBulkAction?.('assign_ae', Array.from(selectedIds))}>Assign AE Owner</DropdownMenuItem>
-              <DropdownMenuItem onClick={() => onBulkAction?.('update_status', Array.from(selectedIds))}>Update Status</DropdownMenuItem>
-              <DropdownMenuItem onClick={() => onBulkAction?.('update_lifecycle', Array.from(selectedIds))}>Update Lifecycle Stage</DropdownMenuItem>
               <DropdownMenuSeparator />
               <DropdownMenuItem className="text-destructive" onClick={() => setBulkDeleteOpen(true)}>
                 <Trash2 className="h-3.5 w-3.5 mr-1.5" /> Delete
@@ -353,7 +355,7 @@ export function ContactsTable({ contacts, onBulkAction, search: controlledSearch
                 email: (
                   <TableCell key="email" className="text-sm text-muted-foreground">
                     {contact.email ? (
-                      <a href={`mailto:${contact.email}`} onClick={e => e.stopPropagation()} className="hover:underline">{contact.email}</a>
+                      <a href={`mailto:${contact.email}`} onClick={e => e.stopPropagation()} onKeyDown={e => e.stopPropagation()} className="hover:underline">{contact.email}</a>
                     ) : '—'}
                   </TableCell>
                 ),
@@ -410,10 +412,11 @@ export function ContactsTable({ contacts, onBulkAction, search: controlledSearch
                   <TableCell key="company" className="text-sm text-muted-foreground">
                     {companyName ? (
                       companyId ? (
-                        <span
+                        <Link
+                          to={`/crm-companies/${companyId}`}
                           className="text-primary hover:underline cursor-pointer"
-                          onClick={e => { e.stopPropagation(); navigate(`/crm-companies/${companyId}`); }}
-                        >{companyName}</span>
+                          onClick={e => e.stopPropagation()}
+                        >{companyName}</Link>
                       ) : (
                         <span>{companyName}</span>
                       )
@@ -440,11 +443,11 @@ export function ContactsTable({ contacts, onBulkAction, search: controlledSearch
               };
               return (
                 <>
-                  <TableCell onClick={e => e.stopPropagation()}>
+                  <TableCell onClick={e => e.stopPropagation()} onKeyDown={e => e.stopPropagation()}>
                     <Checkbox checked={selectedIds.has(contact.id)} onCheckedChange={() => toggleOne(contact.id)} />
                   </TableCell>
                   {cols.visibleOrder.map(id => cells[id])}
-                  <TableCell onClick={e => e.stopPropagation()}>
+                  <TableCell onClick={e => e.stopPropagation()} onKeyDown={e => e.stopPropagation()}>
                     <DropdownMenu>
                       <DropdownMenuTrigger asChild>
                         <Button variant="ghost" size="icon" className="h-7 w-7">
@@ -453,8 +456,13 @@ export function ContactsTable({ contacts, onBulkAction, search: controlledSearch
                       </DropdownMenuTrigger>
                       <DropdownMenuContent align="end">
                         <DropdownMenuItem onClick={() => navigate(`/contacts/${contact.id}`)}>View Details</DropdownMenuItem>
-                        <DropdownMenuItem>Send Email</DropdownMenuItem>
-                        <DropdownMenuItem>Log Call</DropdownMenuItem>
+                        {contact.email ? (
+                          <DropdownMenuItem asChild>
+                            <a href={`mailto:${contact.email}`}>Send Email</a>
+                          </DropdownMenuItem>
+                        ) : (
+                          <DropdownMenuItem disabled>Send Email</DropdownMenuItem>
+                        )}
                         <DropdownMenuSeparator />
                         <DropdownMenuItem onClick={() => setLinkCompanyContactId(contact.id)}>
                           <Building2 className="h-3.5 w-3.5 mr-1.5" /> Link to Company
