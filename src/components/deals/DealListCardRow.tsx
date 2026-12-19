@@ -29,14 +29,6 @@ import { Checkbox } from '@/components/ui/checkbox';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import {
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuItem,
-  DropdownMenuLabel,
-  DropdownMenuSeparator,
-  DropdownMenuTrigger,
-} from '@/components/ui/dropdown-menu';
-import {
   Tooltip,
   TooltipContent,
   TooltipProvider,
@@ -54,6 +46,12 @@ import { usePipelineContext } from '@/contexts/PipelineContext';
 import { DealFlexEngagement } from '@/hooks/useFlexEngagementScores';
 import { shouldIgnoreOverlayOriginEvent } from '@/lib/overlayClickSuppression';
 import { cn } from '@/lib/utils';
+import { allowedMoveTargets } from '@/lib/distressedDebtPipeline';
+import { isProjectsPipeline } from '@/lib/projectsPipeline';
+
+/** Hover-revealed row buttons must also show for keyboard focus and on touch screens. */
+const REVEAL_ON_HOVER =
+  'opacity-0 group-hover:opacity-100 focus-visible:opacity-100 [@media(hover:none)]:opacity-100 transition-opacity';
 
 /** Shared column template so the header row in DealsList stays aligned. */
 export const DEAL_LIST_GRID =
@@ -118,6 +116,15 @@ function DealListCardRowImpl({
   const { updateDeal } = useDealsContext();
   const { isAdmin } = useAdminRole();
   const { pipelines } = usePipelineContext();
+  const showDraftStatusReport = preferences.showDraftStatusReportButton === true;
+  // Hidden with a single pipeline, and for deals in a siloed pipeline
+  // (Projects, Distressed Debt) that can never move elsewhere.
+  const canMoveToPipeline =
+    pipelines.length > 1 &&
+    !isProjectsPipeline(pipelines.find((p) => p.id === deal.pipelineId)) &&
+    allowedMoveTargets(pipelines, deal.pipelineId).some(
+      (p) => p.id !== deal.pipelineId && !isProjectsPipeline(p),
+    );
 
   const openDealSummary = (dealId: string) => {
     const next = new URLSearchParams(searchParams);
@@ -346,6 +353,7 @@ function DealListCardRowImpl({
                     {deal.contactEmail ? `Email ${deal.contactEmail}` : 'Email client contact'}
                   </TooltipContent>
                 </Tooltip>
+                {showDraftStatusReport && (
                 <Tooltip>
                   <TooltipTrigger asChild>
                     <Button
@@ -366,6 +374,7 @@ function DealListCardRowImpl({
                   </TooltipTrigger>
                   <TooltipContent side="top">Draft status report</TooltipContent>
                 </Tooltip>
+                )}
               </TooltipProvider>
             </div>
           )}
@@ -388,8 +397,13 @@ function DealListCardRowImpl({
                       'h-8 w-8 relative',
                       showFlagIndicator
                         ? 'text-destructive'
-                        : 'opacity-0 group-hover:opacity-100 transition-opacity',
+                        : REVEAL_ON_HOVER,
                     )}
+                    aria-label={
+                      showFlagIndicator
+                        ? `${effectiveFlagCount} flag${effectiveFlagCount > 1 ? 's' : ''} on ${deal.company || 'deal'}`
+                        : 'Flag for discussion'
+                    }
                     onClick={(e) => {
                       e.stopPropagation();
                       setIsFlagDialogOpen(true);
@@ -429,7 +443,8 @@ function DealListCardRowImpl({
                 <Button
                   variant="ghost"
                   size="icon"
-                  className="h-8 w-8 text-success opacity-0 group-hover:opacity-100 transition-opacity"
+                  className={cn('h-8 w-8 text-success', REVEAL_ON_HOVER)}
+                  aria-label="Mark as reviewed"
                   onClick={(e) => {
                     e.stopPropagation();
                     onMarkReviewed(deal.id);
@@ -440,6 +455,30 @@ function DealListCardRowImpl({
               </TooltipTrigger>
               <TooltipContent>
                 <p>Mark as reviewed</p>
+              </TooltipContent>
+            </Tooltip>
+          </TooltipProvider>
+        )}
+
+        {canMoveToPipeline && (
+          <TooltipProvider>
+            <Tooltip>
+              <TooltipTrigger asChild>
+                <Button
+                  variant="ghost"
+                  size="icon"
+                  className={cn('h-8 w-8', REVEAL_ON_HOVER)}
+                  aria-label="Move to pipeline"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    setIsPipelineDialogOpen(true);
+                  }}
+                >
+                  <ArrowRightLeft className="h-4 w-4" />
+                </Button>
+              </TooltipTrigger>
+              <TooltipContent>
+                <p>Move to pipeline</p>
               </TooltipContent>
             </Tooltip>
           </TooltipProvider>

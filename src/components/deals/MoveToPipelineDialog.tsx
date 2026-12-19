@@ -17,6 +17,7 @@ import { useDealsContext } from '@/contexts/DealsContext';
 import { useStatusNotes } from '@/hooks/useStatusNotes';
 import { useSwallowClickThrough } from '@/hooks/useSwallowClickThrough';
 import { isProjectsPipeline } from '@/lib/projectsPipeline';
+import { allowedMoveTargets } from '@/lib/distressedDebtPipeline';
 import { toast } from 'sonner';
 
 interface MoveToPipelineDialogProps {
@@ -54,7 +55,7 @@ export function MoveToPipelineDialog({ dealId, dealName, currentPipelineId, isOp
   const isCurrentProjects = isProjectsPipeline(currentPipeline);
   const availablePipelines = isCurrentProjects
     ? []
-    : pipelines.filter(p => !isProjectsPipeline(p));
+    : allowedMoveTargets(pipelines, currentPipelineId).filter(p => !isProjectsPipeline(p));
   const selectedPipeline = pipelines.find(p => p.id === selectedPipelineId);
 
   const handleMove = async () => {

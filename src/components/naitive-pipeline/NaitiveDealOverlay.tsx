@@ -22,6 +22,7 @@ import {
 } from '@/lib/dealOpenAnimation';
 import { markOverlayJustClosed } from '@/lib/overlayClickSuppression';
 import { loadDealDetail } from '@/lib/lazyDealDetail';
+import { OVERLAY_ROOT_ATTR, shouldOverlayIgnoreEscape } from '@/lib/overlayEscape';
 
 // Lazy-load the (large) deal detail page so the overlay shell can paint
 // before its chunk is parsed. Shared loader (see lazyDealDetail.ts) so
@@ -320,7 +321,14 @@ function NaitiveDealOverlayImpl({ deal, orderedDeals, stages, onClose, onNavigat
   useEffect(() => {
     if (!deal) return;
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') { e.preventDefault(); animateClose(); return; }
+      if (e.key === 'Escape') {
+        // A nested dialog, popover, dropdown or select owns this Esc — let
+        // it close first; the next Esc closes the pop-up.
+        if (shouldOverlayIgnoreEscape(e)) return;
+        e.preventDefault();
+        animateClose();
+        return;
+      }
       const ae = document.activeElement as HTMLElement | null;
       if (ae) {
         const tag = ae.tagName;
@@ -350,6 +358,7 @@ function NaitiveDealOverlayImpl({ deal, orderedDeals, stages, onClose, onNavigat
     <div
       className="fixed inset-0 z-[1200] flex items-center justify-center"
       role="dialog"
+      {...{ [OVERLAY_ROOT_ATTR]: '' }}
       aria-modal="true"
       aria-label={`Deal details for ${deal.company || 'deal'}`}
       style={{ pointerEvents: 'auto' }}

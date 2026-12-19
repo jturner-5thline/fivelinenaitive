@@ -27,12 +27,21 @@ export function DealsBulkActionBar({ selectedDealIds, onClearSelection, onComple
   const applyBulkUpdate = async (updates: Record<string, unknown>, label: string) => {
     setIsUpdating(true);
     try {
-      const promises = Array.from(selectedDealIds).map(id => updateDeal(id, updates as any));
-      await Promise.all(promises);
-      toast.success(`Updated ${label} for ${count} deal${count > 1 ? 's' : ''}`);
-      onComplete();
-    } catch {
-      toast.error('Failed to update some deals');
+      const ids = Array.from(selectedDealIds);
+      const results = await Promise.allSettled(ids.map(id => updateDeal(id, updates as any)));
+      const total = ids.length;
+      const updated = results.filter(r => r.status === 'fulfilled').length;
+      if (updated === total) {
+        toast.success(`Updated ${label} for ${total} deal${total > 1 ? 's' : ''}`);
+        onComplete();
+      } else if (updated === 0) {
+        toast.error(`Failed to update ${label}: updated 0 of ${total} deals`);
+      } else {
+        toast.warning(`Updated ${updated} of ${total} deals`, {
+          description: `${total - updated} could not be updated (${label}).`,
+        });
+        onComplete();
+      }
     } finally {
       setIsUpdating(false);
     }
@@ -49,7 +58,7 @@ export function DealsBulkActionBar({ selectedDealIds, onClearSelection, onComple
     >
       <div className="flex items-center gap-2 border-r border-border pr-3">
         <span className="text-sm font-medium text-foreground">{count} selected</span>
-        <Button variant="ghost" size="icon" className="h-6 w-6" onClick={onClearSelection}>
+        <Button variant="ghost" size="icon" className="h-6 w-6" aria-label="Clear selection" onClick={onClearSelection}>
           <X className="h-3.5 w-3.5" />
         </Button>
       </div>

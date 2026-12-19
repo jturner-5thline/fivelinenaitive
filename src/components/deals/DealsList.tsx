@@ -4,7 +4,6 @@ import { Deal, DealStatus, STATUS_CONFIG, STAGE_CONFIG, ENGAGEMENT_TYPE_CONFIG }
 import { DealCard } from './DealCard';
 import { useDealNotificationCounts } from '@/hooks/useDealNotificationCounts';
 import { useTeamMembers } from '@/hooks/useTeamMembers';
-import { DealListRow } from './DealListRow';
 import { DealListCardRow, DEAL_LIST_GRID } from './DealListCardRow';
 import { FileX, ChevronDown, ChevronRight, GripVertical, ArrowUp, ArrowDown, ArrowUpDown, X } from 'lucide-react';
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/components/ui/collapsible';

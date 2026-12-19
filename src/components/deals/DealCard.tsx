@@ -325,7 +325,8 @@ function DealCardImpl({ deal, onStatusChange, onMarkReviewed, onToggleFlag, flex
                 <Button
                   variant="outline"
                   size="sm"
-                  className="absolute -bottom-3 left-1/2 -translate-x-1/2 z-10 h-7 gap-1.5 bg-background shadow-md border-success/50 text-success hover:bg-success/10 hover:text-success opacity-0 group-hover:opacity-100 transition-opacity"
+                  className="absolute -bottom-3 left-1/2 -translate-x-1/2 z-10 h-7 gap-1.5 bg-background shadow-md border-success/50 text-success hover:bg-success/10 hover:text-success opacity-0 group-hover:opacity-100 focus-visible:opacity-100 [@media(hover:none)]:opacity-100 transition-opacity"
+                  aria-label="Mark as reviewed"
                   onClick={(e) => {
                     e.preventDefault();
                     e.stopPropagation();
@@ -397,6 +398,7 @@ function DealCardImpl({ deal, onStatusChange, onMarkReviewed, onToggleFlag, flex
                   variant="ghost"
                   size="icon"
                   className="h-6 w-6 relative text-destructive"
+                  aria-label={`${displayFlagCount} flag${displayFlagCount > 1 ? 's' : ''} on ${deal.company || 'deal'}`}
                   onClick={(e) => {
                     e.preventDefault();
                     e.stopPropagation();

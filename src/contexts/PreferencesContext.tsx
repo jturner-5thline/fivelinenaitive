@@ -23,6 +23,8 @@ export interface Preferences {
   staleDealsDays: number;
   defaultLenderStage: string;
   suggestions: SuggestionPreferences;
+  /** Show the "Draft status report" button on each row of the Deals list. Off by default. */
+  showDraftStatusReportButton: boolean;
 }
 
 export const CURRENCY_FORMAT_OPTIONS: { value: CurrencyFormat; label: string; example: string }[] = [
@@ -51,6 +53,7 @@ const DEFAULT_PREFERENCES: Preferences = {
   staleDealsDays: 14,
   defaultLenderStage: 'on-deck',
   suggestions: DEFAULT_SUGGESTION_PREFERENCES,
+  showDraftStatusReportButton: false,
 };
 
 const STORAGE_KEY = 'user-preferences';

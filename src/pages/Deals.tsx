@@ -97,6 +97,8 @@ import { usePipelineScrollPersistence } from '@/hooks/usePipelineScrollPersisten
 import { useDealStages } from '@/contexts/DealStagesContext';
 import { NaitiveDealOverlay } from '@/components/naitive-pipeline/NaitiveDealOverlay';
 import { cn } from '@/lib/utils';
+import { useMediaQuery } from '@/hooks/useMediaQuery';
+import { DEALS_LG_QUERY, resolveDealDetailMode } from '@/lib/dealDetailMode';
 
 // Render only the canonical Deal Rundown detail card (MemoHeader +
 // NextBestAction + Tasks/Milestones + Activity + Calendar + LendersPanel)
@@ -171,6 +173,11 @@ export default function Dashboard() {
   });
   const [flaggedCarouselOpen, setFlaggedCarouselOpen] = useState(false);
   const [savedViewWarningDismissed, setSavedViewWarningDismissed] = useState(false);
+  // Set after the page auto-resets filters that a saved default view was
+  // using to hide every deal, so the banner stays up until the user acts.
+  const [savedViewAutoReset, setSavedViewAutoReset] = useState(false);
+  // The inline detail pane only exists from the `lg` breakpoint up.
+  const isBelowLg = !useMediaQuery(DEALS_LG_QUERY);
   const [showDuplicates, setShowDuplicates] = useState(false);
   const [mergeCluster, setMergeCluster] = useState<DuplicateCluster | null>(null);
   const [expandAllSignal, setExpandAllSignal] = useState(0);
@@ -226,7 +233,23 @@ export default function Dashboard() {
       toast({ title: "Export failed", description: e?.message ?? String(e), variant: "destructive" });
     }
   };
-  
+  const handleDealPdfExport = async () => {
+    try {
+      await exportPipelineToPDF(deals);
+      toast({ title: "PDF exported", description: `${deals.length} deals exported to PDF.` });
+    } catch (e) {
+      toast({ title: "PDF export failed", description: e instanceof Error ? e.message : String(e), variant: "destructive" });
+    }
+  };
+  const handleDealWordExport = async () => {
+    try {
+      await exportPipelineToWord(deals);
+      toast({ title: "Word document exported", description: `${deals.length} deals exported to Word.` });
+    } catch (e) {
+      toast({ title: "Word export failed", description: e instanceof Error ? e.message : String(e), variant: "destructive" });
+    }
+  };
+
   const { preferences } = usePreferences();
   const { visibleColumns, toggleColumnVisibility } = useDealListColumnOrder();
 
@@ -321,6 +344,7 @@ export default function Dashboard() {
     setGroupBy(null);
     setCollapsedGroups([]);
     setSavedViewWarningDismissed(false);
+    setSavedViewAutoReset(false);
 
     if (options?.clearSavedViews) {
       clearAllViews();
@@ -438,17 +462,22 @@ export default function Dashboard() {
     if (dealsInSelectedPipeline.length === 0 || pipelineFilteredDeals.length > 0) return false;
     if (!defaultView) return false;
     const cfg = defaultView.config;
-    const sameFilters = JSON.stringify(filters) === JSON.stringify(cfg.filters);
+    // Normalise against the defaults so a view saved before newer filter
+    // options existed still compares equal to the state it produced.
+    const sameFilters =
+      JSON.stringify({ ...DEFAULT_DEAL_FILTERS, ...filters }) ===
+      JSON.stringify({ ...DEFAULT_DEAL_FILTERS, ...cfg.filters });
     const sameSort = sortField === sanitizeSortField(cfg.sortField) && sortDirection === cfg.sortDirection;
     return sameFilters && sameSort;
   }, [dealsInSelectedPipeline.length, pipelineFilteredDeals.length, defaultView, filters, sortField, sortDirection]);
 
-  // The default view is shared company-wide, so never delete it here — just
-  // reset this page's filters so deals are visible.
+  // The default view is shared company-wide, so never clear it automatically —
+  // just reset this page's filters so deals are visible, and keep the banner
+  // up (not dismissed) so the user can choose to clear the saved default.
   useEffect(() => {
     if (!savedViewLikelyHidingDeals || isLoading || savedViewWarningDismissed) return;
     resetDealViewState();
-    setSavedViewWarningDismissed(true);
+    setSavedViewAutoReset(true);
     toast({
       title: 'Filters reset',
       description: 'The default view was hiding all deals in this pipeline, so filters were reset for now.',
@@ -802,6 +831,11 @@ export default function Dashboard() {
                               onFlaggedOnlyChange={(pressed) => {
                                 if (pressed) {
                                   updateFilters({ flaggedOnly: true, staleOnly: false, hasNotificationsOnly: false });
+                                  // Turning the flag filter on opens the flagged-deals viewer.
+                                  if (allDeals.some(d => d.isFlagged)) {
+                                    setControlsOpen(false);
+                                    setFlaggedCarouselOpen(true);
+                                  }
                                 } else {
                                   updateFilters({ flaggedOnly: false });
                                 }
@@ -855,8 +889,8 @@ export default function Dashboard() {
                 <div className="px-3 pb-3 grid grid-cols-3 gap-1.5">
                   {[
                     { label: 'CSV', icon: FileText, onClick: handleDealCsvExport },
-                    { label: 'PDF', icon: FileText, onClick: () => { exportPipelineToPDF(deals); toast({ title: "PDF exported", description: `${deals.length} deals exported to PDF.` }); } },
-                    { label: 'Word', icon: FileText, onClick: async () => { await exportPipelineToWord(deals); toast({ title: "Word document exported", description: `${deals.length} deals exported to Word.` }); } },
+                    { label: 'PDF', icon: FileText, onClick: handleDealPdfExport },
+                    { label: 'Word', icon: FileText, onClick: handleDealWordExport },
                     { label: 'Share', icon: Share2, onClick: () => setShareReportOpen(true) },
                     { label: 'Import', icon: Upload, onClick: () => setDealImportOpen(true) },
                     { label: 'Template', icon: FileDown, onClick: () => downloadEntityTemplate(dealCsvConfig) },
@@ -930,7 +964,7 @@ export default function Dashboard() {
               </div>
             )}
 
-              {savedViewLikelyHidingDeals && !savedViewWarningDismissed && (
+              {(savedViewLikelyHidingDeals || savedViewAutoReset) && !savedViewWarningDismissed && (
                 <div className="rounded-lg border border-border bg-muted/40 px-4 py-3">
                   <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
                     <div className="space-y-1">
@@ -947,7 +981,7 @@ export default function Dashboard() {
                       </Button>
                       <Button
                         size="sm"
-                        onClick={() => resetDealViewState({ showToast: true })}
+                        onClick={() => resetDealViewState({ clearDefaultOnly: true, showToast: true })}
                       >
                         Reset Filters
                       </Button>
@@ -974,21 +1008,19 @@ export default function Dashboard() {
                   setOverlaySearchParams(next, { replace: false });
                   setForceOverlayDealId(null);
                 };
-                const showInlineDetail =
-                  !!selectedDeal && viewMode === 'list' && !showMilestones && !showDuplicates
-                  && forceOverlayDealId !== selectedId;
                 // For grid + pipeline views, open the rich deal overlay
                 // (Deal Space, Deal Info, etc.) instead of the inline
-                // side-panel summary. List view keeps the inline split.
-                const showOverlayDetail =
-                  !!selectedDeal
-                  && !showMilestones
-                  && !showDuplicates
-                  && (
-                    viewMode === 'grid'
-                    || viewMode === 'pipeline'
-                    || forceOverlayDealId === selectedId
-                  );
+                // side-panel summary. List view keeps the inline split on
+                // wide screens; below `lg` that pane is hidden, so the
+                // overlay opens there too.
+                const { showInlineDetail, showOverlayDetail } = resolveDealDetailMode({
+                  hasSelectedDeal: !!selectedDeal,
+                  viewMode,
+                  showMilestones,
+                  showDuplicates,
+                  forcedOverlay: forceOverlayDealId === selectedId,
+                  isBelowLg,
+                });
                 return (
               <>
               {(() => {
@@ -1060,7 +1092,7 @@ export default function Dashboard() {
                         groupBy={groupBy}
                         sortField={sortField}
                         sortDirection={sortDirection}
-                        viewMode={viewMode}
+                        viewMode="list"
                         expandAllSignal={expandAllSignal}
                         collapseAllSignal={collapseAllSignal}
                         collapsedGroups={collapsedGroups}

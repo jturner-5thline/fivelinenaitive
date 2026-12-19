@@ -1,7 +1,7 @@
 import { useState, useMemo } from 'react';
 import { Helmet } from 'react-helmet-async';
 import { Link } from 'react-router-dom';
-import { ArrowLeft, Bell, DollarSign, Clock, Users, ChevronDown, Search, X } from 'lucide-react';
+import { ArrowLeft, Bell, DollarSign, Clock, Users, ChevronDown, Search, X, List } from 'lucide-react';
 
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from '@/components/ui/card';
@@ -30,6 +30,7 @@ import { cn } from '@/lib/utils';
 
 const PREF_SECTIONS = [
   { id: 'profile', keywords: ['profile', 'avatar', 'display name', 'email', 'photo', 'picture', 'name', 'account'] },
+  { id: 'dealsList', keywords: ['deals', 'list', 'draft', 'status report', 'button', 'row'] },
   { id: 'notifications', keywords: ['notifications', 'alerts', 'email', 'in-app', 'deal updates', 'lender updates', 'summary', 'weekly'] },
   { id: 'suggestions', keywords: ['suggestions', 'smart', 'ai', 'warnings', 'reminders', 'opportunities', 'actions', 'stale', 'overdue', 'milestones'] },
   { id: 'lenderAlerts', keywords: ['lender', 'update', 'alerts', 'stale', 'warning', 'threshold', 'yellow', 'red', 'urgent', 'days'] },
@@ -39,7 +40,7 @@ const PREF_SECTIONS = [
 ];
 
 const TABS = [
-  { id: 'general', label: 'General', sectionIds: ['profile'] },
+  { id: 'general', label: 'General', sectionIds: ['profile', 'dealsList'] },
   { id: 'notifications', label: 'Notifications', sectionIds: ['notifications', 'suggestions'] },
   { id: 'alerts', label: 'Alerts & Thresholds', sectionIds: ['lenderAlerts', 'staleDeals', 'lenderDefaults'] },
   { id: 'formatting', label: 'Formatting', sectionIds: ['currency'] },
@@ -133,6 +134,32 @@ export default function Preferences() {
                 <TabsContent value="general" className="space-y-4 mt-4">
                   {isVisible('profile') && (
                     <ProfileSettings />
+                  )}
+                  {isVisible('dealsList') && (
+                    <Card>
+                      <CardHeader>
+                        <div className="flex items-center gap-2">
+                          <List className="h-5 w-5" />
+                          <div className="text-left">
+                            <CardTitle className="text-lg">Deals List</CardTitle>
+                            <CardDescription>Choose which row buttons appear in the deals list</CardDescription>
+                          </div>
+                        </div>
+                      </CardHeader>
+                      <CardContent className="space-y-4">
+                        <div className="flex items-center justify-between gap-4">
+                          <div className="space-y-0.5">
+                            <Label htmlFor="pref-show-draft-status-report">Show Draft status report button in deals list</Label>
+                            <p className="text-sm text-muted-foreground">Adds a Draft status report button to each row of the deals list</p>
+                          </div>
+                          <Switch
+                            id="pref-show-draft-status-report"
+                            checked={preferences.showDraftStatusReportButton === true}
+                            onCheckedChange={(checked) => updatePreference('showDraftStatusReportButton', checked)}
+                          />
+                        </div>
+                      </CardContent>
+                    </Card>
                   )}
                 </TabsContent>
 
