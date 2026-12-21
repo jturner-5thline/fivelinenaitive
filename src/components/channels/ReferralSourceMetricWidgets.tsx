@@ -662,6 +662,9 @@ export function ReferralSourceMetricWidgets({ sideSlot, belowSourcesSlot, conver
     setMeetingOwnerFilter,
     newSourceCount,
     newSourceRows,
+    qualifiedSourceCount,
+    qualifiedSourceRows,
+    isQualifiedLoading,
     sourceLeaderboard,
     atRiskSources,
     hasFeeData,
@@ -671,7 +674,7 @@ export function ReferralSourceMetricWidgets({ sideSlot, belowSourcesSlot, conver
   const channelTimeframeLeaderboard = useChannelTimeframeLeaderboard(channelEntries);
 
   const kpiRow = (
-      <div className="kpi-row-centered grid grid-cols-3 gap-3 text-center shrink-0 [&_.flex]:justify-center [&_.flex]:items-center">
+      <div className="kpi-row-centered grid grid-cols-2 md:grid-cols-4 gap-3 text-center shrink-0 [&_.flex]:justify-center [&_.flex]:items-center">
         <div className="contents">
         <MetricTile
           label="Meetings w/ Existing Referral Sources"
@@ -733,6 +736,14 @@ export function ReferralSourceMetricWidgets({ sideSlot, belowSourcesSlot, conver
           rows={newSourceRows}
           drillTitle="New referral sources"
           isLoading={isLoading}
+        />
+        <MetricTile
+          label="Qualified Referral Sources"
+          value={String(qualifiedSourceCount)}
+          subtext="added in timeframe · deal on the board within 60 days"
+          rows={qualifiedSourceRows}
+          drillTitle="Qualified referral sources"
+          isLoading={isQualifiedLoading}
         />
         </div>
         {sideSlot ? <div className="min-w-0">{sideSlot}</div> : null}

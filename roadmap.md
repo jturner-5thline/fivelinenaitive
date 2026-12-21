@@ -257,3 +257,7 @@
 ## Master Plan Sales calls
 - [x] Add the Master Plan-only Sales calls row above Deals on Board, whole-number monthly entries, derived read-only quarters, separate Operating/Reach values and connector read/write support.
 - [x] 80 focused tests passed; changed helper/API/test lint and automatic build passed. Signed-in 1280x1800 preview verified blank editable months and read-only quarters (Operating 9 / Reach 90 from intercepted sample months). No live figures saved; real persistence and published Claude discovery not checked.
+
+## Qualified Referral Sources
+- [x] Sales & BD tile beside New Referral Sources Added: sources added in the selected period that referred a deal on the board within 60 days of being added; list of sources behind it. Shared calculation with the connector tile `qualified_referral_sources` (server 0.10.4). 8 rule tests; signed-in preview at 1280x1800 and 390x844 with writes blocked.
+- [ ] Publish and refresh the Claude connector to serve the new tile — needs the user to publish.

@@ -10,6 +10,7 @@ import { isExcludedDealName } from '@/utils/excludedDeals';
 import { normalizeEntityName } from '@/lib/entityTitleMatch';
 import { channelLabel } from './channelOptions';
 import { loadReferralSourceMeetings, type MeetingRow } from '@/lib/dashboardTiles/referralMeetings';
+import { computeQualifiedReferralSources, fetchQualifiedReferralInputs } from '@/lib/dashboardTiles/qualifiedReferralSources';
 
 export interface DrillRow {
   id: string;
@@ -156,6 +157,28 @@ export function useReferralSourceMetrics() {
       }[];
     },
   });
+
+  // ---- Qualified referral sources -------------------------------------------
+  // Added in the timeframe AND referred a deal that went on the board within
+  // 60 days of being added. Period-independent read; the window is applied here.
+  const { data: qualifiedInputs, isLoading: qualifiedLoading } = useQuery({
+    queryKey: ['qualified_referral_source_inputs', company?.id],
+    enabled: !!company?.id,
+    queryFn: () => fetchQualifiedReferralInputs(supabase, company!.id),
+  });
+  const qualifiedSources = useMemo(
+    () => (qualifiedInputs ? computeQualifiedReferralSources(qualifiedInputs, start, end).qualified : []),
+    [qualifiedInputs, start, end],
+  );
+  const qualifiedSourceRows = useMemo<DrillRow[]>(() => {
+    const fmt = (iso: string) =>
+      new Date(iso).toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' });
+    return qualifiedSources.map((q) => ({
+      id: q.id,
+      primary: q.name || 'Untitled source',
+      secondary: `Added ${fmt(q.added_at)} · ${q.deal_company || 'Deal'} on the board ${fmt(q.on_board_at)} (${q.days_to_board} ${q.days_to_board === 1 ? 'day' : 'days'})`,
+    }));
+  }, [qualifiedSources]);
 
   // Only sources that are currently sitting in the pipeline's "Nurturing"
   // stage count here — once a source's referred deals qualify it for Tier 3/2/1
@@ -433,6 +456,9 @@ export function useReferralSourceMetrics() {
 
     newSourceCount: nurturingNewSources.length,
     newSourceRows,
+    qualifiedSourceCount: qualifiedSources.length,
+    qualifiedSourceRows,
+    isQualifiedLoading: qualifiedLoading,
     sourceLeaderboard,
     channelLeaderboard,
     atRiskSources: computeAtRiskSources(atRiskInputs),

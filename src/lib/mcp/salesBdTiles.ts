@@ -25,11 +25,13 @@ import {
 } from "../dashboardTiles/referralDeals";
 import { fetchAll, loadReferralClassification } from "./referralClassification";
 import { normalizeEntityName } from "../entityTitleMatch";
+import { computeQualifiedReferralSources, fetchQualifiedReferralInputs, QUALIFIED_SOURCE_WINDOW_DAYS, type QualifiedReferralInputs } from "../dashboardTiles/qualifiedReferralSources";
 
 export const SALES_BD_TZ = "America/Chicago";
 export const SALES_BD_TILE_KEYS = [
   "meetings_with_referral_sources",
   "new_referral_sources_added",
+  "qualified_referral_sources",
   "deals_and_dollars_on_board",
   "conversion_rate",
   "referred_deals",
@@ -117,6 +119,7 @@ export async function salesBdTiles(
 
   const needMeetings = want.has("meetings_with_referral_sources");
   const needSources = want.has("new_referral_sources_added");
+  const needQualified = want.has("qualified_referral_sources");
   const needOnBoard = want.has("deals_and_dollars_on_board");
   const needConv = want.has("conversion_rate");
 
@@ -139,7 +142,7 @@ export async function salesBdTiles(
     }
   };
 
-  const [calendarByPeriod, filterCtx, exclusions, newSourcesRows, classification, ndaRows, convDeals] = await Promise.all([
+  const [calendarByPeriod, filterCtx, exclusions, newSourcesRows, classification, ndaRows, convDeals, qualifiedInputs] = await Promise.all([
     needMeetings
       ? runPool(windows, opts.calendarConcurrency ?? DEFAULT_CALENDAR_CONCURRENCY, calendarTask,
           () => ({ ok: false, reason: "time_budget_exceeded: the request ran out of time before this period's calendar meetings were read" }) as Settled<MeetingRow[]>, deadline, now)
@@ -163,6 +166,7 @@ export async function salesBdTiles(
       const until = new Date(Math.max(...ttm.map((x) => x.until.getTime())));
       return fetchTtmActiveDealsPaged(sb, companyId, pipelineIds, since.toISOString(), until.toISOString());
     }) : skippedShared<ActiveTtmDeal[]>(),
+    needQualified ? settle(() => fetchQualifiedReferralInputs(sb, companyId)) : skippedShared<QualifiedReferralInputs>(),
   ]);
 
   // Meetings per period (filter context applied once per period's candidates).
@@ -226,6 +230,20 @@ export async function salesBdTiles(
         tiles.push({ ...base, value: rows.length,
           ...page(rows.map((s) => ({ id: s.id, name: s.name || s.contact_name, company: s.company, added_at: s.created_at })), inc, off, lim) });
       } else tiles.push({ ...base, ...notComputed(base.tile_key, !newSourcesRows.ok ? newSourcesRows.reason : !classification.ok ? `classification_unavailable: ${classification.reason}` : "unavailable") });
+    }
+
+    if (needQualified) {
+      const base = {
+        tile_key: "qualified_referral_sources", tile_label: "Qualified Referral Sources", unit: "count",
+        subtitle: `added in timeframe · deal on the board within ${QUALIFIED_SOURCE_WINDOW_DAYS} days`,
+        definition: `Referral sources (referral_sources rows for the company, one per name, dated by the earliest created_at) added in the period that referred a deal which went on the board on or after the day the source was added and no more than ${QUALIFIED_SOURCE_WINDOW_DAYS} days later. A deal belongs to a source when its Referred by contact or name matches. "On the board" = first entry into NDA / Needs List Sent on the Active Pipeline (else the closest later stage); deals already on the board before the source was added, and test deals, do not count. Unlike New Referral Sources Added, tiered sources are included. details.still_in_window = sources added in the period that have not qualified but are still inside their ${QUALIFIED_SOURCE_WINDOW_DAYS} days. ${TZ}`,
+      };
+      if (qualifiedInputs.ok) {
+        const q = computeQualifiedReferralSources(qualifiedInputs.value, w.start, w.end, new Date(now()));
+        tiles.push({ ...base, value: q.qualified.length,
+          details: { sources_added: q.sourcesAdded, still_in_window: q.stillInWindow, window_days: QUALIFIED_SOURCE_WINDOW_DAYS },
+          ...page(q.qualified, inc, off, lim) });
+      } else tiles.push({ ...base, ...notComputed(base.tile_key, qualifiedInputs.reason) });
     }
 
     if (needOnBoard) {
