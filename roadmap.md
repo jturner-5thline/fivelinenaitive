@@ -261,3 +261,7 @@
 ## Qualified Referral Sources
 - [x] Sales & BD tile beside New Referral Sources Added: sources added in the selected period that referred a deal on the board within 60 days of being added; list of sources behind it. Shared calculation with the connector tile `qualified_referral_sources` (server 0.10.4). 8 rule tests; signed-in preview at 1280x1800 and 390x844 with writes blocked.
 - [ ] Publish and refresh the Claude connector to serve the new tile — needs the user to publish.
+
+## Qualified Referral Sources: first deal / 90 days
+- [x] Update shared page/connector calculation, labels and saved rule: first deal creation within 90 days, counted in qualification month. No existing deal/source rows changed.
+- [x] 24 rule/connector tests passed; manifest regenerated (197 tools), automatic build OK. Signed-in tile/drilldown verified at 1280x1800 and 390x844 without live writes. Focused helper/connector lint passed; 7 pre-existing lint errors in screen files remain. Published site/hosted Claude not checked.

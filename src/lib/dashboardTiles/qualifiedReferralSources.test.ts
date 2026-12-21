@@ -1,78 +1,80 @@
 import { describe, it, expect } from "vitest";
-import { computeQualifiedReferralSources, type QualifiedReferralInputs } from "./qualifiedReferralSources";
+import { computeQualifiedReferralSources, fetchQualifiedReferralInputs, type QualifiedReferralInputs } from "./qualifiedReferralSources";
 
 const src = (id: string, name: string, created_at: string, contact_id: string | null = null) =>
   ({ id, name, contact_name: null, contact_id, company: null, channel: null, created_at });
-const deal = (id: string, referred_by: string, referred_by_contact_id: string | null = null, company = `Co ${id}`) =>
-  ({ id, company, referred_by, referred_by_contact_id, pipeline_id: "p" });
-const inputs = (over: Partial<QualifiedReferralInputs>): QualifiedReferralInputs =>
-  ({ sources: [], deals: [], boardAt: new Map(), ...over });
-const Q1 = [new Date("2026-01-01T00:00:00Z"), new Date("2026-03-31T23:59:59Z")] as const;
-const NOW = new Date("2026-12-01T00:00:00Z");
-const names = (i: QualifiedReferralInputs, s = Q1[0], e = Q1[1], now = NOW) => computeQualifiedReferralSources(i, s, e, now).qualified.map((q) => q.name);
+const deal = (id: string, created_at: string, referred_by = "Dana Lee", referred_by_contact_id: string | null = null, company = `Co ${id}`) =>
+  ({ id, company, referred_by, referred_by_contact_id, created_at });
+const input = (deals: QualifiedReferralInputs["deals"] = []): QualifiedReferralInputs =>
+  ({ sources: [src("s1", "Dana Lee", "2026-01-10T12:00:00Z")], deals });
+const jan = [new Date("2026-01-01T00:00:00Z"), new Date("2026-01-31T23:59:59.999Z")] as const;
+const feb = [new Date("2026-02-01T00:00:00Z"), new Date("2026-02-28T23:59:59.999Z")] as const;
+const now = new Date("2026-12-21T00:00:00Z");
+const calc = (i: QualifiedReferralInputs) => computeQualifiedReferralSources(i, null, null, now);
 
-describe("Qualified Referral Sources", () => {
-  it("counts a source added in the period whose referred deal went on the board within 60 days", () => {
-    const r = computeQualifiedReferralSources(inputs({
-      sources: [src("s1", "Dana Lee", "2026-01-10T12:00:00Z")],
-      deals: [deal("d1", "dana lee")],
-      boardAt: new Map([["d1", "2026-02-09T12:00:00Z"]]),
-    }), Q1[0], Q1[1], NOW);
-    expect(r.qualified).toHaveLength(1);
-    expect(r.qualified[0]).toMatchObject({ id: "s1", deal_id: "d1", days_to_board: 30 });
-    expect(r.sourcesAdded).toBe(1);
-  });
-
-  it("includes day 60 and excludes day 61", () => {
-    const base = { sources: [src("s1", "Dana Lee", "2026-01-10T12:00:00Z")], deals: [deal("d1", "Dana Lee")] };
-    expect(names(inputs({ ...base, boardAt: new Map([["d1", "2026-03-11T12:00:00Z"]]) }))).toEqual(["Dana Lee"]);
-    expect(names(inputs({ ...base, boardAt: new Map([["d1", "2026-03-12T12:00:00Z"]]) }))).toEqual([]);
-  });
-
-  it("does not count a deal that went on the board before the source was added", () => {
-    expect(names(inputs({
-      sources: [src("s1", "Dana Lee", "2026-01-10T12:00:00Z")], deals: [deal("d1", "Dana Lee")],
-      boardAt: new Map([["d1", "2026-01-09T12:00:00Z"]]),
-    }))).toEqual([]);
-  });
-
-  it("does not count a referred deal that never went on the board, or a test deal", () => {
-    expect(names(inputs({
-      sources: [src("s1", "Dana Lee", "2026-01-10T12:00:00Z")],
-      deals: [deal("d1", "Dana Lee"), deal("d2", "Dana Lee", null, "Example Deal")],
-      boardAt: new Map([["d2", "2026-01-20T12:00:00Z"]]),
-    }))).toEqual([]);
-  });
-
-  it("only counts sources added in the selected period", () => {
-    const i = inputs({
-      sources: [src("s1", "Dana Lee", "2025-12-20T12:00:00Z")], deals: [deal("d1", "Dana Lee")],
-      boardAt: new Map([["d1", "2026-01-15T12:00:00Z"]]),
+describe("Qualified Referral Sources: first deal within 90 days", () => {
+  it("qualifies immediately on first deal creation without requiring board history", () => {
+    expect(calc(input([deal("d1", "2026-02-09T12:00:00Z")])).qualified[0]).toMatchObject({
+      id: "s1", deal_id: "d1", first_referral_at: "2026-02-09T12:00:00Z", days_to_first_referral: 30,
     });
-    expect(names(i)).toEqual([]);
-    expect(names(i, new Date("2025-12-01T00:00:00Z"), new Date("2025-12-31T23:59:59Z"))).toEqual(["Dana Lee"]);
   });
-
-  it("matches a deal by the linked contact when the names differ", () => {
-    expect(names(inputs({
-      sources: [src("s1", "Dana Lee", "2026-01-10T12:00:00Z", "c1")], deals: [deal("d1", "D. Lee at Acme", "c1")],
-      boardAt: new Map([["d1", "2026-01-20T12:00:00Z"]]),
-    }))).toEqual(["Dana Lee"]);
+  it("attributes a January source's February first referral to February only", () => {
+    const i = input([deal("d1", "2026-02-09T12:00:00Z")]);
+    expect(computeQualifiedReferralSources(i, ...jan, now).qualified).toEqual([]);
+    expect(computeQualifiedReferralSources(i, ...feb, now).qualified).toHaveLength(1);
   });
-
-  it("treats duplicate records of one source as one, dated from the earliest", () => {
-    const r = computeQualifiedReferralSources(inputs({
-      sources: [src("s2", "Dana Lee", "2026-03-01T12:00:00Z"), src("s1", "dana  lee", "2026-01-10T12:00:00Z")],
-      deals: [deal("d1", "Dana Lee")], boardAt: new Map([["d1", "2026-04-15T12:00:00Z"]]),
-    }), Q1[0], Q1[1], NOW);
-    expect(r.sourcesAdded).toBe(1);
-    expect(r.qualified).toEqual([]);
+  it("includes day 90 and excludes day 91", () => {
+    expect(calc(input([deal("d1", "2026-04-10T12:00:00Z")])).qualified).toHaveLength(1);
+    expect(calc(input([deal("d1", "2026-04-11T12:00:00Z")])).qualified).toEqual([]);
   });
-
-  it("reports unqualified sources that still have time left", () => {
-    const r = computeQualifiedReferralSources(inputs({ sources: [src("s1", "Dana Lee", "2026-03-20T12:00:00Z")] }),
-      Q1[0], Q1[1], new Date("2026-04-01T00:00:00Z"));
-    expect(r).toMatchObject({ sourcesAdded: 1, stillInWindow: 1 });
-    expect(r.qualified).toEqual([]);
+  it("includes a same-time referral", () => {
+    expect(calc(input([deal("d1", "2026-01-10T12:00:00Z")])).qualified[0].days_to_first_referral).toBe(0);
+  });
+  it("never substitutes a second deal when the first predates addition", () => {
+    expect(calc(input([deal("d2", "2026-02-09T12:00:00Z"), deal("d1", "2026-01-09T12:00:00Z")])).qualified).toEqual([]);
+  });
+  it("uses the earliest deal, irrespective of input order and subsequent referrals", () => {
+    const i = input([deal("d2", "2026-03-09T12:00:00Z"), deal("d1", "2026-02-09T12:00:00Z")]);
+    expect(calc(i).qualified).toHaveLength(1);
+    expect(calc(i).qualified[0].deal_id).toBe("d1");
+    expect(computeQualifiedReferralSources(i, new Date("2026-03-01"), new Date("2026-03-31"), now).qualified).toEqual([]);
+  });
+  it("ignores test deals and invalid dates when finding the first real referral", () => {
+    expect(calc(input([deal("test", "2026-01-11T12:00:00Z", "Dana Lee", null, "Example Deal"),
+      deal("invalid", "invalid"), deal("d1", "2026-02-09T12:00:00Z")])).qualified[0].deal_id).toBe("d1");
+  });
+  it("matches the linked contact even without a referral display name", () => {
+    const i = input([deal("d1", "2026-02-09T12:00:00Z", "", "c1")]);
+    i.sources[0].contact_id = "c1";
+    expect(calc(i).qualified).toHaveLength(1);
+  });
+  it("deduplicates sources using their earliest addition date", () => {
+    const i = input([deal("d1", "2026-04-15T12:00:00Z")]);
+    i.sources.push(src("s2", "dana  lee", "2026-03-01T12:00:00Z"));
+    expect(calc(i).sourcesAdded).toBe(1);
+    expect(calc(i).qualified).toEqual([]);
+  });
+  it("requires a source record and does not qualify unreferred names", () => {
+    expect(calc({ sources: [], deals: [deal("d1", "2026-02-09T12:00:00Z")] }).qualified).toEqual([]);
+    expect(calc(input([deal("d1", "2026-02-09T12:00:00Z", "Other Person")])).qualified).toEqual([]);
+  });
+  it("reports pending sources inside the 90-day window and ignores future deals", () => {
+    const i = input([deal("future", "2026-02-09T12:00:00Z")]);
+    expect(computeQualifiedReferralSources(i, ...jan, new Date("2026-01-20"))).toMatchObject({ qualified: [], sourcesAdded: 1, stillInWindow: 1 });
+    expect(computeQualifiedReferralSources(input(), ...jan, now).stillInWindow).toBe(0);
+  });
+  it("loads contact-only referrals tenant-scoped and does not read stage history", async () => {
+    const calls: Array<{ table: string; scope?: string; filter?: string }> = [];
+    const sb = { from(table: string) {
+      const c = { table, scope: "", filter: "" }; calls.push(c);
+      const chain = { select: () => chain, eq: (_: string, id: string) => { c.scope = id; return chain; },
+        or: (filter: string) => { c.filter = filter; return chain; }, order: () => chain,
+        range: () => Promise.resolve({ data: [], error: null }) };
+      return chain;
+    } };
+    await fetchQualifiedReferralInputs(sb as never, "workspace");
+    expect(calls.map(c => c.table)).toEqual(["referral_sources", "deals"]);
+    expect(calls.every(c => c.scope === "workspace")).toBe(true);
+    expect(calls[1].filter).toBe("referred_by.not.is.null,referred_by_contact_id.not.is.null");
   });
 });

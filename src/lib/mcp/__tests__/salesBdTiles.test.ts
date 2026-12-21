@@ -210,3 +210,25 @@ describe("lender BD call count parity", () => {
     expect(f.reads.filter((table) => table === "master_lenders")).toHaveLength(2);
   });
 });
+
+describe("qualified referral sources: qualification-month connector parity", () => {
+  it("counts the first deal in February for a January source, without stage-history reads or writes", async () => {
+    const f = fakeSb({
+      referral_sources: [{ id: "s1", name: "Dana Lee", contact_name: null, contact_id: "c1", company: "Acme", channel: "CPAs", created_at: "2026-01-10T12:00:00Z" }],
+      deals: [
+        { id: "second", company: "Second Co", referred_by: "Dana Lee", referred_by_contact_id: "c1", created_at: "2026-03-10T12:00:00Z" },
+        { id: "first", company: "First Co", referred_by: "Dana Lee", referred_by_contact_id: "c1", created_at: "2026-02-10T12:00:00Z" },
+      ],
+    }, async () => []);
+    const res = await salesBdTiles(f.sb, "u1", "c1", months2026.slice(0, 3), {
+      tiles: ["qualified_referral_sources"], includeRows: true, rowsOffset: 0, rowsLimit: 100,
+      now: () => Date.parse("2026-12-21T00:00:00Z"),
+    });
+    expect(res.periods.map(p => p.tiles[0].value)).toEqual([0, 1, 0]);
+    expect(res.periods[1].tiles[0].details).toMatchObject({ window_days: 90 });
+    expect(res.periods[1].tiles[0].rows).toEqual([expect.objectContaining({ deal_id: "first", first_referral_at: "2026-02-10T12:00:00Z", days_to_first_referral: 31 })]);
+    expect(f.reads).not.toContain("deal_stage_history");
+    expect(f.invokes).toEqual([]);
+    expect(f.writes).toEqual([]);
+  });
+});

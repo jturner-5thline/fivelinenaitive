@@ -235,8 +235,8 @@ export async function salesBdTiles(
     if (needQualified) {
       const base = {
         tile_key: "qualified_referral_sources", tile_label: "Qualified Referral Sources", unit: "count",
-        subtitle: `added in timeframe · deal on the board within ${QUALIFIED_SOURCE_WINDOW_DAYS} days`,
-        definition: `Referral sources (referral_sources rows for the company, one per name, dated by the earliest created_at) added in the period that referred a deal which went on the board on or after the day the source was added and no more than ${QUALIFIED_SOURCE_WINDOW_DAYS} days later. A deal belongs to a source when its Referred by contact or name matches. "On the board" = first entry into NDA / Needs List Sent on the Active Pipeline (else the closest later stage); deals already on the board before the source was added, and test deals, do not count. Unlike New Referral Sources Added, tiered sources are included. details.still_in_window = sources added in the period that have not qualified but are still inside their ${QUALIFIED_SOURCE_WINDOW_DAYS} days. ${TZ}`,
+        subtitle: `first deal in timeframe · within ${QUALIFIED_SOURCE_WINDOW_DAYS} days of addition`,
+        definition: `Referral sources (referral_sources rows for the company, one per name, added at the earliest created_at) whose first referred deal was created in the period, on or after the source was added and no more than ${QUALIFIED_SOURCE_WINDOW_DAYS} days later. Deal creation is the sent-over date; no board-stage requirement. A deal belongs to a source when its Referred by contact or name matches. Only the first non-test deal counts: an earlier first deal cannot be replaced by a later one. Tiered sources are included. details.sources_added counts sources added in the period; details.still_in_window counts those with no first deal yet and time remaining in their ${QUALIFIED_SOURCE_WINDOW_DAYS} days. ${TZ}`,
       };
       if (qualifiedInputs.ok) {
         const q = computeQualifiedReferralSources(qualifiedInputs.value, w.start, w.end, new Date(now()));
