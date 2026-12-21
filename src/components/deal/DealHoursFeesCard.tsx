@@ -5,6 +5,7 @@ import { Card } from '@/components/ui/card';
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
 import { AddHoursButton } from '@/components/deal/DealHoursEntriesEditor';
+import { DealCollectedRevenueStrip } from '@/components/deal/DealCollectedRevenueStrip';
 import { useCompanyFeesVisibility } from '@/hooks/useCompanyFeesVisibility';
 import { supabase } from '@/integrations/supabase/client';
 import type { Deal } from '@/types/deal';
@@ -136,6 +137,7 @@ export function DealHoursFeesCard({ deal, updateDeal, onHoursChanged, compact }:
               <Clock className="h-4 w-4" /> Hours & Fees
             </DialogTitle>
           </DialogHeader>
+          <DealCollectedRevenueStrip dealId={deal.id} totalFee={totalFee} feeTbd={feeTbd} totalHours={totalHours} />
           <HoursFeesInputs deal={deal} updateDeal={updateDeal} onChanged={handleChanged} />
           <div className="space-y-2 pt-2 border-t border-border/40">
             <div className="flex items-center justify-between">

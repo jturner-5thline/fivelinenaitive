@@ -1,4 +1,4 @@
-import { useMemo } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import {
   Dialog,
@@ -21,6 +21,15 @@ import {
 import { supabase } from '@/integrations/supabase/client';
 import { useAuth } from '@/contexts/AuthContext';
 import { isExcludedDealName } from '@/utils/excludedDeals';
+import { useFeatureAccess } from '@/hooks/useFeatureFlags';
+import {
+  CASH_PAGE_SIZE,
+  COLLECTED_REVENUE_FLAG,
+  cashByMonth,
+  fetchAllPages,
+  trailing12Sum,
+  type CashApplicationRow,
+} from '@/lib/collectedRevenue';
 
 const DEBT_REALM_ID = '193514877331929';
 const ACTIVE_PIPELINE_ID = 'b78ad452-b489-4c89-8a91-789347c05f79';
@@ -60,6 +69,11 @@ interface Props {
  */
 export function RevenuePerHourDrilldownDialog({ open, onClose }: Props) {
   const { user } = useAuth();
+  // Flag-gated (5th Line) cash basis. Off or "Invoiced" = today's behaviour, no extra reads.
+  const { hasAccess: collectedEnabled } = useFeatureAccess(COLLECTED_REVENUE_FLAG, 'staging');
+  const [basis, setBasis] = useState<'invoiced' | 'collected'>('invoiced');
+  useEffect(() => { if (!open) setBasis('invoiced'); }, [open]);
+  const isCollected = !!collectedEnabled && basis === 'collected';
 
   const anchor = useMemo(() => {
     const d = new Date();
@@ -161,6 +175,29 @@ export function RevenuePerHourDrilldownDialog({ open, onClose }: Props) {
     },
   });
 
+  const cashQuery = useQuery({
+    queryKey: ['revenue-per-hour-drilldown-cash', startStr, endStr],
+    enabled: open && !!user && isCollected,
+    staleTime: 60_000,
+    queryFn: async () => {
+      const rows = await fetchAllPages<CashApplicationRow>(async (from, to) => {
+        const { data: page, error } = await supabase
+          .from('invoice_cash_applications_v')
+          .select('paid_date, cash_amt, noncash_amt')
+          .eq('realm_id', DEBT_REALM_ID)
+          .gte('paid_date', startStr)
+          .lte('paid_date', endStr)
+          .order('paid_date', { ascending: true })
+          .order('payment_id', { ascending: true })
+          .order('invoice_qb_id', { ascending: true })
+          .range(from, to);
+        if (error) throw error;
+        return (page ?? []) as CashApplicationRow[];
+      }, CASH_PAGE_SIZE);
+      return cashByMonth(rows);
+    },
+  });
+
   const ttmMonths = useMemo(() => {
     // last 12 months (oldest -> newest)
     const out: Array<{ key: string; label: string; anchorDate: Date }> = [];
@@ -211,6 +248,35 @@ export function RevenuePerHourDrilldownDialog({ open, onClose }: Props) {
     return { rev, hrs, rate: hrs > 0 ? rev / hrs : null, monthsInWindow };
   }, [data, ttmMonths]);
 
+  // Cash-basis series: same windows and hours, numerator dated by payment date.
+  const collectedChartData = useMemo(() => {
+    if (!cashQuery.data) return [];
+    const rows = chartData.map((r, i) => {
+      const a = ttmMonths[i].anchorDate;
+      const rev = trailing12Sum(cashQuery.data.cash, a.getFullYear(), a.getMonth());
+      return { ...r, revenue: rev, rate: r.hours > 0 ? rev / r.hours : null };
+    });
+    return rows.map((r, i) => {
+      const prev = i > 0 ? rows[i - 1] : null;
+      return { ...r, prevRate: prev?.rate ?? null, prevLabel: prev?.label ?? null };
+    });
+  }, [cashQuery.data, chartData, ttmMonths]);
+
+  const collected12 = useMemo(() => {
+    let cash = 0;
+    let writtenOff = 0;
+    for (const k of trailing12.monthsInWindow) {
+      cash += cashQuery.data?.cash[k] ?? 0;
+      writtenOff += cashQuery.data?.nonCash[k] ?? 0;
+    }
+    return { cash, writtenOff, rate: trailing12.hrs > 0 ? cash / trailing12.hrs : null };
+  }, [cashQuery.data, trailing12]);
+
+  const shownRev = isCollected ? collected12.cash : trailing12.rev;
+  const shownRate = isCollected ? collected12.rate : trailing12.rate;
+  const shownChart = isCollected ? collectedChartData : chartData;
+  const showLoading = isLoading || (isCollected && cashQuery.isLoading);
+
   const dealRows = useMemo(() => {
     if (!data) return [];
     const monthsInWindow = trailing12.monthsInWindow;
@@ -237,35 +303,63 @@ export function RevenuePerHourDrilldownDialog({ open, onClose }: Props) {
             Trailing 12 months of 5th Line Capital Advisors revenue ÷ hours logged on
             Active Pipeline + In Development deals.
           </DialogDescription>
+          {collectedEnabled && (
+            <div role="tablist" aria-label="Revenue basis" className="inline-flex h-8 w-fit items-center rounded-md border border-border bg-muted/30 p-0.5">
+              {(['invoiced', 'collected'] as const).map((b) => (
+                <button
+                  key={b}
+                  type="button"
+                  role="tab"
+                  aria-selected={basis === b}
+                  onClick={() => setBasis(b)}
+                  className={`h-7 whitespace-nowrap rounded px-3 text-xs font-medium transition-colors ${basis === b ? 'bg-primary text-primary-foreground' : 'text-muted-foreground hover:text-foreground'}`}
+                >
+                  {b === 'invoiced' ? 'Invoiced' : 'Collected'}
+                </button>
+              ))}
+            </div>
+          )}
         </DialogHeader>
 
-        {isLoading ? (
+        {showLoading ? (
           <div className="flex items-center justify-center py-12 text-muted-foreground">
             <Loader2 className="h-4 w-4 animate-spin mr-2" /> Loading…
           </div>
+        ) : isCollected && cashQuery.isError ? (
+          <p className="py-12 text-center text-sm text-muted-foreground">
+            Cash collected could not be loaded. Switch back to Invoiced or try again.
+          </p>
         ) : (
           <div className="space-y-5">
             <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
-              <SummaryTile label="TTM Revenue" value={fmtUSD(trailing12.rev)} />
+              <SummaryTile label={isCollected ? 'TTM Cash Collected' : 'TTM Revenue'} value={fmtUSD(shownRev)} />
               <SummaryTile label="TTM Hours Logged" value={trailing12.hrs.toLocaleString(undefined, { maximumFractionDigits: 1 })} />
               <SummaryTile label="Deals w/ Hours" value={String(dealRows.length)} />
               <SummaryTile
-                label="TTM Revenue / Hour"
-                value={fmtRate(trailing12.rate)}
+                label={isCollected ? 'TTM Collected / Hour' : 'TTM Revenue / Hour'}
+                value={fmtRate(shownRate)}
                 accent
               />
             </div>
+            {isCollected && (
+              <p className="!mt-2 text-[11px] text-muted-foreground" data-testid="collected-basis-note">
+                Invoiced basis: {fmtRate(trailing12.rate)} · collected = {trailing12.rev > 0 ? `${Math.round((collected12.cash / trailing12.rev) * 100)}%` : '—'} of invoiced · written off in window: {fmtUSD(collected12.writtenOff)}
+              </p>
+            )}
 
             <div className="rounded-lg border border-border/40 bg-muted/10 p-3">
               <div className="flex items-center justify-between mb-2">
                 <div className="text-[11px] font-semibold uppercase tracking-wide text-muted-foreground">
                   TTM Revenue per Hour — anchored at each month-end
                 </div>
-                <Badge variant="outline" className="text-[10px]">12 periods</Badge>
+                <div className="flex items-center gap-1.5">
+                  {isCollected && <Badge variant="outline" className="text-[10px]">Cash basis</Badge>}
+                  <Badge variant="outline" className="text-[10px]">12 periods</Badge>
+                </div>
               </div>
               <div className="h-[280px] w-full">
                 <ResponsiveContainer width="100%" height="100%">
-                  <LineChart data={chartData} margin={{ top: 8, right: 12, left: 4, bottom: 8 }}>
+                  <LineChart data={shownChart} margin={{ top: 8, right: 12, left: 4, bottom: 8 }}>
                     <CartesianGrid strokeDasharray="3 3" stroke="hsl(var(--border))" opacity={0.25} />
                     <XAxis
                       dataKey="label"
@@ -312,7 +406,7 @@ export function RevenuePerHourDrilldownDialog({ open, onClose }: Props) {
                               {fmtRate(p.rate)}
                             </div>
                             <div className="revenue-per-hour-tooltip__detail">
-                              {fmtUSD(p.revenue)} ÷ {p.hours.toLocaleString(undefined, { maximumFractionDigits: 1 })} hrs
+                              {fmtUSD(p.revenue)}{isCollected ? ' collected' : ''} ÷ {p.hours.toLocaleString(undefined, { maximumFractionDigits: 1 })} hrs
                             </div>
                             {diff != null && (
                               <div
@@ -359,7 +453,7 @@ export function RevenuePerHourDrilldownDialog({ open, onClose }: Props) {
               </div>
               <div className="mt-2 grid grid-cols-3 gap-2 text-[10px] text-muted-foreground">
                 <div>Anchor = month end</div>
-                <div className="text-center">Numerator = TTM Debt Advisory invoices</div>
+                <div className="text-center">{isCollected ? 'Numerator = TTM cash received on Debt Advisory invoices (payment date), excludes write-offs and credits' : 'Numerator = TTM Debt Advisory invoices'}</div>
                 <div className="text-right">Denominator = TTM logged hours</div>
               </div>
             </div>
@@ -385,13 +479,13 @@ export function RevenuePerHourDrilldownDialog({ open, onClose }: Props) {
                         <th className="text-left px-3 py-1.5 text-[11px] font-medium text-muted-foreground">Deal</th>
                         <th className="text-right px-3 py-1.5 text-[11px] font-medium text-muted-foreground">Hours</th>
                         <th className="text-right px-3 py-1.5 text-[11px] font-medium text-muted-foreground">% of total</th>
-                        <th className="text-right px-3 py-1.5 text-[11px] font-medium text-muted-foreground">Implied revenue @ TTM rate</th>
+                        <th className="text-right px-3 py-1.5 text-[11px] font-medium text-muted-foreground">{isCollected ? 'Implied collected @ TTM rate' : 'Implied revenue @ TTM rate'}</th>
                       </tr>
                     </thead>
                     <tbody>
                       {dealRows.map((r) => {
                         const pct = trailing12.hrs > 0 ? (r.hours / trailing12.hrs) * 100 : 0;
-                        const implied = trailing12.rate != null ? r.hours * trailing12.rate : null;
+                        const implied = shownRate != null ? r.hours * shownRate : null;
                         return (
                           <tr key={r.id} className="border-b last:border-0 hover:bg-muted/20">
                             <td className="px-3 py-1.5 font-medium">{r.name}</td>
@@ -416,7 +510,7 @@ export function RevenuePerHourDrilldownDialog({ open, onClose }: Props) {
                         </td>
                         <td className="px-3 py-1.5 text-right font-mono">100.0%</td>
                         <td className="px-3 py-1.5 text-right font-mono font-bold">
-                          {fmtUSD(trailing12.rev)}
+                          {fmtUSD(shownRev)}
                         </td>
                       </tr>
                     </tfoot>

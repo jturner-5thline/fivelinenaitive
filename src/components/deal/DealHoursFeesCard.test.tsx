@@ -3,6 +3,7 @@ import { describe, expect, it, vi } from 'vitest';
 vi.mock('@/integrations/supabase/client', () => ({ supabase: { from: () => ({ select: () => ({ eq: () => ({ order: async () => ({ data: [] }) }) }) }) } }));
 vi.mock('@/hooks/useCompanyFeesVisibility', () => ({ useCompanyFeesVisibility: () => ({ retainerEnabled: true, milestoneEnabled: true }) }));
 vi.mock('@/components/deal/DealHoursEntriesEditor', () => ({ AddHoursButton: () => null }));
+vi.mock('@/components/deal/DealCollectedRevenueStrip', () => ({ DealCollectedRevenueStrip: () => null }));
 import { DealHoursFeesCard } from './DealHoursFeesCard';
 import { TooltipProvider } from '@/components/ui/tooltip';
 describe('minimum success fee editing', () => {

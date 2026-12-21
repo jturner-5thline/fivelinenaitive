@@ -32416,6 +32416,43 @@ export type Database = {
         ComputedFields: never
         Relationships: []
       }
+      deal_collected_revenue_v: {
+        Row: {
+          collected: number | null
+          deal_id: string | null
+          invoice_count: number | null
+          invoiced: number | null
+          last_payment_date: string | null
+          outstanding: number | null
+          outstanding_not_sent: number | null
+          overdue: number | null
+          written_off_or_credited: number | null
+        }
+        ComputedFields: never
+        Relationships: [
+          {
+            foreignKeyName: "invoice_deal_links_deal_id_fkey"
+            columns: ["deal_id"]
+            isOneToOne: false
+            referencedRelation: "deals"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "invoice_deal_links_deal_id_fkey"
+            columns: ["deal_id"]
+            isOneToOne: false
+            referencedRelation: "referral_credited_deals"
+            referencedColumns: ["deal_id"]
+          },
+          {
+            foreignKeyName: "invoice_deal_links_deal_id_fkey"
+            columns: ["deal_id"]
+            isOneToOne: false
+            referencedRelation: "v_deal_owner_resolution"
+            referencedColumns: ["deal_id"]
+          },
+        ]
+      }
       deal_stage_durations: {
         Row: {
           company_id: string | null
@@ -32514,6 +32551,18 @@ export type Database = {
           reverted_change_id: string | null
           tab_id: string | null
           target: string | null
+        }
+        ComputedFields: never
+        Relationships: []
+      }
+      invoice_cash_applications_v: {
+        Row: {
+          cash_amt: number | null
+          invoice_qb_id: string | null
+          noncash_amt: number | null
+          paid_date: string | null
+          payment_id: string | null
+          realm_id: string | null
         }
         ComputedFields: never
         Relationships: []
