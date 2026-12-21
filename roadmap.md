@@ -265,3 +265,7 @@
 ## Qualified Referral Sources: first deal / 90 days
 - [x] Update shared page/connector calculation, labels and saved rule: first deal creation within 90 days, counted in qualification month. No existing deal/source rows changed.
 - [x] 24 rule/connector tests passed; manifest regenerated (197 tools), automatic build OK. Signed-in tile/drilldown verified at 1280x1800 and 390x844 without live writes. Focused helper/connector lint passed; 7 pre-existing lint errors in screen files remain. Published site/hosted Claude not checked.
+
+## Qualified Referral Sources: deal must reach the board
+- [x] Qualifying deal must have gone on the board (NDA / Needs List Sent or later); still sent within 90 days of addition and counted in the month it was sent. Shared page/connector calculation, labels and saved rule updated (server 0.10.6).
+- [ ] Publish and refresh the Claude connector — needs the user to publish.

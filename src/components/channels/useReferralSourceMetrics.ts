@@ -159,10 +159,10 @@ export function useReferralSourceMetrics() {
   });
 
   // ---- Qualified referral sources -------------------------------------------
-  // First referred deal in the timeframe, within 90 days of addition.
+  // First deal on the board, sent over in the timeframe and within 90 days of addition.
   // Period-independent read; the qualification window is applied here.
   const { data: qualifiedInputs, isLoading: qualifiedLoading } = useQuery({
-    queryKey: ['qualified_referral_source_inputs', 'first-deal-90-days', company?.id],
+    queryKey: ['qualified_referral_source_inputs', 'board-deal-90-days', company?.id],
     enabled: !!company?.id,
     queryFn: () => fetchQualifiedReferralInputs(supabase, company!.id),
   });
@@ -176,7 +176,7 @@ export function useReferralSourceMetrics() {
     return qualifiedSources.map((q) => ({
       id: q.id,
       primary: q.name || 'Untitled source',
-      secondary: `Added ${fmt(q.added_at)} · First deal: ${q.deal_company || 'Deal'} sent ${fmt(q.first_referral_at)} (${q.days_to_first_referral} ${q.days_to_first_referral === 1 ? 'day' : 'days'})`,
+      secondary: `Added ${fmt(q.added_at)} · ${q.deal_company || 'Deal'} sent ${fmt(q.first_referral_at)} (${q.days_to_first_referral} ${q.days_to_first_referral === 1 ? 'day' : 'days'}) · on the board ${fmt(q.on_board_at)}`,
     }));
   }, [qualifiedSources]);
 

@@ -740,7 +740,7 @@ export function ReferralSourceMetricWidgets({ sideSlot, belowSourcesSlot, conver
         <MetricTile
           label="Qualified Referral Sources"
           value={String(qualifiedSourceCount)}
-          subtext="first deal in timeframe · within 90 days of addition"
+          subtext="deal on the board · sent within 90 days of addition"
           rows={qualifiedSourceRows}
           drillTitle="Qualified referral sources"
           isLoading={isQualifiedLoading}
