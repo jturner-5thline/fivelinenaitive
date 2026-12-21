@@ -253,3 +253,7 @@
 - [x] Scenario controls, shared readers and connector now use Operating / Reach; default Operating; shared firm rows remain shared.
 - [x] Migration verified; 76 focused regressions and build pass. Read-only preview checked at 1280×1800 and 390×844. Full suite: 1,340 pass, 19 existing unrelated failures; same 23 changed-file lint errors as HEAD. Existing invalid-cell notice, mobile year clipping and unrelated lender-note request failures remain.
 - [ ] Publish updated app and refresh Claude connector — requires user publication; published site and live connector not checked.
+
+## Master Plan Sales calls
+- [x] Add the Master Plan-only Sales calls row above Deals on Board, whole-number monthly entries, derived read-only quarters, separate Operating/Reach values and connector read/write support.
+- [x] 80 focused tests passed; changed helper/API/test lint and automatic build passed. Signed-in 1280x1800 preview verified blank editable months and read-only quarters (Operating 9 / Reach 90 from intercepted sample months). No live figures saved; real persistence and published Claude discovery not checked.

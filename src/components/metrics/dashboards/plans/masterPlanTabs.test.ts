@@ -16,7 +16,7 @@ describe('Master Plan KPI rows', () => {
     expect(l).toContain('Terms Issued $');
     expect(l).not.toContain('Clients Receiving Terms');
     for (const gone of ['Total Revenue', 'Total Revenue Opportunity', 'NDA Sent', 'Closed-Won Fees']) expect(l).not.toContain(gone);
-    expect(l).toHaveLength(35);
+    expect(l).toHaveLength(36);
   });
   it('FinServ shows only the four listed metrics', () => {
     expect(labels('finserv-financial-metrics')).toEqual(['Active Clients', 'New Clients', 'MRR', 'Revenue Run Rate']);
@@ -31,7 +31,7 @@ describe('Sales Dashboard YTD rows', () => {
     expect(ytdRowFor('consolidated-debt-pipeline', { key: 'deals-signed', label: 'Deals Signed' })?.key).toBe('ytd-sum-deals-signed');
   });
   it('are never added to excluded rows or other tabs', () => {
-    for (const key of ['clients-receiving-terms', 'dollars-terms-issued', 'volume-of-terms-signed', 'conv-days-onboard-proposal', 'conv-rate-terms-funded', 'proposals-pending', 'agreements-pending-value', 'active-deals', 'revenue-in-diligence'])
+    for (const key of ['sales-calls', 'clients-receiving-terms', 'dollars-terms-issued', 'volume-of-terms-signed', 'conv-days-onboard-proposal', 'conv-rate-terms-funded', 'proposals-pending', 'agreements-pending-value', 'active-deals', 'revenue-in-diligence'])
       expect(ytdRowFor('consolidated-debt-pipeline', { key, label: key })).toBeNull();
     for (const key of ['active-clients', 'total-mrr', 'revenue-run-rate']) expect(ytdRowFor('finserv-financial-metrics', { key, label: key })).toBeNull();
     expect(ytdRowFor('sales-bd-roi', { key: 'deals-signed', label: 'Deals Signed' })).toBeNull();

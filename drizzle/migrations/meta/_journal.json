@@ -1016,6 +1016,13 @@
       "when": 1797866154816,
       "tag": "0144_collected_revenue_per_hour",
       "breakpoints": true
+    },
+    {
+      "idx": 145,
+      "version": "7",
+      "when": 1797875402133,
+      "tag": "0145_master_plan_sales_calls_monthly_count",
+      "breakpoints": true
     }
   ]
 }

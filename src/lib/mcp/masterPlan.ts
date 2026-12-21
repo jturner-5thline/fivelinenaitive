@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { ytdRowFor, VISIBLE_ENTRIES, ENTITY_TAB, ENTITY_TAB_KEYS, ENTITY_TAB_LABELS } from '@/components/metrics/dashboards/plans/masterPlanTabs';
+import { masterPlanQuarterlyRule, ytdRowFor, VISIBLE_ENTRIES, ENTITY_TAB, ENTITY_TAB_KEYS, ENTITY_TAB_LABELS } from '@/components/metrics/dashboards/plans/masterPlanTabs';
 import { FINANCIAL_YEARS, FINANCIAL_SEGMENTS, financialRowsFor, financialMetricKey, financialPeriods, financialSections, financialSectionLabel, financialCalcRowsFor, YTD_ROW_PREFIX, YTD_CALC_DESCRIPTION, computeTtmSum, computeYtdSum, deriveQuarterValue, linkedSourceLabel, readLinkedSource, LIQUIDITY_CHART_LINK, type FinancialRowDef, type QuarterRule } from '@/components/metrics/dashboards/plans/financialsPlan';
 import { buildPlanMetricKey } from '@/components/metrics/dashboards/plans/plannableWidgetsRegistry';
 import { HEADCOUNT_COMPANY_ID, HEADCOUNT_UNITS, headcountMonthlyTotal, headcountSummary } from '@/lib/monthlyHeadcount';
@@ -33,8 +33,9 @@ export function masterPlanCatalog() {
     const linked = VISIBLE_ENTRIES.filter(([, d]) => d.widgets.some(x => x.key === w.key));
     // Sales Dashboard YTD rows follow their source row; calculated, never stored.
     const ytd = ytdRowFor(dk, w);
+    const quarterly_rule = masterPlanQuarterlyRule(dk, w.key);
     const ytdRows: CatalogRow[] = ytd ? [{ key: ytd.key, label: ytd.label, format: w.format as string, metric_key: buildPlanMetricKey(dk, ytd.key), metric_keys: [], linked_dashboards: [], editable: false, derived: true, source_metric_key: buildPlanMetricKey(dk, w.key), calculation: YTD_CALC_DESCRIPTION }] : [];
-    return [<CatalogRow>{ key: w.key, label: w.label, format: w.format as string, ...(w.unit ? { unit: w.unit } : {}), metric_key: buildPlanMetricKey(dk, w.key), metric_keys: linked.map(([k]) => buildPlanMetricKey(k, w.key)), linked_dashboards: linked.length > 1 ? linked.map(([, d]) => d.label) : [], editable: true }, ...ytdRows];
+    return [<CatalogRow>{ ...(quarterly_rule ? { quarterly_rule, calculation: 'Monthly cells are entered; quarterly cells are read-only = sum of the 3 months in the quarter' } : {}), key: w.key, label: w.label, format: w.format as string, ...(w.unit ? { unit: w.unit } : {}), metric_key: buildPlanMetricKey(dk, w.key), metric_keys: linked.map(([k]) => buildPlanMetricKey(k, w.key)), linked_dashboards: linked.length > 1 ? linked.map(([, d]) => d.label) : [], editable: true }, ...ytdRows];
   }) }));
   return [financials, { key: ENTITY_TAB, label: 'KPIs & Metrics', sections: kpiRows }, { key: 'sales-dashboard', label: 'Sales Dashboard', sections: sections.filter(s => ENTITY_TAB_KEYS.includes(s.key)) }, ...sections.filter(s => !ENTITY_TAB_KEYS.includes(s.key)).map(s => ({ key: s.key, label: VISIBLE_ENTRIES.find(([k]) => k === s.key)?.[1].label ?? s.label, sections: [s] }))];
 }
@@ -51,6 +52,7 @@ export function normalizeTargetUpdates(updates: Array<{ metric_key: string; peri
     if (!row.editable) throw new Error(`${u.metric_key} is a calculated row and cannot be written`);
     // Shared rows accept a write from any scenario: it updates the one stored value.
     if (scenario !== DEFAULT_PLAN_SCENARIO && !isScenarioMetricKey(row.metric_key) && !isSharedAcrossScenarios(row.metric_key)) throw new Error(`${u.metric_key} is on a single-plan tab: Reach applies only to Financials and Sales Dashboard rows`);
+    if (row.metric_key === 'plan:consolidated-debt-pipeline:sales-calls' && u.value != null && !Number.isInteger(u.value)) throw new Error('Sales calls must be a whole number');
     if (row.quarterly_rule && u.period.includes('Q')) throw new Error(`${u.metric_key} is entered monthly; its quarterly value is calculated from the 3 months`);
     for (const key of row.metric_keys) {
       // Operating/Reach never spill into a linked row on a single-plan tab.

@@ -9,6 +9,7 @@ const HIDDEN_MASTER_PLAN_TABS = new Set<string>(['management-snapshot', 'control
  */
 export const MASTER_PLAN_ROW_OVERRIDES: Partial<Record<PlannableDashboardKey, [key: string, label: string][]>> = {
   'consolidated-debt-pipeline': [
+    ['sales-calls', 'Sales calls'],
     ['deals-on-board', 'Deals on Board'],
     ['deals-on-board-value', 'Dollars on Board'],
     ['proposals-issued', 'Proposals Issued #'],
@@ -74,6 +75,11 @@ const MASTER_PLAN_LABEL_FIXES: Record<string, string> = {
   'dollars-funded': 'Dollars Funded',
 };
 
+/** Master Plan-only quarterly rules: never change dashboard registries or existing rows. */
+export function masterPlanQuarterlyRule(dashboard: string, key: string): 'sum-months' | undefined {
+  return dashboard === 'consolidated-debt-pipeline' && key === 'sales-calls' ? 'sum-months' : undefined;
+}
+
 function applyOverrides(k: PlannableDashboardKey) {
   const def = PLANNABLE_DASHBOARDS[k];
   const rows = MASTER_PLAN_ROW_OVERRIDES[k];
@@ -82,7 +88,9 @@ function applyOverrides(k: PlannableDashboardKey) {
       .filter((w) => !(k === 'sales-dashboard-v2' && w.key === 'terms-issued'))
       .map((w) => (MASTER_PLAN_LABEL_FIXES[w.key] ? { ...w, label: MASTER_PLAN_LABEL_FIXES[w.key] } : w)) };
   }
-  const byKey = new Map(def.widgets.map((w) => [w.key, w] as const));
+  const byKey = new Map<string, PlannableWidget>(def.widgets.map((w) => [w.key, w] as const));
+  // Only the Master Plan has this row; it must not appear on the live dashboard.
+  if (k === 'consolidated-debt-pipeline') byKey.set('sales-calls', { key: 'sales-calls', label: 'Sales calls', format: 'number' });
   const widgets: PlannableWidget[] = rows.flatMap(([key, label]) => {
     const w = byKey.get(key);
     if (!w) return [];

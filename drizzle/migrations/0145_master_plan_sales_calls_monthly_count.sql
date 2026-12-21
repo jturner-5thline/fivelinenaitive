@@ -1,0 +1,1 @@
+ALTER TABLE public.insights_metric_targets ADD CONSTRAINT master_plan_sales_calls_monthly_count CHECK (metric_key <> 'plan:consolidated-debt-pipeline:sales-calls' OR (period_month ~ '^[0-9]{4}-(0[1-9]|1[0-2])$' AND target_value = trunc(target_value)));

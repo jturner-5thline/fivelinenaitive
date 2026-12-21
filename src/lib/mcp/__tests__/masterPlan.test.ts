@@ -37,7 +37,7 @@ describe('Master Plan catalog and calculations', () => {
     expect(kpis.sections[0].rows.filter(r => r.editable)[0].metric_key).toBe('plan:financials:consolidated:ttm-avg-headcount');
     const sales = cat.find(t => t.key === 'sales-dashboard')!;
     expect(sales.sections.map(s => s.label)).toEqual(['FinServ', 'Debt Advisory']);
-    expect(sales.sections.flatMap(s => s.rows)).toHaveLength(52); // 39 entered rows + 13 calculated YTD rows
+    expect(sales.sections.flatMap(s => s.rows)).toHaveLength(53); // 40 entered rows + 13 calculated YTD rows
   });
   it('reports conversion timing rows in months under their original keys', () => {
     const rows = masterPlanCatalog().find(t => t.key === 'sales-dashboard')!.sections.flatMap(s => s.rows).filter(r => r.key.startsWith('conv-days-'));
@@ -385,5 +385,42 @@ describe('OPEX & Partner Comp (firm-level section, same in all scenarios)', () =
     expect(() => normalizeTargetUpdates([{ metric_key: 'plan:financials:finserv:ttm-revenue-per-head', period: '2027-01', value: 5 }], 'reach')).toThrow(/single-plan tab/);
     for (const bad of ['plan:financials:firm:ytd-sum-debt-service', 'plan:financials:firm:ttm-sum-opex-core', 'plan:financials:firm:revenue', 'plan:financials:consolidated:debt-service', 'plan:financials:debt:partner-comp'])
       expect(() => normalizeTargetUpdates([{ metric_key: bad, period: '2027-01', value: 1 }])).toThrow(/Unknown Master Plan metric/);
+  });
+});
+
+
+describe('Master Plan Sales calls', () => {
+  const key = 'plan:consolidated-debt-pipeline:sales-calls';
+  const findRow = (scenario: 'operating' | 'reach', targets: Parameters<typeof buildMasterPlan>[0] = []) => buildMasterPlan(targets, [], 2027, 'both', 'sales-dashboard', scenario).tabs[0].sections.find(s => s.key === 'consolidated-debt-pipeline')!.rows.find(r => 'metric_key' in r && r.metric_key === key)!;
+  it('appears directly above Deals on Board with no YTD or TTM companion', () => {
+    const rows = masterPlanCatalog().find(t => t.key === 'sales-dashboard')!.sections.find(s => s.key === 'consolidated-debt-pipeline')!.rows;
+    expect(rows.slice(0, 2).map(r => r.label)).toEqual(['Sales calls', 'Deals on Board']);
+    expect(rows[0]).toMatchObject({ metric_key: key, metric_keys: [key], format: 'number', editable: true, quarterly_rule: 'sum-months' });
+    expect(rows.filter(r => r.key.includes('sales-calls'))).toHaveLength(1);
+    expect(rows[1].quarterly_rule).toBeUndefined(); // Preserve existing Deals on Board behaviour.
+  });
+  it('starts blank and makes only quarters read-only', () => {
+    for (const scenario of ['operating', 'reach'] as const) {
+      const row = findRow(scenario);
+      expect(row.cells.find(c => c.period === '2027-01')).toMatchObject({ value: null, editable: true });
+      expect(row.cells.find(c => c.period === '2027-Q1')).toMatchObject({ value: null, editable: false, derived: true });
+    }
+  });
+  it('sums the three months inside each scenario and ignores stored quarter figures', () => {
+    const targets = [2, 3, 4].flatMap((n, i) => (['operating', 'reach'] as const).map(scenario => ({ metric_key: key, period_month: `2027-0${i + 1}`, target_value: scenario === 'reach' ? n * 10 : n, scenario })));
+    targets.push({ metric_key: key, period_month: '2027-Q1', target_value: 999, scenario: 'operating' });
+    expect(findRow('operating', targets).cells.find(c => c.period === '2027-Q1')?.value).toBe(9);
+    expect(findRow('reach', targets).cells.find(c => c.period === '2027-Q1')?.value).toBe(90);
+  });
+  it('allows monthly counts and explicit zero/null in both scenarios, rejects quarter and fractional writes', () => {
+    for (const scenario of ['operating', 'reach'] as const) {
+      for (const value of [8, 0, null]) expect(normalizeTargetUpdates([{ metric_key: key, period: '2027-01', value }], scenario)).toEqual([expect.objectContaining({ metric_key: key, value })]);
+      expect(() => normalizeTargetUpdates([{ metric_key: key, period: '2027-Q1', value: 8 }], scenario)).toThrow('quarterly value is calculated');
+      expect(() => normalizeTargetUpdates([{ metric_key: key, period: '2027-01', value: 1.5 }], scenario)).toThrow('whole number');
+    }
+  });
+  it('sends the new key through the existing write tool with the requested scenario', async () => {
+    await targetTool.handler({ updates: [{ metric_key: key, period: '2027-01', value: 8 }], scenario: 'reach', dry_run: true, confirm: false, change_reason: undefined }, ctx);
+    expect(rpc).toHaveBeenCalledWith('mcp_write_master_plan', expect.objectContaining({ p_scenario: 'reach', p_updates: [expect.objectContaining({ metric_key: key, value: 8 })] }));
   });
 });

@@ -27,14 +27,14 @@ import { Link2 } from 'lucide-react';
 import { supabase } from '@/integrations/supabase/client';
 import { useAuth } from '@/contexts/AuthContext';
 import { useCompany } from '@/hooks/useCompany';
-import { monthHeaderLabel, FINANCIAL_YEARS, financialPeriods, computeYtdSum, formatFinancial, YTD_CALC_TITLE } from './financialsPlan';
+import { monthHeaderLabel, FINANCIAL_YEARS, financialPeriods, deriveQuarterValue, computeYtdSum, formatFinancial, YTD_CALC_TITLE } from './financialsPlan';
 import { PlanPeriodToggles } from './PlanPeriodToggles';
 import { PlanScenarioToggle, PlanScenarioBadge } from './PlanScenarioToggle';
 import { DEFAULT_PLAN_SCENARIO, planScenarioLabel, planSaveErrorMessage, readAllPlanRows, type PlanScenario } from '@/lib/planScenario';
 import { FinancialsPlanGrid, type FinancialsPlanGridHandle } from './FinancialsPlanGrid';
 import { HeadcountGrid, type HeadcountGridHandle } from '@/components/insights/HeadcountGrid';
 import { HEADCOUNT_COMPANY_ID } from '@/lib/monthlyHeadcount';
-import { ytdRowFor, VISIBLE_ENTRIES, ENTITY_TAB, ENTITY_TAB_KEYS, ENTITY_TAB_LABELS, ENTITY_TAB_TITLE, KPI_TTM_TAB } from './masterPlanTabs';
+import { masterPlanQuarterlyRule, ytdRowFor, VISIBLE_ENTRIES, ENTITY_TAB, ENTITY_TAB_KEYS, ENTITY_TAB_LABELS, ENTITY_TAB_TITLE, KPI_TTM_TAB } from './masterPlanTabs';
 import { useQueryClient } from '@tanstack/react-query';
 import { toast } from 'sonner';
 import {
@@ -474,7 +474,7 @@ export function MasterPlanDialog({ open, onOpenChange, initialTab }: Props) {
     for (const [k, raw] of Object.entries(values)) {
       const widgetKey = k.split('|')[0];
       const fmt = widgetFormatByKey.get(widgetKey);
-      const err = validateCell(raw, fmt);
+      const err = widgetKey === 'sales-calls' && raw.trim() !== '' && Number.isFinite(parseInput(raw)) && !Number.isInteger(parseInput(raw)) ? 'Sales calls must be a whole number' : validateCell(raw, fmt);
       if (err) errs[k] = err;
     }
     return errs;
@@ -737,6 +737,7 @@ export function MasterPlanDialog({ open, onOpenChange, initialTab }: Props) {
         for (const w of def.widgets) {
           const mk = buildPlanMetricKey(dk as PlannableDashboardKey, w.key);
           for (const p of periods) {
+            if (mode === 'quarterly' && masterPlanQuarterlyRule(dk, w.key)) continue;
             const cellKey = `${w.key}|${p.key}`;
             const raw = values[cellKey] ?? '';
             const initial = initialValues[cellKey] ?? '';
@@ -1170,7 +1171,9 @@ export function MasterPlanDialog({ open, onOpenChange, initialTab }: Props) {
                             const err = cellErrors[k];
                             const remoteHits = remoteUpdates[k] ?? 0;
                             const isFocused = focusedCell === k;
-                            const rawVal = values[k] ?? '';
+                            const quarterRule = mode === 'quarterly' ? masterPlanQuarterlyRule(group.key, w.key) : undefined;
+                            const quarterValue = quarterRule ? deriveQuarterValue(quarterRule, monthValue, p.key) : null;
+                            const rawVal = quarterRule ? (quarterValue == null ? '' : String(quarterValue)) : values[k] ?? '';
                             const displayVal =
                               w.format === 'currency' && !isFocused && rawVal.trim() !== '' && !err
                                 ? formatCurrencyDisplay(rawVal)
@@ -1180,18 +1183,25 @@ export function MasterPlanDialog({ open, onOpenChange, initialTab }: Props) {
                                 <Input
                                   type="text"
                                   inputMode="decimal"
+                                  readOnly={!!quarterRule}
+                                  aria-label={`${group.label} ${w.label} ${p.label}`}
+                                  onPaste={quarterRule ? (e) => e.preventDefault() : undefined}
                                   value={displayVal}
                                   data-row={ri}
                                   data-col={ci}
-                                  onDoubleClick={sheetDoubleClick}
+                                  onDoubleClick={quarterRule ? undefined : sheetDoubleClick}
                                   onFocus={(e) => { setFocusedCell(k); sheetFocus(e); }}
                                   onKeyDown={(e) => {
+                                    if (quarterRule) {
+                                      if (e.key.length === 1 || e.key === 'Delete' || e.key === 'Backspace' || e.key === 'F2') { e.preventDefault(); return; }
+                                      sheetKeyDown(e); return;
+                                    }
                                     if (e.key === 'Escape') { e.stopPropagation(); setValuesWithUndo((v) => ({ ...v, [k]: initialValues[k] ?? '' })); return; }
                                     if ((e.key === 'Delete' || e.key === 'Backspace') && e.currentTarget.dataset.editing !== '1') { e.preventDefault(); setValuesWithUndo((v) => ({ ...v, [k]: '' })); return; }
                                     sheetKeyDown(e);
                                   }}
                                   onBlur={() => setFocusedCell((cur) => (cur === k ? null : cur))}
-                                  onChange={(e) =>
+                                  onChange={(e) => !quarterRule &&
                                     setValuesWithUndo((v) => ({ ...v, [k]: e.target.value }))
                                   }
                                   className={`${SHEET_INPUT} ${

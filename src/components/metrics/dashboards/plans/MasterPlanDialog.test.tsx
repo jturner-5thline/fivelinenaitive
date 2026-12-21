@@ -79,3 +79,22 @@ describe('Master Plan opening tab', () => {
     await waitFor(() => expect(screen.queryByRole('radiogroup')).toBeNull());
   });
 });
+
+
+it('Sales calls monthly cells are editable and quarter cells are read-only without adding YTD', async () => {
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  render(<QueryClientProvider client={client}><MasterPlanDialog open onOpenChange={vi.fn()} /></QueryClientProvider>);
+  await screen.findByRole('textbox', { name: 'Financial plan value' });
+  fireEvent.mouseDown(screen.getByRole('tab', { name: /^Sales Dashboard/ }), { button: 0, ctrlKey: false });
+  fireEvent.click(await screen.findByRole('button', { name: /^Debt Advisory/ }));
+  const monthly = await screen.findByRole('textbox', { name: 'Debt Advisory Sales calls Jan-27' });
+  expect(monthly).not.toHaveAttribute('readonly');
+  expect(monthly).toHaveValue('');
+  expect(screen.queryByText('YTD Sales calls')).toBeNull();
+  fireEvent.click(screen.getByRole('button', { name: 'Quarterly' }));
+  const quarter = await screen.findByRole('textbox', { name: 'Debt Advisory Sales calls Q1 2027' });
+  expect(quarter).toHaveAttribute('readonly');
+  expect(quarter).toHaveValue('');
+  fireEvent.keyDown(quarter, { key: 'Delete' });
+  expect(quarter).toHaveValue('');
+});
