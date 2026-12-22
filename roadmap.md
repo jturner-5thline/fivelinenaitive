@@ -1,5 +1,9 @@
 # Roadmap
 
+## Collected invoice cash cap
+- [x] Cap payment cash per invoice against its synced total less balance and noncash applications; retain payment dates, noncash and all other deal calculations without changing source records.
+- [x] Live read-only checks confirm TNT invoice 1264 = $10,000 and deal collected = $103,000 ($12,500 reduction); nine SQL regressions and sixteen existing collected-revenue tests pass; automatic build OK. No browser check or publication performed; no source financial rows changed.
+
 ## Referral & channel partner tracking
 - [x] Backend: `deals.counted_as_referral` (admin-only, audited), shared referral-credit definition, `invoice_deal_links` + matcher + review routines, `referral_partner_report`. Rolled-back database test passed (permission, audit, confirm / pick another / reject / reset, other-workspace isolation).
 - [x] Screens: Sales & BD tabs Overview / Referrals & Partners / Invoice links; Unlinked partner deals under the Channel Partner pipeline; deal page searchable partner picker and Counted as referral. Signed-in preview checked at 1280x1800 and 390x844 with every save intercepted.

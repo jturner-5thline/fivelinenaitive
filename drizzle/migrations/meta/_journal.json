@@ -1023,6 +1023,13 @@
       "when": 1797875402133,
       "tag": "0145_master_plan_sales_calls_monthly_count",
       "breakpoints": true
+    },
+    {
+      "idx": 146,
+      "version": "7",
+      "when": 1797966814930,
+      "tag": "0146_cap_collected_invoice_cash_to_synced_balance",
+      "breakpoints": true
     }
   ]
 }
