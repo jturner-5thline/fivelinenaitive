@@ -76,10 +76,11 @@ export function DealCollectedRevenueStrip({ dealId, totalFee, feeTbd, totalHours
 
   const row = data?.row ?? null;
   const pending = data?.pending ?? 0;
-  const revPerHour = totalHours === 0 || feeTbd
+  const rateUnavailable = totalHours === 0 || feeTbd;
+  const revPerHour = rateUnavailable
     ? '-'
     : `$${(totalFee / totalHours).toLocaleString(undefined, { maximumFractionDigits: 0 })}`;
-  const perHour = collectedPerHour(row, totalHours);
+  const perHour = rateUnavailable ? null : collectedPerHour(row, totalHours);
   const hasLinks = !!row && Number(row.invoice_count) > 0;
   const breakdown = showCollected && hasLinks && !feeTbd && totalFee > 0 ? dealCollectionBreakdown(totalFee, row) : null;
 
@@ -94,7 +95,7 @@ export function DealCollectedRevenueStrip({ dealId, totalFee, feeTbd, totalHours
           <div className="rounded-md border border-border/50 bg-muted/10 p-3">
             <p className="text-[10px] uppercase tracking-wider text-muted-foreground">Collected / Hour</p>
             <p className="mt-1 text-xl font-semibold tabular-nums text-foreground" data-testid="strip-collected-per-hour">
-              {perHour !== null ? fmtMoney(perHour) : '—'}
+              {perHour !== null ? fmtMoney(perHour) : '-'}
             </p>
             {pending > 0 && (
               <Link to={INVOICE_LINK_REVIEW_PATH} className="mt-1 inline-block text-[11px] text-primary underline-offset-2 hover:underline">

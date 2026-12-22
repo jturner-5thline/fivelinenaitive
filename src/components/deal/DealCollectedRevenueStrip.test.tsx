@@ -50,7 +50,7 @@ describe('DealCollectedRevenueStrip', () => {
     renderStrip();
     const link = await screen.findByRole('link', { name: '2 invoices awaiting link confirmation' });
     expect(link).toHaveAttribute('href', '/insights?dashboard=sales-bd-page&bd_view=invoices');
-    expect(screen.getByTestId('strip-collected-per-hour')).toHaveTextContent('—');
+    expect(screen.getByTestId('strip-collected-per-hour')).toHaveTextContent('-');
     expect(screen.queryByText(/of fee collected/)).not.toBeInTheDocument();
   });
 
@@ -68,5 +68,28 @@ describe('DealCollectedRevenueStrip', () => {
     expect(screen.getByText('Revenue / Hour')).toBeInTheDocument();
     expect(screen.queryByText('Collected / Hour')).not.toBeInTheDocument();
     expect(state.from).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['TBD fee with hours', { feeTbd: true, totalHours: 100 }],
+    ['TBD zero fee with hours', { feeTbd: true, totalFee: 0, totalHours: 100 }],
+    ['zero hours with a fee', { totalHours: 0 }],
+    ['zero hours with a known zero fee', { totalFee: 0, totalHours: 0 }],
+  ])('shows matching hyphens for %s even after cash loads', async (_name, props) => {
+    state.row = TNT;
+    state.pending = 1;
+    renderStrip(props);
+    await screen.findByRole('link', { name: '1 invoice awaiting link confirmation' });
+    expect(screen.getByTestId('strip-revenue-per-hour').textContent).toBe('-');
+    expect(screen.getByTestId('strip-collected-per-hour').textContent).toBe('-');
+  });
+
+  it.each([13000, 0])('keeps a known zero fee valid and displays actual cash %s with hours', async (collected) => {
+    state.row = { ...TNT, collected };
+    state.pending = 1;
+    renderStrip({ totalFee: 0, feeTbd: false, totalHours: 100 });
+    await screen.findByRole('link', { name: '1 invoice awaiting link confirmation' });
+    expect(screen.getByTestId('strip-revenue-per-hour').textContent).toBe('$0');
+    expect(screen.getByTestId('strip-collected-per-hour').textContent).toBe(`$${collected / 100}`);
   });
 });
