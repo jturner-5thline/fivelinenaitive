@@ -3,6 +3,7 @@
 // server-side, once per message — no browser work, no per-deal mailbox search.
 import { createClient } from "npm:@supabase/supabase-js@2";
 import { corsHeaders } from "npm:@supabase/supabase-js@2/cors";
+import { saveSentMail } from "./sentMail.ts";
 
 const SUPABASE_URL = Deno.env.get("SUPABASE_URL")!;
 const SERVICE_KEY = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!;
@@ -87,6 +88,10 @@ async function processMessage(obj: any) {
   const userId = tok.user_id as string;
   const ownEmail = String(tok.email_address || "").toLowerCase();
   const ownDomain = ownEmail.split("@")[1] || "";
+
+  // Save outbound mail independently of client-deal matching. Lender-only
+  // messages must reach the responsiveness history even with no deal match.
+  await saveSentMail(admin, userId, ownEmail, obj);
 
   const from = addrs(obj.from);
   const to = addrs(obj.to);
@@ -177,7 +182,8 @@ Deno.serve(async (req) => {
     return json({ ok: true, ...result });
   } catch (err) {
     console.error("[nylas-email-webhook] processing failed", (err as Error)?.message);
-    // 200 so Nylas doesn't retry-storm; failure is logged.
-    return json({ ok: false, error: "processing_failed" });
+    // Let the provider retry failed saves; duplicate delivery never rewrites
+    // Sent cache rows or adds a second responsiveness event.
+    return json({ ok: false, error: "processing_failed" }, 503);
   }
 });

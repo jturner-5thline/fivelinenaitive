@@ -3,8 +3,8 @@
 ## Lender responsiveness history
 - [x] Email event history, deal-lender timing, dated scorecard copies and monthly figures (backfilled, append-only); two Lender Intelligence tiles with admin rebuild; connector tiles and as_of (0.11.0). Scorecards and existing rows unchanged (fingerprints match); Dec 7 benchmark reproduced from dated copies.
 - [ ] Publish and refresh the Claude connector — needs the user to publish.
-- [ ] Coverage: mail sync stores inbox mail plus sent mail only when opened, so many outbound lender emails are never recorded — needs James's decision on syncing Sent mail.
-- [ ] Decide whether very late replies (over 30 days in the same thread) should count — needs James's answer.
+- [x] Automatic Sent saving deployed through the existing signed webhook for connected 5th Line mailboxes, independent of deal matching; inserts only, preserving existing emails. Six Deno regressions, isolated function compilation, new-file lint, automatic build and four deployed authentication/preflight checks pass. Existing webhook lint errors remain; real provider delivery has not been exercised, and no messages or historical import were initiated.
+- [x] James confirmed that any later reply in the same thread counts, including after 30 days; existing matching rule retained.
 
 ## Collected invoice cash cap
 - [x] Cap payment cash per invoice against its synced total less balance and noncash applications; retain payment dates, noncash and all other deal calculations without changing source records.
