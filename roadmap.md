@@ -1,5 +1,11 @@
 # Roadmap
 
+## Lender responsiveness history
+- [x] Email event history, deal-lender timing, dated scorecard copies and monthly figures (backfilled, append-only); two Lender Intelligence tiles with admin rebuild; connector tiles and as_of (0.11.0). Scorecards and existing rows unchanged (fingerprints match); Dec 7 benchmark reproduced from dated copies.
+- [ ] Publish and refresh the Claude connector — needs the user to publish.
+- [ ] Coverage: mail sync stores inbox mail plus sent mail only when opened, so many outbound lender emails are never recorded — needs James's decision on syncing Sent mail.
+- [ ] Decide whether very late replies (over 30 days in the same thread) should count — needs James's answer.
+
 ## Collected invoice cash cap
 - [x] Cap payment cash per invoice against its synced total less balance and noncash applications; retain payment dates, noncash and all other deal calculations without changing source records.
 - [x] Live read-only checks confirm TNT invoice 1264 = $10,000 and deal collected = $103,000 ($12,500 reduction); nine SQL regressions and sixteen existing collected-revenue tests pass; automatic build OK. No browser check or publication performed; no source financial rows changed.

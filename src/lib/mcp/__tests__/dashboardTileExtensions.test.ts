@@ -116,7 +116,12 @@ describe("lender-intelligence connector tiles", () => {
     const nql = out.tiles.find((t) => t.tile_key === "new_qualified_lenders")!;
     expect(active).toMatchObject({ tile_label: "Active Lenders", value: 1, unit: "count", section: "kpis" });
     expect(nql).toMatchObject({ tile_label: "New Qualified Lenders", value: 1, unit: "count", section: "kpis" });
-    expect(rpcCalls).toEqual([{ fn: "get_new_qualified_lenders", args: { p_tenant_id: "company-1", p_start: "2026-07-01T05:00:00.000Z", p_end: "2027-01-01T05:59:59.999Z" } }]);
+    expect(rpcCalls).toEqual([
+      { fn: "get_new_qualified_lenders", args: { p_tenant_id: "company-1", p_start: "2026-07-01T05:00:00.000Z", p_end: "2027-01-01T05:59:59.999Z" } },
+      { fn: "lender_responsiveness_period", args: { p_company_id: "company-1", p_from: "2026-07-01", p_to: "2026-12-31" } },
+    ]);
+    expect(out.tiles.filter((t) => ["avg_lender_response_time", "lender_reply_rate"].includes(t.tile_key)).map((t) => [t.value, t.no_data_reason]))
+      .toEqual([[null, "no_lender_emails_recorded_in_period"], [null, "no_lender_emails_recorded_in_period"]]);
     expect(writes).toEqual([]);
   });
 

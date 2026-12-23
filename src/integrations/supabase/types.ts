@@ -11618,6 +11618,8 @@ export type Database = {
           excluded_at: string | null
           exit_fee: number | null
           facility_type: string | null
+          first_response_at: string | null
+          first_response_type: string | null
           id: string
           interest_only_months: number | null
           last_contact_at: string | null
@@ -11640,11 +11642,13 @@ export type Database = {
           rate_type: string | null
           score: number | null
           selected_contact_id: string | null
+          sent_at: string | null
           stage: string
           submitted_at: string | null
           substage: string | null
           tags: string[]
           terms_updated_at: string | null
+          timing_source: string | null
           tracking_status: string | null
           tranches: string | null
           unused_line_fee: number | null
@@ -11663,6 +11667,8 @@ export type Database = {
           excluded_at?: string | null
           exit_fee?: number | null
           facility_type?: string | null
+          first_response_at?: string | null
+          first_response_type?: string | null
           id?: string
           interest_only_months?: number | null
           last_contact_at?: string | null
@@ -11685,11 +11691,13 @@ export type Database = {
           rate_type?: string | null
           score?: number | null
           selected_contact_id?: string | null
+          sent_at?: string | null
           stage?: string
           submitted_at?: string | null
           substage?: string | null
           tags?: string[]
           terms_updated_at?: string | null
+          timing_source?: string | null
           tracking_status?: string | null
           tranches?: string | null
           unused_line_fee?: number | null
@@ -11707,6 +11715,8 @@ export type Database = {
           excluded_at?: string | null
           exit_fee?: number | null
           facility_type?: string | null
+          first_response_at?: string | null
+          first_response_type?: string | null
           id?: string
           interest_only_months?: number | null
           last_contact_at?: string | null
@@ -11729,11 +11739,13 @@ export type Database = {
           rate_type?: string | null
           score?: number | null
           selected_contact_id?: string | null
+          sent_at?: string | null
           stage?: string
           submitted_at?: string | null
           substage?: string | null
           tags?: string[]
           terms_updated_at?: string | null
+          timing_source?: string | null
           tracking_status?: string | null
           tranches?: string | null
           unused_line_fee?: number | null
@@ -20030,6 +20042,70 @@ export type Database = {
         }
         Relationships: []
       }
+      lender_email_response_events: {
+        Row: {
+          company_id: string
+          created_at: string
+          deal_id: string | null
+          email_source: string
+          id: string
+          lender_contact_id: string | null
+          mailbox_user_id: string | null
+          master_lender_id: string
+          message_ref: string
+          recipient_email: string
+          replied: boolean
+          replied_at: string | null
+          response_hours: number | null
+          sender_email: string
+          sent_at: string
+          source: string
+          subject_key: string | null
+          thread_ref: string | null
+        }
+        ComputedFields: never
+        Insert: {
+          company_id: string
+          created_at?: string
+          deal_id?: string | null
+          email_source: string
+          id?: string
+          lender_contact_id?: string | null
+          mailbox_user_id?: string | null
+          master_lender_id: string
+          message_ref: string
+          recipient_email: string
+          replied?: boolean
+          replied_at?: string | null
+          response_hours?: number | null
+          sender_email: string
+          sent_at: string
+          source: string
+          subject_key?: string | null
+          thread_ref?: string | null
+        }
+        Update: {
+          company_id?: string
+          created_at?: string
+          deal_id?: string | null
+          email_source?: string
+          id?: string
+          lender_contact_id?: string | null
+          mailbox_user_id?: string | null
+          master_lender_id?: string
+          message_ref?: string
+          recipient_email?: string
+          replied?: boolean
+          replied_at?: string | null
+          response_hours?: number | null
+          sender_email?: string
+          sent_at?: string
+          source?: string
+          subject_key?: string | null
+          thread_ref?: string | null
+        }
+        Relationships: []
+      }
       lender_engagements: {
         Row: {
           activity_type: string
@@ -20747,6 +20823,76 @@ export type Database = {
           },
         ]
       }
+      lender_performance_score_history: {
+        Row: {
+          captured_at: string
+          company_id: string | null
+          computed_at: string
+          dimensions: NonNullable<Json>
+          emails_measured: number | null
+          id: string
+          lender_id: string
+          median_reply_hours: number | null
+          merged_from: string | null
+          origin: string
+          overall_label: string | null
+          reply_rate_pct: number | null
+          score_id: string | null
+          score_updated_at: string | null
+          snapshot_date: string
+          unresponsive_deals: number | null
+          updated_by: string | null
+          version: string | null
+          window_days: number | null
+          window_used: string | null
+        }
+        ComputedFields: never
+        Insert: {
+          captured_at?: string
+          company_id?: string | null
+          computed_at: string
+          dimensions: NonNullable<Json>
+          emails_measured?: number | null
+          id?: string
+          lender_id: string
+          median_reply_hours?: number | null
+          merged_from?: string | null
+          origin: string
+          overall_label?: string | null
+          reply_rate_pct?: number | null
+          score_id?: string | null
+          score_updated_at?: string | null
+          snapshot_date: string
+          unresponsive_deals?: number | null
+          updated_by?: string | null
+          version?: string | null
+          window_days?: number | null
+          window_used?: string | null
+        }
+        Update: {
+          captured_at?: string
+          company_id?: string | null
+          computed_at?: string
+          dimensions?: NonNullable<Json>
+          emails_measured?: number | null
+          id?: string
+          lender_id?: string
+          median_reply_hours?: number | null
+          merged_from?: string | null
+          origin?: string
+          overall_label?: string | null
+          reply_rate_pct?: number | null
+          score_id?: string | null
+          score_updated_at?: string | null
+          snapshot_date?: string
+          unresponsive_deals?: number | null
+          updated_by?: string | null
+          version?: string | null
+          window_days?: number | null
+          window_used?: string | null
+        }
+        Relationships: []
+      }
       lender_performance_scores: {
         Row: {
           company_id: string | null
@@ -21004,6 +21150,64 @@ export type Database = {
           scored_count?: number
           triggered_by?: string | null
           weights?: Json | null
+        }
+        Relationships: []
+      }
+      lender_responsiveness_monthly: {
+        Row: {
+          avg_of_lender_median_hours: number | null
+          avg_reply_rate_pct_per_lender: number | null
+          avg_response_hours: number | null
+          calculated_at: string
+          company_id: string
+          deals_sent: number
+          emails_replied: number
+          emails_sent: number
+          lenders_emailed: number
+          lenders_unresponsive: number
+          median_days_to_first_response: number | null
+          median_response_hours: number | null
+          month: string
+          pct_backfilled: number
+          pct_responded_within_7_days: number | null
+          reply_rate_pct: number | null
+        }
+        ComputedFields: never
+        Insert: {
+          avg_of_lender_median_hours?: number | null
+          avg_reply_rate_pct_per_lender?: number | null
+          avg_response_hours?: number | null
+          calculated_at?: string
+          company_id: string
+          deals_sent: number
+          emails_replied: number
+          emails_sent: number
+          lenders_emailed: number
+          lenders_unresponsive: number
+          median_days_to_first_response?: number | null
+          median_response_hours?: number | null
+          month: string
+          pct_backfilled: number
+          pct_responded_within_7_days?: number | null
+          reply_rate_pct?: number | null
+        }
+        Update: {
+          avg_of_lender_median_hours?: number | null
+          avg_reply_rate_pct_per_lender?: number | null
+          avg_response_hours?: number | null
+          calculated_at?: string
+          company_id?: string
+          deals_sent?: number
+          emails_replied?: number
+          emails_sent?: number
+          lenders_emailed?: number
+          lenders_unresponsive?: number
+          median_days_to_first_response?: number | null
+          median_response_hours?: number | null
+          month?: string
+          pct_backfilled?: number
+          pct_responded_within_7_days?: number | null
+          reply_rate_pct?: number | null
         }
         Relationships: []
       }
@@ -33956,6 +34160,42 @@ export type Database = {
         Returns: boolean
       }
       is_user_approved: { Args: { _user_id: string }; Returns: boolean }
+      lender_responsiveness_period: {
+        Args: { p_company_id: string; p_from: string; p_to: string }
+        Returns: {
+          avg_of_lender_median_hours: number
+          avg_reply_rate_pct_per_lender: number
+          avg_response_hours: number
+          deals_sent: number
+          emails_replied: number
+          emails_sent: number
+          lenders_emailed: number
+          lenders_unresponsive: number
+          median_days_to_first_response: number
+          median_response_hours: number
+          pct_backfilled: number
+          pct_responded_within_7_days: number
+          reply_rate_pct: number
+        }[]
+      }
+      lender_scorecards: {
+        Args: { p_as_of?: string }
+        Returns: {
+          computed_at: string
+          dimensions: Json
+          emails_measured: number
+          lender_id: string
+          lender_name: string
+          median_reply_hours: number
+          overall_label: string
+          reply_rate_pct: number
+          unresponsive_deals: number
+          updated_at: string
+          version: string
+          window_days: number
+          window_used: string
+        }[]
+      }
       list_invoice_deal_links: {
         Args: {
           p_company_id: string
@@ -34292,6 +34532,8 @@ export type Database = {
           excluded_at: string | null
           exit_fee: number | null
           facility_type: string | null
+          first_response_at: string | null
+          first_response_type: string | null
           id: string
           interest_only_months: number | null
           last_contact_at: string | null
@@ -34314,11 +34556,13 @@ export type Database = {
           rate_type: string | null
           score: number | null
           selected_contact_id: string | null
+          sent_at: string | null
           stage: string
           submitted_at: string | null
           substage: string | null
           tags: string[]
           terms_updated_at: string | null
+          timing_source: string | null
           tracking_status: string | null
           tranches: string | null
           unused_line_fee: number | null
@@ -34480,7 +34724,20 @@ export type Database = {
       normalize_stage_label: { Args: { t: string }; Returns: string }
       normalize_website_domain: { Args: { url: string }; Returns: string }
       parse_money_text: { Args: { t: string }; Returns: number }
+      parse_responsiveness_driver: {
+        Args: { p_driver: string }
+        Returns: {
+          median_reply_hours: number
+          reply_rate_pct: number
+          unresponsive_deals: number
+          window_used: string
+        }[]
+      }
       realtime_topic_allowed: { Args: { _topic: string }; Returns: boolean }
+      rebuild_lender_responsiveness_monthly: {
+        Args: { p_company_id: string }
+        Returns: number
+      }
       record_partner_tier: {
         Args: {
           _partner_id: string

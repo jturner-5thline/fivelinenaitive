@@ -23,6 +23,7 @@ import {
   stageOrdinal,
 } from '@/lib/dashboardTiles/lenderIntelligence';
 import { useLenderCallCounts } from '@/hooks/useLenderCallCounts';
+import { LenderResponsivenessTiles } from '@/components/lenders/LenderResponsivenessTiles';
 import { useInsightsTimeframeOptional } from '@/contexts/InsightsTimeframeContext';
 import { useCompany } from '@/hooks/useCompany';
 import {
@@ -264,6 +265,12 @@ function downloadCsv(filename: string, rows: Array<Array<string | number>>) {
   a.click();
   document.body.removeChild(a);
   URL.revokeObjectURL(url);
+}
+
+/** Calendar day (YYYY-MM-DD) of a locally-built range boundary. */
+function localDay(d: Date | null): string | null {
+  if (!d) return null;
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
 }
 
 export function LenderAnalyticsDialog({
@@ -936,6 +943,11 @@ export function LenderAnalyticsDialog({
             />
 
           </div>
+
+          <LenderResponsivenessTiles
+            from={localDay(rangeStart(dateRange)) ?? '2000-01-01'}
+            to={localDay(rangeEnd(dateRange) ?? new Date())!}
+          />
 
           {error && (
             <div className="rounded-md border border-red-500/30 bg-red-950/40 p-3 text-[12px] text-red-300">

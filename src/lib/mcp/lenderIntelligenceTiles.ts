@@ -1,11 +1,12 @@
 /**
  * Lender Intelligence dashboard tiles for the read-only get_dashboard_tile_values
- * tool: Active Lenders and New Qualified Lenders. Uses the same shared
+ * tool: Active Lenders, New Qualified Lenders and the two email-response tiles. Uses the same shared
  * calculation as LenderAnalyticsDialog / useNewQualifiedLenders
  * (src/lib/dashboardTiles/lenderIntelligence). Never writes.
  */
 import { isExcludedDealName } from "../../utils/excludedDeals";
 import type { AnySb } from "../dashboardTiles/debtStageEntry";
+import { fetchLenderResponsiveness, lenderResponsivenessTiles } from "../dashboardTiles/lenderResponsiveness";
 import {
   buildStageLabelMaps, computeDealSentAt, countActiveLenders, fetchLenderIntelligenceData, loadNewQualifiedLenders,
   selectLenderIntelligenceRows,
@@ -81,6 +82,15 @@ export async function lenderIntelligenceTiles(
         }))),
       },
     ];
+    const figures = await fetchLenderResponsiveness(sb, companyId, p.start, p.end);
+    for (const t of lenderResponsivenessTiles(figures)) {
+      tiles.push({
+        section: "kpis", tile_key: t.tile_key, tile_label: t.tile_label, value: t.value, unit: t.unit, subtitle: t.subtitle,
+        definition: `${t.definition} Emails are bucketed by send date in ${LENDER_INTEL_TZ}; only stored email is counted.`,
+        ...(t.value === null ? { no_data_reason: figures.emails_sent === 0 ? "no_lender_emails_recorded_in_period" : "no_replies_in_period" } : {}),
+        details: { ...figures, includes_backfilled: t.includes_backfilled },
+      });
+    }
     out.push({ period: p.period, start: p.start, end: p.end, tiles });
   }
   return out;
