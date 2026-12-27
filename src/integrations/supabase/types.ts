@@ -27303,6 +27303,63 @@ export type Database = {
         }
         Relationships: []
       }
+      scheduled_account_transfers: {
+        Row: {
+          amount: number
+          company_id: string
+          created_at: string
+          created_by: string | null
+          end_date: string | null
+          frequency_config: NonNullable<Json>
+          frequency_type: string
+          from_account: string
+          id: string
+          notes: string | null
+          start_date: string | null
+          to_account: string
+          updated_at: string
+        }
+        ComputedFields: never
+        Insert: {
+          amount: number
+          company_id: string
+          created_at?: string
+          created_by?: string | null
+          end_date?: string | null
+          frequency_config?: NonNullable<Json>
+          frequency_type: string
+          from_account: string
+          id?: string
+          notes?: string | null
+          start_date?: string | null
+          to_account: string
+          updated_at?: string
+        }
+        Update: {
+          amount?: number
+          company_id?: string
+          created_at?: string
+          created_by?: string | null
+          end_date?: string | null
+          frequency_config?: NonNullable<Json>
+          frequency_type?: string
+          from_account?: string
+          id?: string
+          notes?: string | null
+          start_date?: string | null
+          to_account?: string
+          updated_at?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "scheduled_account_transfers_company_id_fkey"
+            columns: ["company_id"]
+            isOneToOne: false
+            referencedRelation: "companies"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       scheduled_actions: {
         Row: {
           action_config: NonNullable<Json>

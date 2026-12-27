@@ -24,13 +24,15 @@ export type FinanceLiveResource =
   | 'scheduled'
   | 'cash_in'
   | 'sidebar'
-  | 'daily';
+  | 'daily'
+  | 'transfers';
 
 export interface FinanceLiveHandlers {
   onScheduledChange?: () => void;
   onCashInChange?: () => void;
   onSidebarChange?: () => void;
   onDailyChange?: () => void;
+  onTransfersChange?: () => void;
 }
 
 export interface FinanceLiveSync {
@@ -132,6 +134,7 @@ export function useFinanceLiveSync(
     cash_in: 0,
     sidebar: 0,
     daily: 0,
+    transfers: 0,
   });
 
   useEffect(() => {
@@ -165,12 +168,16 @@ export function useFinanceLiveSync(
         case 'daily':
           h.onDailyChange?.();
           break;
+        case 'transfers':
+          h.onTransfersChange?.();
+          break;
         default:
           // Unknown resource — fan out to all to be safe.
           h.onScheduledChange?.();
           h.onCashInChange?.();
           h.onSidebarChange?.();
           h.onDailyChange?.();
+          h.onTransfersChange?.();
       }
 
       maybeToast(shortName(senderEmail ?? null));

@@ -247,8 +247,8 @@ function brandAwarenessValue(id, rows, months, quarters) {
   const q = collect(quarters);
   const values = q.length ? q : collect(months);
   if (!values.length) return void 0;
-  const sum2 = values.reduce((s2, v) => s2 + v, 0);
-  return ["ba-ai-search-readiness-score", "ba-market-awareness-score"].includes(id) ? sum2 / values.length : sum2;
+  const sum3 = values.reduce((s2, v) => s2 + v, 0);
+  return ["ba-ai-search-readiness-score", "ba-market-awareness-score"].includes(id) ? sum3 / values.length : sum3;
 }
 function reportFinservValue(id, revenue, grossProfit, opex, months, clients) {
   if (id === "finserv-total-revenue") return revenue;
@@ -940,8 +940,8 @@ async function resolveReportFormula(sb, company, id, p, seen = /* @__PURE__ */ n
         }
         const eligible = rows.filter((r) => !isExcludedDealName(String(r.company ?? "")));
         const vals = eligible.map((r) => Number(r[n2.field])).filter(Number.isFinite);
-        const sum2 = vals.reduce((s2, v) => s2 + v, 0);
-        const value2 = n2.aggregation === "count" ? eligible.length : n2.aggregation === "sum" ? sum2 : n2.aggregation === "avg" ? vals.length ? sum2 / vals.length : 0 : n2.aggregation === "min" ? vals.length ? Math.min(...vals) : 0 : vals.length ? Math.max(...vals) : 0;
+        const sum3 = vals.reduce((s2, v) => s2 + v, 0);
+        const value2 = n2.aggregation === "count" ? eligible.length : n2.aggregation === "sum" ? sum3 : n2.aggregation === "avg" ? vals.length ? sum3 / vals.length : 0 : n2.aggregation === "min" ? vals.length ? Math.min(...vals) : 0 : vals.length ? Math.max(...vals) : 0;
         fields.set(JSON.stringify({ entity: n2.entity, field: n2.field, aggregation: n2.aggregation, filter: n2.filter }), value2);
       }
     };
@@ -1099,8 +1099,8 @@ async function resolveReportKpi(sb, company, k, p) {
       if (id.endsWith("per-hour")) {
         const { data: hours, error: hoursError } = await sb.from("metric_manual_inputs").select("value").eq("company_id", company).eq("metric_key", "revenue_per_hour_hours").in("month_key", p.months);
         if (hoursError) throw new Error(hoursError.message);
-        const totalHours = (hours ?? []).reduce((sum2, r) => sum2 + Number(r.value ?? 0), 0);
-        const profit = chosen.reduce((sum2, r) => sum2 + Number(r?.net_operating_income ?? Number(r?.gross_profit ?? 0) - Number(r?.operating_expenses ?? 0)), 0);
+        const totalHours = (hours ?? []).reduce((sum3, r) => sum3 + Number(r.value ?? 0), 0);
+        const profit = chosen.reduce((sum3, r) => sum3 + Number(r?.net_operating_income ?? Number(r?.gross_profit ?? 0) - Number(r?.operating_expenses ?? 0)), 0);
         actual = totalHours > 0 ? (id === "finserv-revenue-per-hour" ? revenue : profit) / totalHours : 0;
       } else actual = reportFinservValue(id, revenue, gp, opex, p.months.length, clients);
     }
@@ -6435,9 +6435,9 @@ async function loadTermsConversion(sb, startIso, endIso, paginate = false) {
 }
 function summarizeTermsConversion(d) {
   const eligible = d.dealRates.filter((deal) => deal.denominator > 0);
-  const rateSum = eligible.reduce((sum2, deal) => sum2 + deal.numerator / deal.denominator, 0);
+  const rateSum = eligible.reduce((sum3, deal) => sum3 + deal.numerator / deal.denominator, 0);
   const rate = eligible.length > 0 ? rateSum / eligible.length : null;
-  const termSheetSum = eligible.reduce((sum2, deal) => sum2 + deal.numerator, 0);
+  const termSheetSum = eligible.reduce((sum3, deal) => sum3 + deal.numerator, 0);
   const avg = eligible.length > 0 ? termSheetSum / eligible.length : null;
   return {
     rate,
@@ -14249,8 +14249,8 @@ var get_deal_hours_default = defineTool109({
       }
     }
     const caller = ctx.getUserId?.() ?? null;
-    const sum2 = (phase) => entries.filter((e) => e.phase === phase).reduce((s2, e) => s2 + (Number(e.hours) || 0), 0);
-    const logged = { pre_signing_hours: sum2("pre_signing"), post_signing_hours: sum2("post_signing") };
+    const sum3 = (phase) => entries.filter((e) => e.phase === phase).reduce((s2, e) => s2 + (Number(e.hours) || 0), 0);
+    const logged = { pre_signing_hours: sum3("pre_signing"), post_signing_hours: sum3("post_signing") };
     const fees = computeDealHoursFees(deal);
     const totalsMatch = fees.pre_signing_hours === logged.pre_signing_hours && fees.post_signing_hours === logged.post_signing_hours;
     let harvest = { included: false };
@@ -16827,6 +16827,14 @@ var WEEKLY_HISTORICAL_SEED = {
 
 // src/components/cashflow/scheduledCashFlows.ts
 init_define_import_meta_env();
+var ACCOUNT_OPTIONS = [
+  "Operating Acc. 8630",
+  "5LCA 2681",
+  "5LFS 0661",
+  "5LT 3965",
+  "Tax Acc. 1390",
+  "M&T Acc."
+];
 var DEBT_ADVISORY_SUBCATEGORIES = [
   "Retainers",
   "Milestones",
@@ -17546,6 +17554,249 @@ function computeCashflowKpis(weekly, weeksFuture, weeksPast, todayISO = (/* @__P
   };
 }
 
+// src/components/cashflow/accountBreakdown.ts
+init_define_import_meta_env();
+var TRANSFER_CATEGORY = "Internal Transfer";
+function isAccountName(value) {
+  return ACCOUNT_OPTIONS.includes(value);
+}
+function defaultAccountForCategory(category) {
+  const canonical = resolveCategoryAlias(category || "");
+  if (canonical === "FinServ Revenue") return "5LFS 0661";
+  if (canonical === "Retainers" || canonical === "Milestones" || canonical === "Closing Fees") return "5LCA 2681";
+  return "Operating Acc. 8630";
+}
+function accountForItem(item2) {
+  return isAccountName(item2.account) ? item2.account : defaultAccountForCategory(item2.category);
+}
+var OPERATING_REALM = "123146077561874";
+var ACCOUNT_MATCHERS = [
+  { account: "Operating Acc. 8630", realmId: OPERATING_REALM, matchers: [/8630/] },
+  { account: "M&T Acc.", realmId: OPERATING_REALM, matchers: [/m\s*&\s*t/i] },
+  { account: "Tax Acc. 1390", realmId: OPERATING_REALM, matchers: [/1390/, /tax/i] },
+  { account: "5LCA 2681", realmId: "193514877331929", matchers: [/2681/] },
+  { account: "5LFS 0661", realmId: "9341451968897660", matchers: [/0661/] },
+  { account: "5LT 3965", realmId: "9130350272677286", matchers: [/3965/] }
+];
+var toBalance = (value) => {
+  if (value === null || value === void 0 || value === "") return null;
+  const n2 = Number(value);
+  return Number.isFinite(n2) ? n2 : null;
+};
+function matchBankAccounts(records) {
+  const latest = /* @__PURE__ */ new Map();
+  for (const r of records) {
+    if ((r.account_type ?? "Bank") !== "Bank" || r.active === false) continue;
+    const key = `${r.realm_id}:${r.qb_id ?? r.name}`;
+    const prev = latest.get(key);
+    if (!prev || String(r.synced_at ?? "") > String(prev.synced_at ?? "")) latest.set(key, r);
+  }
+  const unused = new Map(Array.from(latest.entries()).sort(([, a], [, b]) => a.name.localeCompare(b.name)));
+  const listed = ACCOUNT_MATCHERS.map(({ account, realmId, matchers }) => {
+    let found;
+    for (const re of matchers) {
+      found = Array.from(unused.entries()).find(([, r]) => r.realm_id === realmId && re.test(r.name));
+      if (found) break;
+    }
+    if (found) unused.delete(found[0]);
+    const record = found?.[1];
+    return {
+      key: account,
+      account,
+      label: account,
+      quickbooksName: record?.name ?? null,
+      balanceNow: record ? toBalance(record.current_balance) : null,
+      syncedAt: record?.synced_at ?? null
+    };
+  });
+  const others = Array.from(unused.entries()).filter(([, r]) => toBalance(r.current_balance) !== 0).map(([key, r]) => ({
+    key: `qb:${key}`,
+    account: null,
+    label: r.name,
+    quickbooksName: r.name,
+    balanceNow: toBalance(r.current_balance),
+    syncedAt: r.synced_at
+  }));
+  return [...listed, ...others];
+}
+var parseDay = (iso2) => /* @__PURE__ */ new Date(`${iso2}T00:00:00`);
+var formatDay = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+function addDays3(iso2, days) {
+  const d = parseDay(iso2);
+  d.setDate(d.getDate() + days);
+  return formatDay(d);
+}
+function forwardWeeks(weekly, weeksFuture, todayISO) {
+  const all = Object.keys(weekly).sort().map((weekKey) => {
+    const ending = weekly[weekKey].week_ending;
+    return { weekKey, weekEnding: typeof ending === "string" ? ending : weekKey };
+  });
+  const current = all.findIndex((w) => w.weekEnding >= todayISO);
+  if (current < 0) return [];
+  return all.slice(current, current + 1 + Math.max(0, weeksFuture));
+}
+function transferAsScheduled(t) {
+  return {
+    id: t.id,
+    company_id: t.company_id,
+    account: t.from_account,
+    category: TRANSFER_CATEGORY,
+    amount: Number(t.amount) || 0,
+    frequency_type: t.frequency_type,
+    frequency_config: t.frequency_config || {},
+    flow_type: "cash_out",
+    start_date: t.start_date,
+    end_date: t.end_date,
+    notes: t.notes
+  };
+}
+function transferOccurrences(t, from, to) {
+  if (from > to) return [];
+  const entry = transferAsScheduled(t);
+  return generateOccurrences(entry, parseDay(from), parseDay(to)).sort().map((date2) => ({
+    date: date2,
+    originalDate: getOriginalOccurrenceDate(entry, date2),
+    amount: getOccurrenceAmount(entry, date2)
+  }));
+}
+function accountMovements(items, transfers, from, to) {
+  if (from > to) return [];
+  const out = [];
+  for (const item2 of items) {
+    const account = accountForItem(item2);
+    const isIn = item2.flow_type === "cash_in";
+    for (const date2 of generateOccurrences(item2, parseDay(from), parseDay(to))) {
+      const amount = getOccurrenceAmount(item2, date2);
+      out.push({
+        account,
+        date: date2,
+        amount: isIn ? amount : -amount,
+        description: item2.notes || item2.category,
+        category: item2.category,
+        kind: isIn ? "cash_in" : "cash_out",
+        sourceId: item2.id
+      });
+    }
+  }
+  for (const t of transfers) {
+    const note = t.notes ? ` \u2014 ${t.notes}` : "";
+    for (const occ of transferOccurrences(t, from, to)) {
+      const base = { date: occ.date, category: TRANSFER_CATEGORY, sourceId: t.id, originalDate: occ.originalDate };
+      out.push({
+        ...base,
+        account: t.from_account,
+        amount: -occ.amount,
+        description: `Transfer to ${t.to_account}${note}`,
+        kind: "transfer_out"
+      });
+      out.push({
+        ...base,
+        account: t.to_account,
+        amount: occ.amount,
+        description: `Transfer from ${t.from_account}${note}`,
+        kind: "transfer_in"
+      });
+    }
+  }
+  return out.sort((a, b) => a.date.localeCompare(b.date));
+}
+var cents = (n2) => Math.round(n2 * 100) / 100 || 0;
+var sum2 = (values) => cents(values.reduce((s2, v) => s2 + v, 0));
+var isTransfer = (m) => m.kind === "transfer_in" || m.kind === "transfer_out";
+function buildAccountBreakdown({
+  bankAccounts,
+  items,
+  transfers,
+  weeks,
+  todayISO,
+  combinedWeekly
+}) {
+  const lastEnd = weeks.length ? weeks[weeks.length - 1].weekEnding : todayISO;
+  const movements = accountMovements(items, transfers, addDays3(todayISO, 1), lastEnd).filter((m) => m.date > todayISO);
+  const accounts = matchBankAccounts(bankAccounts);
+  const rows = accounts.map((row) => {
+    const mine = row.account ? movements.filter((m) => m.account === row.account) : [];
+    let running = row.balanceNow;
+    let previousEnd = todayISO;
+    return {
+      ...row,
+      weeks: weeks.map((week) => {
+        const inWeek = mine.filter((m) => m.date > previousEnd && m.date <= week.weekEnding);
+        previousEnd = week.weekEnding;
+        const netChange = sum2(inWeek.map((m) => m.amount));
+        if (running !== null) running = cents(running + netChange);
+        return {
+          ...week,
+          endingBalance: running,
+          netChange,
+          netTransfers: sum2(inWeek.filter(isTransfer).map((m) => m.amount)),
+          movements: inWeek
+        };
+      })
+    };
+  });
+  const known = rows.filter((r) => r.balanceNow !== null);
+  const total = {
+    balanceNow: sum2(known.map((r) => r.balanceNow)),
+    endingBalances: weeks.map((_, i) => sum2(known.map((r) => r.weeks[i].endingBalance)))
+  };
+  const combinedEndingCash = weeks.map((w) => {
+    const value = combinedWeekly?.[w.weekKey]?.["ENDING CASH"];
+    return value === void 0 || value === null ? null : Number(value);
+  });
+  const synced = rows.map((r) => r.syncedAt).filter((s2) => !!s2).sort();
+  return {
+    weeks,
+    rows,
+    total,
+    combinedEndingCash,
+    difference: combinedEndingCash.map((v, i) => v === null ? null : cents(total.endingBalances[i] - v)),
+    lastSyncedAt: synced[0] ?? null
+  };
+}
+function toAccountBreakdownPayload(b) {
+  return {
+    balances_last_synced: b.lastSyncedAt,
+    accounts: b.rows.map((r) => ({
+      account: r.label,
+      quickbooks_account: r.quickbooksName,
+      balance_now: r.balanceNow,
+      weekly: r.weeks.map((w) => ({
+        week_ending: w.weekEnding,
+        ending_balance: w.endingBalance,
+        net_change: w.netChange,
+        net_transfers: w.netTransfers
+      }))
+    })),
+    total: {
+      balance_now: b.total.balanceNow,
+      weekly: b.weeks.map((w, i) => ({ week_ending: w.weekEnding, ending_balance: b.total.endingBalances[i] }))
+    },
+    difference_from_combined_forecast: b.weeks.map((w, i) => ({
+      week_ending: w.weekEnding,
+      combined_ending_cash: b.combinedEndingCash[i],
+      difference: b.difference[i]
+    }))
+  };
+}
+
+// src/components/cashflow/bankAccountsQuery.ts
+init_define_import_meta_env();
+async function fetchBankAccounts(client, companyId) {
+  const members = await client.from("company_members").select("user_id").eq("company_id", companyId);
+  if (members.error) throw new Error(members.error.message);
+  const userIds = (members.data ?? []).map((m) => m.user_id);
+  if (!userIds.length) return [];
+  const { data, error } = await client.from("quickbooks_accounts").select("realm_id, qb_id, name, account_type, active, current_balance, synced_at").eq("account_type", "Bank").eq("active", true).in("user_id", userIds);
+  if (error) throw new Error(error.message);
+  return data ?? [];
+}
+async function fetchAccountTransfers(client, companyId) {
+  const { data, error } = await client.from("scheduled_account_transfers").select("id, company_id, from_account, to_account, amount, frequency_type, frequency_config, start_date, end_date, notes").eq("company_id", companyId).order("created_at", { ascending: true });
+  if (error) throw new Error(error.message);
+  return (data ?? []).map((row) => ({ ...row, amount: Number(row.amount) }));
+}
+
 // src/lib/mcp/tools/get-cashflow-metrics.ts
 var DEFAULT_WEEKS_FUTURE = 8;
 var DEFAULT_WEEKS_PAST = 1;
@@ -17553,15 +17804,16 @@ var num2 = (v) => Math.round(Number(v) || 0);
 var get_cashflow_metrics_default = defineTool118({
   name: "get_cashflow_metrics",
   title: "Get cash flow metrics (Finance headline widgets)",
-  description: "Returns the exact Finance > Cash Flow headline figures: Cash In, Cash Out, Net Change (current week through weeks_future), and Peak Cash / Low Cash with their week-ending dates (weeks_past through weeks_future). Uses the same calculation as the Finance page, including scheduled entries, deal fee projections, manual date/amount moves and weekly overrides. Defaults to the workspace's saved Finance window. Figures match the page with no Year/Quarter/Entity/Category filters applied.",
+  description: "Returns the exact Finance > Cash Flow headline figures: Cash In, Cash Out, Net Change (current week through weeks_future), and Peak Cash / Low Cash with their week-ending dates (weeks_past through weeks_future). Uses the same calculation as the Finance page, including scheduled entries, deal fee projections, manual date/amount moves and weekly overrides. Defaults to the workspace's saved Finance window. Figures match the page with no Year/Quarter/Entity/Category filters applied. Set include_account_breakdown to also get by_account: the page's By bank account table (balance now from the synced QuickBooks accounts, projected week-end balances, planned transfers, total and difference from the combined forecast).",
   inputSchema: {
     weeks_future: z124.number().int().min(0).max(104).optional().describe("Weeks after the current week. Defaults to the Finance page default."),
     weeks_past: z124.number().int().min(0).max(104).optional().describe("Weeks before the current week used for Peak/Low Cash. Defaults to the Finance page default."),
     as_of: z124.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional().describe("Anchor date (YYYY-MM-DD). Defaults to today (UTC), like the page."),
-    include_weekly_breakdown: z124.boolean().default(false).describe("Also return each visible week's beginning cash, receipts, disbursements, net change and ending cash.")
+    include_weekly_breakdown: z124.boolean().default(false).describe("Also return each visible week's beginning cash, receipts, disbursements, net change and ending cash."),
+    include_account_breakdown: z124.boolean().default(false).describe("Also return by_account: per bank account balance now (null if not in QuickBooks), weekly ending balances and net planned transfers, the total and the difference from the combined forecast. Read only.")
   },
   annotations: { readOnlyHint: true, idempotentHint: true, openWorldHint: false },
-  handler: async ({ weeks_future, weeks_past, as_of, include_weekly_breakdown }, ctx) => {
+  handler: async ({ weeks_future, weeks_past, as_of, include_weekly_breakdown, include_account_breakdown }, ctx) => {
     const authErr = requireAuth(ctx);
     if (authErr) return authErr;
     const sb = supabaseForUser(ctx);
@@ -17654,7 +17906,28 @@ var get_cashflow_metrics_default = defineTool118({
         };
       }).filter((w) => String(w.week_ending) >= k.visibleRangeStart && String(w.week_ending) <= k.visibleRangeEnd);
     }
-    const payload = weekly ? { ...metrics, weekly } : metrics;
+    const base = weekly ? { ...metrics, weekly } : metrics;
+    if (!include_account_breakdown) return textResult(base, base);
+    let byAccount;
+    try {
+      const [bankAccounts, transfers] = await Promise.all([
+        fetchBankAccounts(sb, companyId),
+        fetchAccountTransfers(sb, companyId)
+      ]);
+      byAccount = toAccountBreakdownPayload(
+        buildAccountBreakdown({
+          bankAccounts,
+          items: combinedScheduledItems,
+          transfers,
+          weeks: forwardWeeks(weeklyWithScheduled, weeksFuture, today),
+          todayISO: today,
+          combinedWeekly: weeklyWithScheduled
+        })
+      );
+    } catch (err) {
+      byAccount = { error: err instanceof Error ? err.message : "Bank accounts could not be read." };
+    }
+    const payload = { ...base, by_account: byAccount };
     return textResult(payload, payload);
   }
 });
@@ -17903,7 +18176,7 @@ function cashTotal(month, visibleRealmIds) {
   const points = month.points.filter((p) => !visible || visible.has(p.realmId));
   const withCash = points.filter((p) => p.cash != null);
   return {
-    total: withCash.length ? Math.round(withCash.reduce((sum2, p) => sum2 + p.cash, 0) * 100) / 100 : null,
+    total: withCash.length ? Math.round(withCash.reduce((sum3, p) => sum3 + p.cash, 0) * 100) / 100 : null,
     missing: points.filter((p) => p.cash == null).map((p) => p.entityName),
     shown: points.length
   };
@@ -18744,7 +19017,7 @@ function parseHeadcount(value) {
 }
 function headcountSummary(values) {
   const entered = values.map(parseHeadcount).filter((n2) => n2 !== null);
-  return { total: entered.reduce((sum2, n2) => sum2 + n2, 0), average: entered.length ? entered.reduce((sum2, n2) => sum2 + n2, 0) / entered.length : null };
+  return { total: entered.reduce((sum3, n2) => sum3 + n2, 0), average: entered.length ? entered.reduce((sum3, n2) => sum3 + n2, 0) / entered.length : null };
 }
 function headcountMonthlyTotal(values) {
   if (!values.some((v) => v.trim())) return null;
@@ -20874,7 +21147,7 @@ var projectRef = "tgkksvazruzbghssnxde";
 var mcp_default = defineMcp({
   name: "naitive",
   title: "naitive",
-  version: "0.11.0",
+  version: "0.12.0",
   instructions: "Referrals and partners: get_referral_partner_report returns the Sales & BD Referrals & Partners numbers (firm view by year and one row per referrer or channel partner firm, period_months 12 or 24). A deal is referral-credited when counted_as_referral is true, or when it is null and Sourced Via is Referral or Channel Partner; read it on list_deals / get_deal (referral_credit) and set it with update_deal counted_as_referral. Invoiced revenue comes only from confirmed invoice links: suggest_invoice_deal_links proposes a deal per QuickBooks invoice, list_invoice_deal_links shows them and set_invoice_deal_link confirms, rejects or resets one; QuickBooks data itself is never changed. Distressed Debt deals: value is Total Claim; dd_sale_type is a list (array, a single string is accepted); the fee (total_fee / expected_fee) is Our Fee x dd_expected_price, else dd_credit_bid, never value, and is null with expected_fee_tbd=true when neither is set. Deal hours: read everything with get_deal_hours; add or edit your own weekly entries with write_deal_hours and remove them with delete_deal_hours; log or delete task time with log_task_time / delete_task_time; use list_deals_missing_hours, get_weekly_hours_submission and update_weekly_hours_submission for the weekly submission; recalculate_deal_hours realigns stored totals. All hours writes preview by default (dry_run=true), deletes also need confirm=true, only your own hours can be changed, and Harvest is read-only. For deals or Deals & Dollars on the Board by lead source (e.g. Inbound), pass sourced_via to list_deals, get_pipeline_metrics or get_dashboard_tile_values (consolidated-debt-pipeline). Debt Advisory deal tiles (get_dashboard_tile_values, consolidated-debt-pipeline, plus Avg. New Deal on Board on sales-dashboard-v2) can also be filtered by Deal Type with deal_type (id or label, or \"(none)\") and deal_type_match (any | primary), or broken down for every Deal Type in one call with breakdown=\"deal_type\" (details.by_deal_type); get_pipeline_metrics by_type reports one row per individual Deal Type. To tag an existing deal, pass deal_type (ids or labels from list_field_options deals.deal_type; deal_type_mode replace | add) to update_deal; for many deals use bulk_set_deal_types (up to 200, dry_run=true by default), or, when that tool is not in your tool list, pass the same items as deal_type_updates to update_deal (dry_run=true by default, compact result); both only accept existing workspace Deal Types and log old and new values to the deal activity and audit log. QuickBooks-sourced figures are strictly read-only for Claude everywhere; never write, overwrite, or override them. Use refresh_insights_data only for an explicitly confirmed provider pull. Report drafts are separate from saved reports; inspect provenance before editing. Tools for the naitive deal-management platform. Callers act as the signed-in naitive user; all reads and writes respect the user's company scoping and access. Use `list_deals`/`get_deal` to inspect deals \u2014 `list_deals` applies NO implicit pipeline/owner/stage filter and returns deals from every pipeline the caller can see, with `total_count`/`next_offset`/`has_more` for full pagination and a `pipeline_breakdown`; pair it with `list_pipelines` (all pipelines, their stages and deal counts) to confirm coverage across pipelines \u2014 `create_deal` to add a NEW deal like the Create Deal form (dry run first, duplicate check, idempotency_key), `update_deal` to move stage or edit fields, `add_deal_status_note` to add or replace the status note on a deal (the Status Note box on the deal page), `list_tasks`/`create_task`/`complete_task` for task work, `search_contacts`/`search_companies`/`create_contact`/`create_company` for CRM lookups (both searches are paginated and accept fields=* for every column), `get_contact` for one contact's complete record plus linked company, deals, logged activities, field-level change history, AI field suggestions, attachments and funding-source/partner links, `get_company` for one CRM company's complete record plus its contacts, deals, full activity history, attachments, team, contact-match history, parent/child companies, linked funding sources and tasks, `search_lenders` (paginated directory search, fields=* returns every master_lenders column), `get_lender` (one funding source's complete record plus contacts, notes, attachments, change history and linked deals), `update_lender` (partial write to master_lenders columns \u2014 criteria, deal size, industries, geographies, referral terms and the LEGACY single contact_name/contact_title/contact_phone columns \u2014 audited per field), `upsert_lender_contact` (add or update one entry in the SEPARATE multi-contact `lender_contacts` list, with automatic single-primary enforcement; not interchangeable with `update_lender`), `create_lender` (add a NEW funding source; rejects duplicate names \u2014 use `update_lender` for existing ones), `delete_lender_contact` (remove a duplicate/wrong lender_contacts row, confirm required), `add_lender_attachment`/`list_lender_attachments`/`delete_lender_attachment` (funding-source documents such as NDAs, one-pagers and referral agreements) and `add_lender_to_deal` for the funding-source directory, `list_deal_funding_sources` to read the lenders attached to a specific deal (matches the deal's Funding Sources tab), and \u2014 for deep deal context \u2014 `search_deal_notes`, `get_deal_note` (read one note's full content), `add_deal_note_entry` (prepend/append an entry to a Deal Space note such as \"Q&A Notes\", creating it if missing, with idempotency_key dedupe \u2014 never overwrites), `list_deal_activity`, `search_deal_documents`, `get_deal_document`, `search_deal_emails`, and `search_deal_recordings` to retrieve notes, timeline events, files, email history, and meeting transcripts scoped to a specific deal. Daily rundown tools (`get_daily_rundown`, `add_daily_rundown_item`, `update_daily_rundown_item`, `complete_daily_rundown_item`, `reorder_daily_rundown_items`) manage the personal dashboard rundown \u2014 access is restricted to jturner@5thline.co and enforced at the database (RLS) and edge-function layers. Insights analytics tools give full read access to everything on the Insights page: `list_insights_dashboards` enumerates dashboards, saved widget layouts, and custom formula metrics; `get_pipeline_metrics` returns deal-pipeline aggregates (value, fees, counts) broken down by stage, status, type, manager, owner, pipeline, and month for any timeframe; `get_funnel_velocity` returns stage conversion and time-in-stage analytics; `get_revenue_metrics` returns QuickBooks invoiced revenue by month/customer/entity plus P&L snapshots; `get_lender_metrics` returns funding-source funnel analytics; lender email responsiveness by period is get_dashboard_tile_values dashboard lender-intelligence (tiles avg_lender_response_time, lender_reply_rate; stored emails only, pct_backfilled says how much is back-filled), and list_lender_performance returns current scorecards with structured responsiveness fields, or past ones with as_of (scorecard responsiveness was loaded from outside naitive and is not recomputed from those email events); `get_metric_targets` returns Master Plan targets and manual inputs for plan-vs-actual comparisons; and `query_insights_dataset` is a read-only, fully paginated escape hatch over every underlying dataset (including deal write-ups, memos, checklists, attachments, financials and ownership). Use `describe_schema` first to discover exact column names and allowed enum values, then `list_deals` with fields=* to extract complete deal records in bulk across all pipelines. `list_referral_partners` (read-only) returns the contacts in the Referral Source pipeline (Nurturing, Tier 3, Tier 2, Tier 1) with name, email, title, company, stage, stage-entered date, last updated and owner, plus per-stage counts and a missing-email count \u2014 use it to build email lists. `get_sales_calls_weekly` returns the weekly Sales Calls count (Debt or FinServ) shown on the Sales Dashboard. `get_deal_hours_fees` returns Hours & Fees per deal (retainer, milestone, success fee %, closing fee, total fee, pre/post-signing hours, revenue per hour, optional weekly logged hours) with per-pipeline and overall rollups. `get_headcount` returns monthly headcount by entity plus firm total; `get_cash_balance_by_entity` returns month-end cash per QuickBooks entity (Total Bank Accounts on the stored balance sheet, Jan 2025 onward, current month as month-to-date, no estimates); `get_harvest_metrics` returns Harvest hours, utilization, and FinServ revenue/gross-profit/profit per billable hour; `get_per_head_metrics` returns rolling TTM revenue and gross profit per head (debt, finserv or firm); `get_finserv_client_metrics` returns point-in-time FinServ Active Clients and Total MRR per month/quarter/year matching the dashboard. All of them apply the same global test-deal exclusions and RLS scoping as the UI. Deal funding-source history: `add_lender_to_deal` accepts per-lender `lenders` with status_date; `update_deal_lender` can set status timestamps, selected_contact_id and preserve_timestamps; `delete_deal_lender` (confirm + reason) removes a deal link; `bulk_upsert_deal_lenders` loads up to 500 rows with dry_run (default true). Agreement terms: `update_deal_fees` partially edits fees and contract dates (null clears; dry_run defaults true; optimistic concurrency and audit); `get_deal_qualifiers` reads the agreement; `upsert_deal_qualifiers` atomically replaces agreement settings and criteria (verbatim text, optional is_met, dry_run defaults true, expected_updated_at). Never write derived total or closing fees. Always obtain explicit approval before writes. Deal Qualifiers (agreement requirements that trigger the milestone fee): `list_deal_qualifiers`, `add_deal_qualifier`, `update_deal_qualifier` (edit text, check/uncheck via is_met, reorder), `delete_deal_qualifier` (confirm required); writes require explicit user approval. Open Items: `list_outstanding_items`, `create_outstanding_item`, `update_outstanding_item`, and `batch_create_outstanding_items` manage the Deal Space widget. Status inputs are requested (Requested, default), received (Received), submitted (Submitted); priorities normal (default), high, urgent. open_only means incomplete (not both received and submitted), unlike the item-type UI tab. lender_id is deal_lenders.id, not master_lenders.id. assigned_to is opaque text, currently unused in the widget. Writes require explicit user approval. Metadata idempotency keys cannot be changed; archived duplicates return existing rows. Append notes preserves history; no delete tool or email action. Use offset for listing pagination. CRM edits: `update_contact`/`update_company` (partial, audited, dry_run, expected_updated_at, append/prepend for description/notes) and `add_contact_note`/`add_company_note` (idempotency_key prevents duplicates). Referral Source pipeline: `add_referral_partner`/`update_referral_partner`/`remove_referral_partner` (contacts enter at Nurturing; Tier 3/2/1 are computed from referred deals), and `list_referral_partners` now includes sources without email (has_email:false). Channel Partners (BD page, separate from referral sources): `list_channel_partners`, `get_channel_partner`, `create_channel_partner`, `update_channel_partner`. Files: `create_attachment_upload_url` + `complete_attachment_upload` for real files up to 20 MB on a lender, deal, contact or company, or `add_attachment_from_gmail` / `add_attachment_from_drive` to fetch server-side; duplicates (same name and size) are skipped. `list_lender_contacts` returns lender_contacts row ids; `upsert_lender_contact` updates a same-email/same-name contact instead of duplicating (force_create overrides) and only checks the CRM company when crm_contact_id changes. `list_field_options` returns allowed dropdown values; `create_lender`/`update_lender` reject unknown option values unless allow_new_options:true, and `update_lender` supports array_mode add/remove. Claap: `list_unmatched_claap_meetings`, `link_claap_meeting_to_lender`, batch `update_claap_meeting_match` (updates[] up to 25), `update_claap_meeting_deal` (change or clear a meeting's deal link), and `list_lender_claap_meetings` match_status confirmed/suggested/none. `merge_lenders` supports dry_run. `merge_companies` merges duplicate CRM companies into one kept company (keep_company_id plus up to 50 duplicate company ids): dry_run defaults to true and returns what would move plus conflicts; the real merge needs dry_run:false and confirm:true, is audited and cannot be undone. `query_insights_dataset` returns compact columns on wide tables by default (columns=\"*\" for all) and supports or_groups. Deal Calendar: `add_deal_calendar_item` (idempotency_key dedupe, created flag), `update_deal_calendar_item`, `delete_deal_calendar_item` (confirm required). Funding-source relationship data (writes are caller-scoped, audited and accept an optional idempotency_key): `log_lender_engagement` upserts lender_engagements by (source, external_ref, lender_id) and needs lender_id, activity_type, occurred_at, source and external_ref (pass contact_id to show it on a contact page); `delete_lender_engagement` permanently removes a wrongly logged lender_engagements row (engagement_id, or engagement_ids for up to 50 all-or-nothing; confirm:true required; author or admin only; the full deleted row is kept in lender_audit_logs with source and change_reason); `list_lender_engagements` and `list_lender_met_status` read the log and met summary; `add_lender_deal_history` writes outside deals and needs borrower_name, source_type, source_ref and evidence_grade (duplicates return the existing row), `update_lender_deal_history` edits or confirms/rejects one, `list_lender_deal_history` reads them; `add_lender_intro_path` needs path_type, evidence_type, evidence_ref (unless manual) and one from_* value, `update_lender_intro_path` edits or confirms/rejects, `list_lender_intro_paths` reads; `add_lender_company_owner` inserts only crm_company_team rows for the lender's CRM company (needs lender_id and a workspace user_id) and `list_lender_company_owners` reads them with the read-only relationship_owners note. No tool writes contact owners. Channel partners: get_channel_partner returns Next check-in (next_activity_at, from open tasks), last contact, contacts with primary/newsletter flags, open tasks and linked deals; link a task with create_task channel_partner_id and a deal with create_deal/update_deal channel_partner_id (list_deals filters by it); set_channel_partner_contact sets the primary contact and newsletter flag; get_channel_partner_metrics gives Trial/Engaged partner counts and partner-sourced deals for the trailing and prior 3 months.",
   auth: auth.oauth.issuer({
     issuer: `https://${projectRef}.supabase.co/auth/v1`,

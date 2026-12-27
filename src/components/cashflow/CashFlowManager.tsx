@@ -3,8 +3,9 @@ import { CashFlowFiltersMenu } from './CashFlowFiltersMenu';
 import { useState, useCallback, useEffect, useRef, useMemo, memo } from 'react';
 import type {
   DailyData, WeeklyData, SidebarData, RecurringTag,
-  PlanSnapshot, UndoSnapshot, ActivityLogEntry, ExportArchiveEntry,
+  PlanSnapshot, ActivityLogEntry, ExportArchiveEntry,
   ExportFlag, RoleMode, ActiveTab, ThemeMode, WeeklyOverrides, CreditFacility,
+  UndoEntry,
 } from './types';
 import {
   SEED_SIDEBAR_DATA,
@@ -21,6 +22,20 @@ import { AddCashInModal } from './AddCashInModal';
 import { ScheduledCashFlowsModal } from './ScheduledCashFlowsModal';
 import { useCashFlowImport } from './useCashFlowImport';
 import { useCashInItems } from './useCashInItems';
+import { useAccountTransfers, useBankAccounts } from './useAccountTransfers';
+import {
+  accountMovements,
+  buildAccountBreakdown,
+  defaultAccountForCategory,
+  forwardWeeks,
+  weeklyTransferNet,
+  type AccountTransfer,
+  type TransferDraft,
+} from './accountBreakdown';
+import { AccountBreakdownSection } from './AccountBreakdownSection';
+import { AccountWeekDialog, type AccountWeekView } from './AccountWeekDialog';
+import { TransferFormDialog, type TransferChangeKind, type TransferRequest } from './TransferFormDialog';
+import { TransfersList } from './TransfersList';
 import { useScheduledCashFlows } from './useScheduledCashFlows';
 import { useQuickbooksDerivedCashFlows } from './useQuickbooksDerivedCashFlows';
 import { useDealProjectedCashFlows } from './useDealProjectedCashFlows';
@@ -33,13 +48,14 @@ import { buildFinanceWeeklyBalance, composeCombinedScheduledItems, stripCashInFe
 import { computeFacilityWeekStates, totalAvailableLocForWeek } from './creditFacilities';
 import { useCompany } from '@/hooks/useCompany';
 import { supabase } from '@/integrations/supabase/client';
-import { useFinanceLiveSync } from './financeLiveSync';
+import { useFinanceLiveSync, type FinanceLiveResource } from './financeLiveSync';
 import { Skeleton } from '@/components/ui/skeleton';
 import { FilterMultiSelect } from './FilterMultiSelect';
 import './cashflow.css';
 import { computeCashInTotal } from './WeeklySidebar';
 import { fmtShort } from './formatters';
-import { MessageSquare } from 'lucide-react';
+import { ArrowRightLeft, MessageSquare } from 'lucide-react';
+import { toast } from 'sonner';
 import { buildCashflowSnapshot, setCashflowSnapshot } from '@/lib/cashflowSnapshot';
 
 function deepClone<T>(obj: T): T {
@@ -180,8 +196,12 @@ function CashFlowSkeleton() {
   );
 }
 
-export function CashFlowManager() {
+export function CashFlowManager({ readOnly = false }: { readOnly?: boolean } = {}) {
   const { company } = useCompany();
+  const transferStore = useAccountTransfers(company?.id);
+  const bankStore = useBankAccounts(company?.id);
+  const [transferRequest, setTransferRequest] = useState<TransferRequest | null>(null);
+  const [accountWeek, setAccountWeek] = useState<{ rowKey: string; weekKey: string; transfersOnly: boolean } | null>(null);
   const { importedDailyData, importedRowStructure, isImported, isImportLoading, importFile } = useCashFlowImport(company?.id);
   const { items: cashInDbItems, fetchItems: refreshCashInItems, removeItem: removeCashInDbItem, updateItem: updateCashInDbItem, toSidebarItems } = useCashInItems();
   const { items: scheduledItems, saveAll: saveScheduledItems, addItem: addScheduledItem, fetchItems: refreshScheduledItems } = useScheduledCashFlows(company?.id);
@@ -237,7 +257,7 @@ export function CashFlowManager() {
   // Forward-declared so the autosave effects below (which run before the
   // useFinanceLiveSync hook is wired up) can still emit broadcasts. The
   // ref is populated immediately once the live-sync hook returns.
-  const broadcastRef = useRef<(resource: 'scheduled' | 'cash_in' | 'sidebar' | 'daily') => void>(
+  const broadcastRef = useRef<(resource: FinanceLiveResource) => void>(
     () => {},
   );
 
@@ -403,6 +423,7 @@ export function CashFlowManager() {
     onCashInChange: refreshCashInItems,
     onSidebarChange: loadSidebarData,
     onDailyChange: loadDailyData,
+    onTransfersChange: transferStore.fetchItems,
   });
   // Keep the forward-declared broadcaster ref in sync so write paths
   // anywhere in this component (including effects defined before this
@@ -675,7 +696,7 @@ export function CashFlowManager() {
   }, [filterYears, filterQuarters]);
 
   // Undo
-  const [undoStack, setUndoStack] = useState<UndoSnapshot[]>([]);
+  const [undoStack, setUndoStack] = useState<UndoEntry[]>([]);
 
   // Activity log
   const [activityLog, setActivityLog] = useState<ActivityLogEntry[]>([]);
@@ -974,10 +995,31 @@ export function CashFlowManager() {
     }]);
   }, [dailyData, weeklyData, sidebarData, recurringTags, scheduledItems, weeklyOverrides, creditFacilities]);
 
+  const { add: addTransferRow, update: updateTransferRow, remove: removeTransferRow } = transferStore;
+
   const performUndo = useCallback(async () => {
     if (undoStack.length === 0) return;
     const snapshot = undoStack[undoStack.length - 1];
     setUndoStack(prev => prev.slice(0, -1));
+
+    // A transfer change is reversed on its own record only.
+    if ('transferChange' in snapshot) {
+      const { before, after } = snapshot.transferChange;
+      const ok = before && after
+        ? await updateTransferRow(after.id, before)
+        : after
+          ? await removeTransferRow(after.id)
+          : before
+            ? !!(await addTransferRow(before, before.id))
+            : false;
+      if (!ok) {
+        toast.error('Could not undo the transfer change');
+        return;
+      }
+      broadcastRef.current('transfers');
+      logAction(`Undo: ${snapshot.description}`);
+      return;
+    }
 
     // 1) Restore client-managed slices. The diff-guarded autosave
     //    effects (sidebar + daily blob) will persist these to the DB,
@@ -1073,7 +1115,38 @@ export function CashFlowManager() {
     }
 
     logAction(`Undo: ${snapshot.description}`);
-  }, [undoStack, logAction, company?.id, scheduledItems, refreshScheduledItems]);
+  }, [undoStack, logAction, company?.id, scheduledItems, refreshScheduledItems, addTransferRow, updateTransferRow, removeTransferRow]);
+
+  // ---- Transfers between accounts (planning entries; no money moves) ----
+  const recordTransferChange = (description: string, before: AccountTransfer | null, after: AccountTransfer | null) => {
+    setUndoStack((prev) => [...prev.slice(-49), { description, transferChange: { before, after } }]);
+    const t = (after ?? before)!;
+    const date = t.frequency_config?.one_time_date || t.start_date;
+    logAction(`${description}: ${formatAmountUsd(Number(t.amount))} from ${t.from_account} to ${t.to_account}${formatWeekOf(date)}`);
+    broadcastRef.current('transfers');
+  };
+
+  const createTransfer = async (draft: TransferDraft) => {
+    const saved = await addTransferRow(draft);
+    if (!saved) return false;
+    recordTransferChange('Added transfer', null, saved);
+    return true;
+  };
+
+  const changeTransfer = async (before: AccountTransfer, draft: TransferDraft, kind: TransferChangeKind, date: string) => {
+    if (!(await updateTransferRow(before.id, draft))) return false;
+    const description = kind === 'series'
+      ? 'Edited transfer'
+      : `${kind === 'occurrence' ? 'Edited' : 'Deleted'} one transfer occurrence (${date})`;
+    recordTransferChange(description, before, { ...before, ...draft, id: before.id });
+    return true;
+  };
+
+  const deleteTransfer = async (before: AccountTransfer) => {
+    if (!(await removeTransferRow(before.id))) return false;
+    recordTransferChange('Deleted transfer', before, null);
+    return true;
+  };
 
   const handleRoleChange = useCallback((newRole: RoleMode) => {
     if (newRole === 'viewer' && role === 'admin') {
@@ -1387,6 +1460,62 @@ export function CashFlowManager() {
     return () => window.removeEventListener('keydown', handler);
   }, [performUndo]);
 
+  // ---- By bank account (display only; never feeds the combined forecast) ----
+  const todayISO = new Date().toISOString().split('T')[0];
+  const accountBreakdown = useMemo(
+    () =>
+      buildAccountBreakdown({
+        bankAccounts: bankStore.accounts,
+        items: combinedScheduledItems,
+        transfers: transferStore.items,
+        weeks: forwardWeeks(unfilteredWeeklyWithScheduled, weeksFuture, todayISO),
+        todayISO,
+        combinedWeekly: unfilteredWeeklyWithScheduled,
+      }),
+    [bankStore.accounts, combinedScheduledItems, transferStore.items, unfilteredWeeklyWithScheduled, weeksFuture, todayISO],
+  );
+  const weekNumbers = useMemo(
+    () =>
+      Object.fromEntries(
+        Object.entries(unfilteredWeeklyWithScheduled).map(([key, e]) => [key, Number(e.week_num) || undefined]),
+      ),
+    [unfilteredWeeklyWithScheduled],
+  );
+  // Forecast weeks only; historical weeks keep their recorded transfer figures.
+  const transferNet = useMemo(() => {
+    const weeks = Object.entries(unfilteredWeeklyWithScheduled)
+      .map(([weekKey, e]) => ({ weekKey, weekEnding: String(e.week_ending ?? weekKey) }))
+      .filter((w) => w.weekEnding > LAST_HISTORICAL_WEEK_ENDING);
+    const net = weeklyTransferNet(transferStore.items, weeks);
+    return Object.fromEntries(weeks.map((w) => [w.weekKey, net[w.weekKey] ?? {}]));
+  }, [unfilteredWeeklyWithScheduled, transferStore.items]);
+  const accountWeekView = useMemo<AccountWeekView | null>(() => {
+    if (!accountWeek) return null;
+    const { rowKey, weekKey, transfersOnly } = accountWeek;
+    if (transfersOnly) {
+      const weekEnding = String(unfilteredWeeklyWithScheduled[weekKey]?.week_ending ?? weekKey);
+      return {
+        accountLabel: rowKey,
+        account: rowKey,
+        weekEnding,
+        transfersOnly,
+        movements: accountMovements([], transferStore.items, weekKey, weekEnding).filter((m) => m.account === rowKey),
+      };
+    }
+    const row = accountBreakdown.rows.find((r) => r.key === rowKey);
+    const index = row?.weeks.findIndex((w) => w.weekKey === weekKey) ?? -1;
+    if (!row || index < 0) return null;
+    const week = row.weeks[index];
+    return {
+      accountLabel: row.label,
+      account: row.account,
+      weekEnding: week.weekEnding,
+      movements: week.movements,
+      startBalance: index === 0 ? row.balanceNow : row.weeks[index - 1].endingBalance,
+      endBalance: week.endingBalance,
+    };
+  }, [accountWeek, accountBreakdown, transferStore.items, unfilteredWeeklyWithScheduled]);
+
   const rowStructure = useMemo(() => {
     const base = isImported && importedRowStructure ? importedRowStructure : IMPORTED_ROW_STRUCTURE;
     const baseRows = base?.rows ?? [];
@@ -1557,7 +1686,33 @@ export function CashFlowManager() {
               >
                 Configure
               </button>
+              {!readOnly && (
+                <button
+                  type="button"
+                  className="cf-pill"
+                  onClick={() => setTransferRequest({})}
+                  title="Plan a transfer between your accounts"
+                >
+                  <ArrowRightLeft size={12} />
+                  <span>Transfer</span>
+                </button>
+              )}
             </>
+          )}
+          transferNet={transferNet}
+          onTransferCellClick={(account, weekKey) => setAccountWeek({ rowKey: account, weekKey, transfersOnly: true })}
+          belowGrid={(
+            <AccountBreakdownSection
+              breakdown={accountBreakdown}
+              weekNumbers={weekNumbers}
+              error={bankStore.error}
+              transfersError={transferStore.error}
+              isLoading={bankStore.isLoading}
+              onTransfer={readOnly ? undefined : () => setTransferRequest({})}
+              onOpenWeek={(row, index) =>
+                setAccountWeek({ rowKey: row.key, weekKey: row.weeks[index].weekKey, transfersOnly: false })
+              }
+            />
           )}
           weeksFuture={weeksFuture}
           onWeeksFutureChange={setWeeksFuture}
@@ -1578,6 +1733,7 @@ export function CashFlowManager() {
             flowType,
             amount,
             description,
+            account,
           }) => {
             // Pick a date inside the week — prefer the week-ending date so it
             // visibly lands in that column; fall back to the week-start key.
@@ -1589,7 +1745,7 @@ export function CashFlowManager() {
             // add/save completed). The viewport (Weeks Past/Future) is purely
             // a render concern and never deletes underlying entries.
             const ok = await addScheduledItem({
-              account: ACCOUNT_OPTIONS[0],
+              account: account || defaultAccountForCategory(gridRowToCanonicalCategory(rowKey)),
               // Persist the canonical category so the Configure modal's
               // dropdown shows the correct value (e.g. "Payroll Expense"
               // instead of the grid label "Payroll - Salaries"). At render
@@ -1679,6 +1835,9 @@ export function CashFlowManager() {
             const updated: ScheduledCashFlow = { ...existing, ...patch };
             const ok = await saveScheduledItems([updated], []);
             if (ok) {
+              if (updated.account !== existing.account) {
+                logAction(`Changed account for "${updated.category} ${formatAmountUsd(Number(updated.amount))}" from ${existing.account} to ${updated.account}`);
+              }
               logAction(
                 `Edited "${updated.category} ${formatAmountUsd(Number(updated.amount))}"${formatWeekOf(updated.start_date)}`,
               );
@@ -1785,8 +1944,15 @@ export function CashFlowManager() {
           }}
           onSave={async (entries, deleteIds) => {
             pushUndo(`Update scheduled cash flows`);
+            const previous = new Map((scheduledItems || []).map((e) => [e.id, e]));
             const ok = await saveScheduledItems(entries, deleteIds);
             if (ok) {
+              for (const entry of entries) {
+                const before = previous.get(entry.id);
+                if (before && before.account !== entry.account) {
+                  logAction(`Changed account for "${entry.category} ${formatAmountUsd(Number(entry.amount))}" from ${before.account} to ${entry.account}`);
+                }
+              }
               logAction(
                 `Updated scheduled cash flows (${entries.length} kept, ${deleteIds.length} removed)`,
               );
@@ -1794,8 +1960,46 @@ export function CashFlowManager() {
             }
             return ok;
           }}
+          transfersSection={(
+            <TransfersList transfers={transferStore.items} error={transferStore.error} onOpen={setTransferRequest} />
+          )}
           onOpenCashInPanel={() => setCashInDialogOpen(true)}
           cashInNext8WTotal={computeCashInTotal(rawSidebar, sidebarDbItems)}
+        />
+      )}
+      {accountWeek && accountWeekView && (
+        <AccountWeekDialog
+          view={accountWeekView}
+          readOnly={readOnly}
+          onClose={() => setAccountWeek(null)}
+          onTransfer={(direction) => {
+            const account = accountWeekView.account!;
+            const date = accountWeekView.weekEnding;
+            setAccountWeek(null);
+            setTransferRequest({
+              initial: direction === 'in' ? { to_account: account, date } : { from_account: account, date },
+            });
+          }}
+          onEditTransfer={(id, date) => {
+            const transfer = transferStore.items.find((t) => t.id === id);
+            if (!transfer) return;
+            setAccountWeek(null);
+            setTransferRequest({ transfer, occurrenceDate: date });
+          }}
+        />
+      )}
+      {transferRequest && (
+        <TransferFormDialog
+          request={transferRequest}
+          onClose={() => setTransferRequest(null)}
+          bankAccounts={bankStore.accounts}
+          bankError={bankStore.error}
+          items={combinedScheduledItems}
+          transfers={transferStore.items}
+          todayISO={todayISO}
+          onCreate={createTransfer}
+          onUpdate={changeTransfer}
+          onDelete={deleteTransfer}
         />
       )}
       {addCashInOpen && (

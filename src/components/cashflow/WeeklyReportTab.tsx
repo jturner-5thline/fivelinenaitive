@@ -6,7 +6,8 @@ import { WeeklyCharts } from './WeeklyCharts';
 import { CashInPanel, NotesPanel } from './WeeklySidebar';
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { useGridWheelPassthrough } from './useGridWheelPassthrough';
-import { ACCOUNT_OPTIONS } from './scheduledCashFlows';
+import { ACCOUNT_OPTIONS, gridRowToCanonicalCategory } from './scheduledCashFlows';
+import { defaultAccountForCategory } from './accountBreakdown';
 import { useCellComments, cellCommentKey } from './cellComments/useCellComments';
 import { CellCommentMenu } from './cellComments/CellCommentMenu';
 import { CellCommentPopover } from './cellComments/CellCommentPopover';
@@ -170,7 +171,16 @@ interface WeeklyReportTabProps {
     flowType: 'cash_in' | 'cash_out';
     amount: number;
     description: string;
+    account: string;
   }) => Promise<boolean> | boolean;
+  /**
+   * Per forecast week, each account's net planned transfers. Display only:
+   * it is not part of weeklyData, so it never reaches the combined totals.
+   */
+  transferNet?: Record<string, Record<string, number>>;
+  onTransferCellClick?: (account: string, weekKey: string) => void;
+  /** Rendered directly below the weekly grid. */
+  belowGrid?: React.ReactNode;
   /** User-defined custom row labels appended to Cash Receipts. */
   customReceiptRows?: string[];
   /** User-defined custom row labels appended to Cash Disbursements. */
@@ -279,6 +289,9 @@ export const WeeklyReportTab = memo(function WeeklyReportTab({
   onRemoveCustomRow,
   onUpdateScheduledEntry,
   onDeleteScheduledEntry,
+  transferNet,
+  onTransferCellClick,
+  belowGrid,
 }: WeeklyReportTabProps) {
   const { user } = useAuth();
   const { comments: cellComments, byCell: cellCommentsByCell, addComment: addCellComment, deleteComment: deleteCellComment } =
@@ -472,7 +485,9 @@ export const WeeklyReportTab = memo(function WeeklyReportTab({
     description: string;
     amount: string;
     flowType: 'cash_in' | 'cash_out';
-  }>({ description: '', amount: '', flowType: 'cash_in' });
+    /** Empty until picked: the row's category default applies. */
+    account: string;
+  }>({ description: '', amount: '', flowType: 'cash_in', account: '' });
   const [addCellSaving, setAddCellSaving] = useState(false);
 
   // "+ Add Row" prompt state for custom Cash Receipts / Disbursements rows.
@@ -577,7 +592,7 @@ export const WeeklyReportTab = memo(function WeeklyReportTab({
 
   const closeAddCellPopover = useCallback(() => {
     setAddCellPopover(null);
-    setAddCellDraft({ description: '', amount: '', flowType: 'cash_in' });
+    setAddCellDraft({ description: '', amount: '', flowType: 'cash_in', account: '' });
     setAddCellSaving(false);
   }, []);
   const submitAddCell = useCallback(async () => {
@@ -593,6 +608,7 @@ export const WeeklyReportTab = memo(function WeeklyReportTab({
       flowType: addCellDraft.flowType,
       amount: amt,
       description: addCellDraft.description.trim(),
+      account: addCellDraft.account || defaultAccountForCategory(gridRowToCanonicalCategory(addCellPopover.rowKey)),
     });
     if (ok) closeAddCellPopover();
     else setAddCellSaving(false);
@@ -1307,8 +1323,10 @@ export const WeeklyReportTab = memo(function WeeklyReportTab({
                     </td>
                     {visibleWeeks.map(([weekKey, entry]) => {
                       const transferAcc = (rowDef as WeeklyRow).transferAccount;
+                      // Forecast weeks show planned transfers, kept apart from weeklyData.
+                      const planned = isTransferAccount ? transferNet?.[weekKey] : undefined;
                       const rawVal = isTransferAccount && transferAcc
-                        ? transferAccountValue(entry, transferAcc)
+                        ? planned ? planned[transferAcc] ?? 0 : transferAccountValue(entry, transferAcc)
                         : isTransfersParent
                           ? (Number((entry as any)?.['Internal Transfers']) || 0)
                           : isDebtAdvParent
@@ -1317,7 +1335,7 @@ export const WeeklyReportTab = memo(function WeeklyReportTab({
                       const val = rawVal;
                       const displayVal = rowDef.section === 'disbursements' && !isTotal && val > 0 ? -val : val;
                       const planEntry = activePlan?.weeklyData?.[weekKey];
-                      const planVal = planEntry
+                      const planVal = planEntry && !planned
                         ? (isTransferAccount && transferAcc
                             ? transferAccountValue(planEntry, transferAcc)
                             : isTransfersParent
@@ -1366,7 +1384,11 @@ export const WeeklyReportTab = memo(function WeeklyReportTab({
                           title={isOverridden ? 'Manually overridden — double-click to clear' : (editable ? 'Click to edit' : 'Click to view source entries')}
                           style={!editable ? { cursor: 'pointer' } : undefined}
                           onContextMenu={(e) => handleCellContextMenu(e, cellCtx)}
-                          onClick={!editable ? () => openDrilldown(rowDef.key, labelText, weekKey, (entry?.week_ending as string) ?? null, displayVal) : undefined}
+                          onClick={!editable
+                            ? planned && transferAcc && onTransferCellClick
+                              ? () => onTransferCellClick(transferAcc, weekKey)
+                              : () => openDrilldown(rowDef.key, labelText, weekKey, (entry?.week_ending as string) ?? null, displayVal)
+                            : undefined}
                           onDoubleClick={isOverridden && editable && overrideField
                             ? () => onCashOverride!(weekKey, overrideField, null)
                             : undefined}
@@ -1424,6 +1446,7 @@ export const WeeklyReportTab = memo(function WeeklyReportTab({
                                   description: '',
                                   amount: '',
                                   flowType: rowDef.section === 'receipts' ? 'cash_in' : 'cash_out',
+                                  account: '',
                                 });
                               }}
                             >
@@ -1441,6 +1464,7 @@ export const WeeklyReportTab = memo(function WeeklyReportTab({
           </div>
         </div>
         </div>
+        {belowGrid}
       </div>
 
       {/* Cash-In: Next 8 Weeks dialog (triggered from filter bar) */}
@@ -1603,6 +1627,22 @@ export const WeeklyReportTab = memo(function WeeklyReportTab({
                     }}
                   />
                 </div>
+              </div>
+
+              <div>
+                <label htmlFor="cf-add-account" className="block text-[11px] uppercase tracking-wide text-muted-foreground font-medium mb-1">
+                  Account
+                </label>
+                <select
+                  id="cf-add-account"
+                  className="w-full h-9 rounded-md border border-border bg-background px-2 text-sm focus:outline-none focus:ring-1 focus:ring-primary"
+                  value={addCellDraft.account || defaultAccountForCategory(gridRowToCanonicalCategory(addCellPopover.rowKey))}
+                  onChange={(e) => setAddCellDraft((d) => ({ ...d, account: e.target.value }))}
+                >
+                  {ACCOUNT_OPTIONS.map((a) => (
+                    <option key={a} value={a}>{a}</option>
+                  ))}
+                </select>
               </div>
 
               <div>

@@ -1,3 +1,4 @@
+import type { AccountTransfer } from './accountBreakdown';
 // Types for the Cash Flow Manager
 
 export interface DailyRow {
@@ -95,6 +96,14 @@ export interface UndoSnapshot {
   weeklyOverrides?: Record<string, any>;
   creditFacilities?: any[];
 }
+
+/** Undo record for a transfer: only that one record is put back. */
+export interface TransferUndo {
+  description: string;
+  transferChange: { before: AccountTransfer | null; after: AccountTransfer | null };
+}
+
+export type UndoEntry = UndoSnapshot | TransferUndo;
 
 export interface ActivityLogEntry {
   timestamp: string;

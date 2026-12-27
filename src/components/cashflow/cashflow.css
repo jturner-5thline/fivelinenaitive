@@ -1394,3 +1394,11 @@ tr:hover .cf-row-remove { opacity: 1; }
   text-align: center;
   line-height: 1.4;
 }
+
+/* By bank account table: account names are short, so the sticky column is
+   narrower than the line-item column and leaves room for figures on phones. */
+.cf-grid.cf-account-grid .cf-label-col { min-width: 180px; max-width: 240px; }
+.cf-grid.cf-account-grid th, .cf-grid.cf-account-grid td { min-width: 120px; }
+@media (max-width: 640px) {
+  .cf-grid.cf-account-grid .cf-label-col { min-width: 118px; max-width: 118px; white-space: normal; }
+}

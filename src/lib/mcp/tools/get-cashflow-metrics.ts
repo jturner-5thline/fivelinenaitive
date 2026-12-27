@@ -12,6 +12,8 @@ import {
 import { computeCashflowKpis } from "../../../components/cashflow/cashflowKpis";
 import type { ScheduledCashFlow } from "../../../components/cashflow/scheduledCashFlows";
 import type { WeeklyOverrides } from "../../../components/cashflow/types";
+import { buildAccountBreakdown, forwardWeeks, toAccountBreakdownPayload } from "../../../components/cashflow/accountBreakdown";
+import { fetchAccountTransfers, fetchBankAccounts } from "../../../components/cashflow/bankAccountsQuery";
 
 const DEFAULT_WEEKS_FUTURE = 8;
 const DEFAULT_WEEKS_PAST = 1;
@@ -21,15 +23,16 @@ export default defineTool({
   name: "get_cashflow_metrics",
   title: "Get cash flow metrics (Finance headline widgets)",
   description:
-    "Returns the exact Finance > Cash Flow headline figures: Cash In, Cash Out, Net Change (current week through weeks_future), and Peak Cash / Low Cash with their week-ending dates (weeks_past through weeks_future). Uses the same calculation as the Finance page, including scheduled entries, deal fee projections, manual date/amount moves and weekly overrides. Defaults to the workspace's saved Finance window. Figures match the page with no Year/Quarter/Entity/Category filters applied.",
+    "Returns the exact Finance > Cash Flow headline figures: Cash In, Cash Out, Net Change (current week through weeks_future), and Peak Cash / Low Cash with their week-ending dates (weeks_past through weeks_future). Uses the same calculation as the Finance page, including scheduled entries, deal fee projections, manual date/amount moves and weekly overrides. Defaults to the workspace's saved Finance window. Figures match the page with no Year/Quarter/Entity/Category filters applied. Set include_account_breakdown to also get by_account: the page's By bank account table (balance now from the synced QuickBooks accounts, projected week-end balances, planned transfers, total and difference from the combined forecast).",
   inputSchema: {
     weeks_future: z.number().int().min(0).max(104).optional().describe("Weeks after the current week. Defaults to the Finance page default."),
     weeks_past: z.number().int().min(0).max(104).optional().describe("Weeks before the current week used for Peak/Low Cash. Defaults to the Finance page default."),
     as_of: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional().describe("Anchor date (YYYY-MM-DD). Defaults to today (UTC), like the page."),
     include_weekly_breakdown: z.boolean().default(false).describe("Also return each visible week's beginning cash, receipts, disbursements, net change and ending cash."),
+    include_account_breakdown: z.boolean().default(false).describe("Also return by_account: per bank account balance now (null if not in QuickBooks), weekly ending balances and net planned transfers, the total and the difference from the combined forecast. Read only."),
   },
   annotations: { readOnlyHint: true, idempotentHint: true, openWorldHint: false },
-  handler: async ({ weeks_future, weeks_past, as_of, include_weekly_breakdown }, ctx) => {
+  handler: async ({ weeks_future, weeks_past, as_of, include_weekly_breakdown, include_account_breakdown }, ctx) => {
     const authErr = requireAuth(ctx);
     if (authErr) return authErr;
     const sb = supabaseForUser(ctx);
@@ -140,7 +143,30 @@ export default defineTool({
         .filter((w) => String(w.week_ending) >= k.visibleRangeStart! && String(w.week_ending) <= k.visibleRangeEnd!);
     }
 
-    const payload = weekly ? { ...metrics, weekly } : metrics;
+    const base = weekly ? { ...metrics, weekly } : metrics;
+    if (!include_account_breakdown) return textResult(base, base);
+
+    // A failed bank or transfer read is reported inside by_account only.
+    let byAccount: ReturnType<typeof toAccountBreakdownPayload> | { error: string };
+    try {
+      const [bankAccounts, transfers] = await Promise.all([
+        fetchBankAccounts(sb, companyId),
+        fetchAccountTransfers(sb, companyId),
+      ]);
+      byAccount = toAccountBreakdownPayload(
+        buildAccountBreakdown({
+          bankAccounts,
+          items: combinedScheduledItems,
+          transfers,
+          weeks: forwardWeeks(weeklyWithScheduled, weeksFuture, today),
+          todayISO: today,
+          combinedWeekly: weeklyWithScheduled,
+        }),
+      );
+    } catch (err) {
+      byAccount = { error: err instanceof Error ? err.message : "Bank accounts could not be read." };
+    }
+    const payload = { ...base, by_account: byAccount };
     return textResult(payload, payload);
   },
 });

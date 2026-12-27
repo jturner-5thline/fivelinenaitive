@@ -1,5 +1,10 @@
 # Roadmap
 
+## Cash Flow by bank account and transfers
+- [x] By bank account table, category default accounts, one-record planned transfers, connector include_account_breakdown (0.12.0). Combined weekly figures identical before and after on live data; 17 scheduled cash-in rows moved to 5LFS 0661 / 5LCA 2681.
+- [ ] Saving a real transfer in the preview was not exercised (saves were intercepted to protect live finance data).
+- [ ] Publish and refresh the Claude connector — needs the user to publish.
+
 ## Lender responsiveness history
 - [x] Email event history, deal-lender timing, dated scorecard copies and monthly figures (backfilled, append-only); two Lender Intelligence tiles with admin rebuild; connector tiles and as_of (0.11.0). Scorecards and existing rows unchanged (fingerprints match); Dec 7 benchmark reproduced from dated copies.
 - [ ] Publish and refresh the Claude connector — needs the user to publish.

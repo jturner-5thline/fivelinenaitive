@@ -12,7 +12,7 @@
   "mcp": {
     "server": {
       "name": "naitive",
-      "version": "0.11.0",
+      "version": "0.12.0",
       "title": "naitive"
     },
     "tools": [
@@ -9597,7 +9597,7 @@
       {
         "name": "get_cashflow_metrics",
         "title": "Get cash flow metrics (Finance headline widgets)",
-        "description": "Returns the exact Finance > Cash Flow headline figures: Cash In, Cash Out, Net Change (current week through weeks_future), and Peak Cash / Low Cash with their week-ending dates (weeks_past through weeks_future). Uses the same calculation as the Finance page, including scheduled entries, deal fee projections, manual date/amount moves and weekly overrides. Defaults to the workspace's saved Finance window. Figures match the page with no Year/Quarter/Entity/Category filters applied.",
+        "description": "Returns the exact Finance > Cash Flow headline figures: Cash In, Cash Out, Net Change (current week through weeks_future), and Peak Cash / Low Cash with their week-ending dates (weeks_past through weeks_future). Uses the same calculation as the Finance page, including scheduled entries, deal fee projections, manual date/amount moves and weekly overrides. Defaults to the workspace's saved Finance window. Figures match the page with no Year/Quarter/Entity/Category filters applied. Set include_account_breakdown to also get by_account: the page's By bank account table (balance now from the synced QuickBooks accounts, projected week-end balances, planned transfers, total and difference from the combined forecast).",
         "annotations": {
           "readOnlyHint": true,
           "idempotentHint": true,
@@ -9627,6 +9627,11 @@
               "type": "boolean",
               "default": false,
               "description": "Also return each visible week's beginning cash, receipts, disbursements, net change and ending cash."
+            },
+            "include_account_breakdown": {
+              "type": "boolean",
+              "default": false,
+              "description": "Also return by_account: per bank account balance now (null if not in QuickBooks), weekly ending balances and net planned transfers, the total and the difference from the combined forecast. Read only."
             }
           },
           "additionalProperties": false,

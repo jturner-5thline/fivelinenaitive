@@ -49,6 +49,7 @@ import {
   type FrequencyType,
   type FlowType,
 } from './scheduledCashFlows';
+import { withDefaultAccount } from './accountBreakdown';
 import type { CreditFacility } from './types';
 import { LOC_DRAW_PREFIX, LOC_REPAY_PREFIX } from './creditFacilities';
 
@@ -79,13 +80,20 @@ interface Props {
    * the database. Rows that simply aren't in `entries` are left alone.
    */
   onSave: (entries: ScheduledCashFlow[], deleteIds: string[]) => Promise<boolean>;
+  /** The Transfers list, shown above the scheduled entries. */
+  transfersSection?: React.ReactNode;
   /** Optional: opens the "Cash-In: Next 8 Weeks" panel (moved here from the toolbar). */
   onOpenCashInPanel?: () => void;
   /** Headline total to show on the Cash-In Next 8W button. */
   cashInNext8WTotal?: number;
 }
 
-type DraftEntry = Omit<ScheduledCashFlow, 'id' | 'company_id'> & { id?: string; _draftId: string };
+type DraftEntry = Omit<ScheduledCashFlow, 'id' | 'company_id'> & {
+  id?: string;
+  _draftId: string;
+  /** Set once the user picks an account, so a category change no longer moves it. */
+  _accountPicked?: boolean;
+};
 
 /** Format a numeric dollar value as USD with commas, no decimals. */
 function fmtUSDWhole(n: number | null | undefined): string {
@@ -254,6 +262,7 @@ interface EntryRowProps {
   updateRow: (draftId: string, patch: Partial<DraftEntry>) => void;
   updateConfig: (draftId: string, patch: Record<string, any>) => void;
   handleFlowChange: (draftId: string, flow: FlowType) => void;
+  pickCategory: (draftId: string, category: string) => void;
   handleFrequencyChange: (draftId: string, freq: FrequencyType) => void;
   deleteRow: (draftId: string) => void;
   registerRow: (draftId: string, el: HTMLDivElement | null) => void;
@@ -274,6 +283,7 @@ const EntryRow = memo(function EntryRow({
   updateRow,
   updateConfig,
   handleFlowChange,
+  pickCategory,
   handleFrequencyChange,
   deleteRow,
   registerRow,
@@ -296,7 +306,7 @@ const EntryRow = memo(function EntryRow({
                       {/* Account */}
                       <Select
                         value={d.account}
-                        onValueChange={(v) => updateRow(d._draftId, { account: v })}
+                        onValueChange={(v) => updateRow(d._draftId, { account: v, _accountPicked: true })}
                       >
                         <SelectTrigger className="h-9 w-full min-w-0">
                           <div className="flex items-center gap-2 min-w-0 truncate">
@@ -316,7 +326,7 @@ const EntryRow = memo(function EntryRow({
                       {/* Category */}
                       <Select
                         value={d.category}
-                        onValueChange={(v) => updateRow(d._draftId, { category: v })}
+                        onValueChange={(v) => pickCategory(d._draftId, v)}
                       >
                         <SelectTrigger className="h-9 w-full min-w-0">
                           <div className="flex items-center gap-2 min-w-0 truncate">
@@ -616,6 +626,7 @@ export function ScheduledCashFlowsModal({
   onCreditFacilitiesChange,
   onOpenCashInPanel,
   cashInNext8WTotal,
+  transfersSection,
 }: Props) {
   const [drafts, setDrafts] = useState<DraftEntry[]>([]);
   const [newRowId, setNewRowId] = useState<string | null>(null);
@@ -823,10 +834,14 @@ export function ScheduledCashFlowsModal({
         const category = validCats.includes(d.category)
           ? d.category
           : (validCats[0] ?? '');
-        return { ...d, flow_type: flow, category };
+        return { ...withDefaultAccount(d, category), flow_type: flow };
       }),
     );
   }, [dedupedCashIn, dedupedCashOut]);
+
+  const pickCategory = useCallback((draftId: string, category: string) => {
+    setDrafts((prev) => prev.map((d) => (d._draftId === draftId ? withDefaultAccount(d, category) : d)));
+  }, []);
 
   const handleFrequencyChange = useCallback((draftId: string, freq: FrequencyType) => {
     setDrafts((prev) =>
@@ -1100,6 +1115,8 @@ export function ScheduledCashFlowsModal({
             )}
           </section>
 
+          {transfersSection}
+
           {drafts.length === 0 ? (
             <div className="flex flex-col items-center justify-center text-center py-16 px-6">
               <div className="h-14 w-14 rounded-2xl bg-muted/60 border border-border flex items-center justify-center mb-4">
@@ -1194,6 +1211,7 @@ export function ScheduledCashFlowsModal({
                         updateRow={updateRow}
                         updateConfig={updateConfig}
                         handleFlowChange={handleFlowChange}
+                        pickCategory={pickCategory}
                         handleFrequencyChange={handleFrequencyChange}
                         deleteRow={deleteRow}
                         registerRow={registerRow}

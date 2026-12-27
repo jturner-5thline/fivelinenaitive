@@ -107,7 +107,7 @@ export function WeeklyRundownReadOnlyCashflow() {
         />
         Read-only view — synced with Finance · Cashflow
       </div>
-      <CashFlowManager />
+      <CashFlowManager readOnly />
     </div>
   );
 }

@@ -22,11 +22,13 @@ import {
   CANONICAL_TO_GRID_ROW,
   getOccurrenceAmount,
   getOriginalOccurrenceDate,
+  ACCOUNT_OPTIONS,
   type ScheduledCashFlow,
   type FrequencyType,
   type FlowType,
 } from './scheduledCashFlows';
 import { fmt } from './formatters';
+import { accountForItem } from './accountBreakdown';
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@/components/ui/tooltip';
 import { Link } from 'react-router-dom';
 
@@ -214,6 +216,9 @@ export function CashFlowDrilldownModal({ open, onClose, context, items, onUpdate
     /** Snapshot of the original amount when edit started, used to detect
      *  whether the amount actually changed and trigger the scope prompt. */
     originalAmount: number;
+    account: string;
+    /** Account shown when editing started; only a change is saved. */
+    originalAccount: string;
   } | null>(null);
   /** Pending delete prompt. Holds the row context for the two-path
    *  destructive confirmation modal. */
@@ -339,6 +344,8 @@ export function CashFlowDrilldownModal({ open, onClose, context, items, onUpdate
       originalOccurrenceDate: r.originalDate,
       date: r.date,
       originalAmount: Math.abs(getOccurrenceAmount(r.entry, r.date)),
+      account: accountForItem(r.entry),
+      originalAccount: accountForItem(r.entry),
     });
   };
   const cancelEdit = () => {
@@ -354,6 +361,7 @@ export function CashFlowDrilldownModal({ open, onClose, context, items, onUpdate
       category: editDraft.category,
       frequency_type: editDraft.frequency_type,
       flow_type: editDraft.flow_type,
+      ...(editDraft.account !== editDraft.originalAccount ? { account: editDraft.account } : {}),
     };
     // Date moves are supported for every entry type:
     //   • one-time entries → rewrite `start_date` (and one_time_date config)
@@ -433,9 +441,10 @@ export function CashFlowDrilldownModal({ open, onClose, context, items, onUpdate
     }
     setBusyId(entryId);
     try {
+      // Leaving the amount alone must not copy this occurrence's figure onto the whole series.
       const ok = await onUpdateEntry(entryId, {
         ...otherPatch,
-        amount: amt,
+        ...(amountChanged || !isRecurring ? { amount: amt } : {}),
       });
       if (ok) {
         toast.success(dateChanged ? 'Entry updated — moved to new week' : 'Entry updated');
@@ -791,7 +800,27 @@ export function CashFlowDrilldownModal({ open, onClose, context, items, onUpdate
                             </div>
                           )}
                         </td>
-                        <td className="px-3 py-2 align-top">{r.account}</td>
+                        <td className="px-3 py-2 align-top">
+                          {r.source === 'manual' && !r.entryId.startsWith('cashin:') ? (
+                            <>
+                              <select
+                                aria-label="Account"
+                                value={editDraft.account}
+                                onChange={(e) => setEditDraft((d) => d && { ...d, account: e.target.value })}
+                                className="h-8 w-[160px] rounded-md border border-border bg-background px-1 text-xs focus:outline-none focus:ring-1 focus:ring-primary"
+                              >
+                                {ACCOUNT_OPTIONS.map((a) => (
+                                  <option key={a} value={a}>{a}</option>
+                                ))}
+                              </select>
+                              {r.entry.frequency_type !== 'one_time' && (
+                                <div className="mt-1 text-[10px] text-muted-foreground">Applies to the whole series</div>
+                              )}
+                            </>
+                          ) : (
+                            r.account
+                          )}
+                        </td>
                         <td className="px-3 py-2 align-top">
                           <select
                             value={editDraft.category}
