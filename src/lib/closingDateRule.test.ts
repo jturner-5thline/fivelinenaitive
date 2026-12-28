@@ -1,5 +1,8 @@
 import { describe, it, expect } from 'vitest';
-import { isClosingDateBlocked, stageRequiresClosingDate } from './closingDateRule';
+import {
+  CLOSING_DATE_OFF_TRACK_MESSAGE, CLOSING_DATE_REQUIRED_MESSAGE, closingDateBlockMessage, closingDateErrorMessage,
+  isClosingDateBlocked, stageRequiresClosingDate,
+} from './closingDateRule';
 import { closingDateBlocksUpdate } from './mcp/closingDateCheck';
 
 const stages = [
@@ -58,8 +61,39 @@ describe('closing date requirement', () => {
   });
 });
 
+describe('Off Track deals', () => {
+  const offTrack = (stage: string, closingDate: string | null = null) => ({ ...deal(stage, closingDate), status: 'off-track' });
+
+  it('need no closing date in any stage, including when moved, cleared or created', () => {
+    expect(closingDateBlockMessage(pipelines, null, offTrack('terms-issued'))).toBeNull();
+    expect(closingDateBlockMessage(pipelines, offTrack('pre-credit-needs'), { stage: 'proposal-issued' })).toBeNull();
+    expect(closingDateBlockMessage(pipelines, { ...offTrack('terms-issued', '2027-03-01') }, { closingDate: null })).toBeNull();
+    expect(closingDateBlockMessage(pipelines, { ...deal('terms-issued', '2027-03-01'), status: 'on-track' }, { status: 'off-track', closingDate: null })).toBeNull();
+  });
+  it('need one again when leaving for On Track, At Risk or no status', () => {
+    for (const status of ['on-track', 'at-risk', null]) {
+      expect(closingDateBlockMessage(pipelines, offTrack('in-due-diligence'), { status }), String(status)).toBe(CLOSING_DATE_OFF_TRACK_MESSAGE);
+      expect(closingDateBlockMessage(pipelines, offTrack('in-due-diligence'), { status, closingDate: '2027-03-01' })).toBeNull();
+      expect(closingDateBlockMessage(pipelines, offTrack('pre-credit-needs'), { status })).toBeNull();
+    }
+  });
+  it('need none when leaving for On Hold or archived', () => {
+    for (const status of ['on-hold', 'archived']) {
+      expect(closingDateBlockMessage(pipelines, offTrack('terms-issued'), { status }), status).toBeNull();
+      expect(closingDateBlockMessage(pipelines, offTrack('terms-issued', '2027-03-01'), { status, closingDate: null })).toBeNull();
+    }
+    expect(closingDateBlockMessage(pipelines, offTrack('pre-credit-needs'), { status: 'on-hold', stage: 'terms-issued' }))
+      .toBe(CLOSING_DATE_REQUIRED_MESSAGE);
+  });
+  it('recognises either message from a refused save', () => {
+    expect(closingDateErrorMessage({ message: CLOSING_DATE_OFF_TRACK_MESSAGE })).toBe(CLOSING_DATE_OFF_TRACK_MESSAGE);
+    expect(closingDateErrorMessage({ message: `x: ${CLOSING_DATE_REQUIRED_MESSAGE}` })).toBe(CLOSING_DATE_REQUIRED_MESSAGE);
+    expect(closingDateErrorMessage(new Error('other'))).toBeNull();
+  });
+});
+
 describe('connector update check', () => {
-  const sb = (row: { stage: string; closing_date: string | null }) => ({
+  const sb = (row: { stage: string; closing_date: string | null; status?: string }) => ({
     from: (table: string) => ({
       select: () => ({
         eq: () => table === 'deals'
@@ -70,9 +104,14 @@ describe('connector update check', () => {
   }) as unknown as Parameters<typeof closingDateBlocksUpdate>[0];
 
   it('resolves stage labels and refuses moves or clears without a date', async () => {
-    expect(await closingDateBlocksUpdate(sb({ stage: 'pre-credit-needs', closing_date: null }), 'd', { stage: 'Proposal Issued' })).toBe(true);
-    expect(await closingDateBlocksUpdate(sb({ stage: 'terms-issued', closing_date: '2027-03-01' }), 'd', { closing_date: null })).toBe(true);
-    expect(await closingDateBlocksUpdate(sb({ stage: 'terms-issued', closing_date: null }), 'd', { stage: 'Terms Issued' })).toBe(false);
-    expect(await closingDateBlocksUpdate(sb({ stage: 'pre-credit-needs', closing_date: null }), 'd', { stage: 'proposal-issued', closing_date: '2027-03-01' })).toBe(false);
+    expect(await closingDateBlocksUpdate(sb({ stage: 'pre-credit-needs', closing_date: null }), 'd', { stage: 'Proposal Issued' })).toBe(CLOSING_DATE_REQUIRED_MESSAGE);
+    expect(await closingDateBlocksUpdate(sb({ stage: 'terms-issued', closing_date: '2027-03-01' }), 'd', { closing_date: null })).toBe(CLOSING_DATE_REQUIRED_MESSAGE);
+    expect(await closingDateBlocksUpdate(sb({ stage: 'terms-issued', closing_date: null }), 'd', { stage: 'Terms Issued' })).toBeNull();
+    expect(await closingDateBlocksUpdate(sb({ stage: 'pre-credit-needs', closing_date: null }), 'd', { stage: 'proposal-issued', closing_date: '2027-03-01' })).toBeNull();
+  });
+  it('exempts a deal that is Off Track', async () => {
+    const offTrack = sb({ stage: 'terms-issued', closing_date: null, status: 'off-track' });
+    expect(await closingDateBlocksUpdate(offTrack, 'd', { stage: 'In Due Diligence' })).toBeNull();
+    expect(await closingDateBlocksUpdate(offTrack, 'd', { closing_date: null })).toBeNull();
   });
 });

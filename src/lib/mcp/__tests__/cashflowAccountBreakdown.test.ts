@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 vi.mock("@lovable.dev/mcp-js", () => ({ defineTool: (tool: unknown) => tool }));
 vi.mock("../supabase", () => ({
   supabaseForUser: vi.fn(), requireAuth: vi.fn(() => null),
@@ -23,7 +23,7 @@ const from = (table: string) => {
     ? { data: null, error: bankError }
     : { data: rows[table], error: null };
   const query: Record<string, unknown> = {};
-  for (const m of ["select", "eq", "in", "order", "limit"]) query[m] = () => query;
+  for (const m of ["select", "eq", "in", "order", "limit", "range"]) query[m] = () => query;
   query.maybeSingle = async () => ({ data: table === "company_members" ? { company_id: "co" } : rows[table], error: null });
   query.then = (resolve: (v: unknown) => unknown) => resolve(result());
   return query;
@@ -72,5 +72,30 @@ describe("get_cashflow_metrics include_account_breakdown", () => {
     const data = await call({ include_account_breakdown: true });
     expect(data.by_account).toEqual({ error: "permission denied" });
     expect(data.cash_in).toBe(0);
+  });
+});
+
+describe("get_cashflow_metrics Off Track fees", () => {
+  const set = (status: string) => {
+    rows.deal_pipelines = [{ id: "active", is_default: true, off_track_rules: true }];
+    rows.deals = [{ id: "gabb", company: "Gabb Wireless", status, pipeline_id: "active" }];
+    rows.deal_aliases = [];
+    rows.cashflow_cash_in_items = [{ id: "c1", deal_name: "Gabb Wireless", fee_type: "closing", amount: 45000, target_date: "2027-01-15", deal_id: "gabb" }];
+  };
+  beforeEach(() => { vi.useFakeTimers({ toFake: ["Date"] }); vi.setSystemTime(new Date("2026-12-28T12:00:00Z")); });
+  afterEach(() => {
+    vi.useRealTimers();
+    Object.assign(rows, { deal_pipelines: [], deals: [], deal_aliases: [], cashflow_cash_in_items: [] });
+  });
+
+  it("leaves them out, names the deal, and brings them back once it recovers", async () => {
+    set("off-track");
+    const excluded = await call({ as_of: "2026-12-28" });
+    expect(excluded.cash_in).toBe(0);
+    expect(excluded.excluded_off_track).toEqual(["Gabb Wireless"]);
+    set("on-track");
+    const included = await call({ as_of: "2026-12-28" });
+    expect(included.cash_in).toBe(45000);
+    expect(included).not.toHaveProperty("excluded_off_track");
   });
 });

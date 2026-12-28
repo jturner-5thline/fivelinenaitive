@@ -54,6 +54,8 @@ export interface ScheduledCashFlow {
   start_date: string | null;
   end_date: string | null;
   notes: string | null;
+  /** Calculation only, never saved: occurrences on or after this date are left out (see offTrackExclusion). */
+  excluded_from?: string;
 }
 
 export const ACCOUNT_OPTIONS = [
@@ -403,6 +405,7 @@ export function generateOccurrences(
     for (const d of candidates) {
       if (isExcluded(d)) continue;
       const eff = remap(d);
+      if (entry.excluded_from && eff >= entry.excluded_from) continue;
       const effD = parseDate(eff);
       if (effD < rangeStart || effD > rangeEnd) continue;
       out.push(eff);

@@ -1,3 +1,4 @@
 # Finance > Cash Flow
 
 - Cash Flow per-account balances, default accounts and transfers live in pure `src/components/cashflow/accountBreakdown.ts`, shared by the page and `get_cashflow_metrics`; transfers are single rows in `scheduled_account_transfers` and never enter `buildFinanceWeeklyBalance` — why: page and connector must agree and the combined forecast must not move.
+- Off Track deals' upcoming fees are removed at calculation time by `excludeOffTrackFees` (`offTrackExclusion.ts`, context from `offTrackQuery.ts`) on the composed entries, never by editing rows; the page, Insights forecast and `get_cashflow_metrics` all call it, and pipelines opt in with `deal_pipelines.off_track_rules` (which also drives the DB date-clearing trigger) — why: entries must return when the deal recovers and every surface must match.

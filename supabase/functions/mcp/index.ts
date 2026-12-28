@@ -504,8 +504,8 @@ function countsTowardFinServMrrAt(deal, hist, t) {
 }
 function finservClientKey(deal) {
   if (deal.crm_company_id) return `crm:${deal.crm_company_id}`;
-  const words = (deal.company ?? "").toLowerCase().replace(/[^a-z0-9]+/g, " ").split(" ").filter((w) => w && !CLIENT_NAME_NOISE.has(w));
-  return words.length ? `name:${words.slice(0, 2).join(" ")}` : `deal:${deal.id}`;
+  const words2 = (deal.company ?? "").toLowerCase().replace(/[^a-z0-9]+/g, " ").split(" ").filter((w) => w && !CLIENT_NAME_NOISE.has(w));
+  return words2.length ? `name:${words2.slice(0, 2).join(" ")}` : `deal:${deal.id}`;
 }
 function finservSnapshotAt(deals, historyByDeal, t) {
   let engagements = 0;
@@ -4804,11 +4804,11 @@ var FUNDING_SOURCE_NAME_SUFFIXES = /* @__PURE__ */ new Set([
 function fundingSourceTitleAliases(value) {
   const normalized = normalizeEntityName(value);
   if (!normalized) return [];
-  const words = normalized.split(" ");
-  while (words.length > 1 && FUNDING_SOURCE_NAME_SUFFIXES.has(words[words.length - 1])) {
-    words.pop();
+  const words2 = normalized.split(" ");
+  while (words2.length > 1 && FUNDING_SOURCE_NAME_SUFFIXES.has(words2[words2.length - 1])) {
+    words2.pop();
   }
-  const shortened = words.join(" ");
+  const shortened = words2.join(" ");
   return Array.from(/* @__PURE__ */ new Set([normalized, shortened])).filter((name) => name.length >= 3);
 }
 var SALES_TITLE = /<>\s*(5th\s*line|5thline|naitive)/i;
@@ -8150,8 +8150,10 @@ init_define_import_meta_env();
 // src/lib/closingDateRule.ts
 init_define_import_meta_env();
 var CLOSING_DATE_REQUIRED_MESSAGE = "Add a closing date before moving to this stage.";
+var CLOSING_DATE_OFF_TRACK_MESSAGE = "Add a closing date before taking this deal off Off Track.";
 var EXEMPT_STAGE_IDS = ["on-hold", "closed-won", "closed-lost"];
 var EXEMPT_STAGE_LABELS = ["deal/diligence paused/on hold", "client paused deal", "closed won", "closed lost"];
+var DATELESS_STATUSES = ["on-hold", "archived"];
 function pipelineFor(pipelines, pipelineId) {
   return pipelines.find((p) => pipelineId ? p.id === pipelineId : p.isDefault);
 }
@@ -8165,22 +8167,29 @@ function stageRequiresClosingDate(pipelines, pipelineId, stage) {
   const hit = pipeline.stages[index];
   return !EXEMPT_STAGE_IDS.includes(hit.id) && !EXEMPT_STAGE_LABELS.includes(hit.label.trim().toLowerCase());
 }
-function isClosingDateBlocked(pipelines, before, patch) {
+function closingDateBlockMessage(pipelines, before, patch) {
   const pick = (key) => (patch[key] !== void 0 ? patch[key] : before?.[key]) || null;
+  const status = pick("status");
+  if (status === "off-track") return null;
+  if (pick("closingDate")) return null;
   const stage = pick("stage");
   const pipelineId = pick("pipelineId");
-  if (pick("closingDate")) return false;
-  if (before && !before.closingDate && stage === (before.stage || null) && pipelineId === (before.pipelineId || null)) {
-    return false;
+  const unmoved = !!before && stage === (before.stage || null) && pipelineId === (before.pipelineId || null);
+  if (before?.status === "off-track") {
+    if (!DATELESS_STATUSES.includes(status ?? "")) {
+      return stageRequiresClosingDate(pipelines, pipelineId, stage) ? CLOSING_DATE_OFF_TRACK_MESSAGE : null;
+    }
+    if (unmoved) return null;
   }
-  return stageRequiresClosingDate(pipelines, pipelineId, stage);
+  if (before && !before.closingDate && unmoved) return null;
+  return stageRequiresClosingDate(pipelines, pipelineId, stage) ? CLOSING_DATE_REQUIRED_MESSAGE : null;
 }
 
 // src/lib/mcp/closingDateCheck.ts
 async function closingDateBlocksUpdate(sb, dealId, input) {
-  const { data: deal, error } = await sb.from("deals").select("company_id, pipeline_id, stage, closing_date").eq("id", dealId).maybeSingle();
+  const { data: deal, error } = await sb.from("deals").select("company_id, pipeline_id, stage, status, closing_date").eq("id", dealId).maybeSingle();
   if (error) throw new Error(error.message);
-  if (!deal) return false;
+  if (!deal) return null;
   const { data: rows, error: pipelineError } = await sb.from("deal_pipelines").select("id, is_default, stages, closing_date_required_from_stage").eq("company_id", deal.company_id);
   if (pipelineError) throw new Error(pipelineError.message);
   const pipelines = (rows ?? []).map((p) => ({
@@ -8193,9 +8202,9 @@ async function closingDateBlocksUpdate(sb, dealId, input) {
   const target = pipelines.find((p) => targetId ? p.id === targetId : p.isDefault);
   const wanted = input.stage?.trim().toLowerCase();
   const stage = input.stage === void 0 ? void 0 : (target?.stages.find((s2) => s2.id === input.stage) ?? target?.stages.find((s2) => s2.label.trim().toLowerCase() === wanted))?.id ?? input.stage;
-  return isClosingDateBlocked(
+  return closingDateBlockMessage(
     pipelines,
-    { pipelineId: deal.pipeline_id, stage: deal.stage, closingDate: deal.closing_date },
+    { pipelineId: deal.pipeline_id, stage: deal.stage, status: deal.status, closingDate: deal.closing_date },
     { pipelineId: input.pipeline_id, stage, closingDate: input.closing_date }
   );
 }
@@ -8846,7 +8855,7 @@ var update_deal_default = defineTool56({
     pipeline_id: z63.string().uuid().optional().describe("Target pipeline UUID. Requires stage in the same call, resolved only against this pipeline's stages."),
     stage: z63.string().trim().min(1).max(100).optional().describe("Stage id or the stage display label from the deal's pipeline; labels are resolved to the correct id."),
     value: z63.number().nonnegative().optional().describe("Deal Size in dollars; called Total Claim on Distressed Debt deals (never used for their fee)."),
-    closing_date: z63.string().nullable().optional().describe("ISO date, or null to clear. Required (and cannot be cleared) on Active Deals from Proposal Issued onwards, except paused/on hold and closed stages."),
+    closing_date: z63.string().nullable().optional().describe("ISO date, or null to clear. Required (and cannot be cleared) on Active Deals from Proposal Issued onwards, except paused/on hold and closed stages. Off Track deals are exempt in every stage."),
     deal_owner: z63.string().trim().max(200).optional(),
     manager: z63.string().trim().max(200).optional(),
     narrative: z63.string().max(2e4).optional(),
@@ -8907,9 +8916,8 @@ var update_deal_default = defineTool56({
     const sb = supabaseForUser(ctx);
     if (input.stage !== void 0 || input.closing_date !== void 0) {
       try {
-        if (await closingDateBlocksUpdate(sb, deal_id, { pipeline_id, stage: input.stage, closing_date: input.closing_date })) {
-          return errorResult(CLOSING_DATE_REQUIRED_MESSAGE);
-        }
+        const refused = await closingDateBlocksUpdate(sb, deal_id, { pipeline_id, stage: input.stage, closing_date: input.closing_date });
+        if (refused) return errorResult(refused);
       } catch (e) {
         return errorResult(e instanceof Error ? e.message : String(e));
       }
@@ -10178,7 +10186,7 @@ var create_deal_default = defineTool58({
     success_fee_minimum: money.nullable().optional(),
     pre_signing_hours: z65.number().min(0).max(1e5).optional(),
     post_signing_hours: z65.number().min(0).max(1e5).optional(),
-    closing_date: isoDate.nullable().optional().describe("Required on Active Deals from Proposal Issued onwards, except paused/on hold and closed stages."),
+    closing_date: isoDate.nullable().optional().describe("Required on Active Deals from Proposal Issued onwards, except paused/on hold and closed stages, and status off-track. An off-track Active Deals deal is saved with no closing or projected close date (values sent are recorded in its audit log)."),
     projected_close_date: isoDate.nullable().optional(),
     is_flagged: z65.boolean().optional(),
     flag_notes: z65.string().max(2e3).nullable().optional(),
@@ -12760,17 +12768,17 @@ var list_deal_funding_sources_default = defineTool92({
     }
     let dealIds = null;
     if (deal_query || pipeline_id) {
-      const PAGE4 = 1e3;
+      const PAGE5 = 1e3;
       const collected = [];
       for (let page4 = 0; page4 < 50; page4++) {
-        let dq = sb.from("deals").select("id").order("id", { ascending: true }).range(page4 * PAGE4, page4 * PAGE4 + PAGE4 - 1);
+        let dq = sb.from("deals").select("id").order("id", { ascending: true }).range(page4 * PAGE5, page4 * PAGE5 + PAGE5 - 1);
         if (deal_query) dq = dq.ilike("company", `%${deal_query}%`);
         if (pipeline_id) dq = dq.eq("pipeline_id", pipeline_id);
         const { data: dealRows, error: dealErr } = await dq;
         if (dealErr) return errorResult(dealErr.message);
         const ids = (dealRows ?? []).map((d) => d.id);
         collected.push(...ids);
-        if (ids.length < PAGE4) break;
+        if (ids.length < PAGE5) break;
       }
       dealIds = collected;
       if (dealIds.length === 0) return textResult([], { count: 0, total_count: 0, has_more: false, next_offset: null });
@@ -17086,6 +17094,7 @@ function generateOccurrences(entry, rangeStart, rangeEnd) {
     for (const d of candidates) {
       if (isExcluded(d)) continue;
       const eff = remap(d);
+      if (entry.excluded_from && eff >= entry.excluded_from) continue;
       const effD = parseDate(eff);
       if (effD < rangeStart || effD > rangeEnd) continue;
       out.push(eff);
@@ -17463,7 +17472,7 @@ function isActiveStage(s2) {
 function fmtDate2(d) {
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
 }
-var DEAL_PROJECTION_SELECT = "id, company, value, stage, stage_entered_at, retainer_fee, milestone_fee, success_fee_percent, projected_close_date, contract_start_date, deal_class, dd_expected_price, dd_credit_bid";
+var DEAL_PROJECTION_SELECT = "id, company, value, stage, stage_entered_at, retainer_fee, milestone_fee, success_fee_percent, projected_close_date, contract_start_date, deal_class, dd_expected_price, dd_credit_bid, status";
 function retainerDealIds(deals) {
   return deals.filter((d) => Number(d.retainer_fee) > 0).map((d) => d.id);
 }
@@ -17562,6 +17571,85 @@ function buildDealProjectedCashFlows(data, hist, overrides) {
     };
   }) : out;
   return applied;
+}
+
+// src/components/cashflow/offTrackExclusion.ts
+init_define_import_meta_env();
+var EMPTY_OFF_TRACK_CONTEXT = { deals: [], aliases: [], pipelineIds: [], defaultPipelineId: null };
+var MANUAL_FEE_ROWS = /* @__PURE__ */ new Set(["Closing Fees", "Milestones", "Retainers"]);
+var words = (value) => ` ${String(value ?? "").toLowerCase().replace(/[^\p{L}\p{N}]+/gu, " ").trim()} `;
+function dealsNamedIn(notes, names2) {
+  const haystack = words(notes);
+  return [...new Set(names2.filter(([name]) => haystack.includes(name)).map(([, id]) => id))];
+}
+function excludeOffTrackFees(items, context, cashInItems, todayISO) {
+  const offTrack = new Map(
+    context.deals.filter((d) => d.status === "off-track" && context.pipelineIds.includes(d.pipeline_id ?? context.defaultPipelineId ?? "")).map((d) => [d.id, (d.company ?? "").trim() || "Unnamed deal"])
+  );
+  const excludedCashInIds = /* @__PURE__ */ new Set();
+  if (!offTrack.size) return { items, excludedDeals: [], excludedCashInIds };
+  const names2 = [
+    ...context.deals.map((d) => [words(d.company), d.id]),
+    ...context.aliases.map((a) => [words(a.alias), a.deal_id])
+  ].filter(([name]) => name.trim().length > 0);
+  const cashInDeal = new Map(cashInItems.map((c) => [`cashin:${c.id}`, c.deal_id]));
+  const dealFor = (item2) => {
+    if (item2.id.startsWith("deal:")) return item2.id.split(":")[1];
+    if (item2.id.startsWith("cashin:")) return cashInDeal.get(item2.id) ?? null;
+    if (!MANUAL_FEE_ROWS.has(resolveCategoryToGridRow(item2.category))) return null;
+    const matches = dealsNamedIn(item2.notes, names2);
+    return matches.length === 1 ? matches[0] : null;
+  };
+  const [year, month, day] = todayISO.split("-").map(Number);
+  const from = new Date(year, month - 1, day);
+  const to = new Date(year + 10, month - 1, day);
+  const excluded = /* @__PURE__ */ new Set();
+  const kept = [];
+  for (const item2 of items) {
+    const isFee = item2.flow_type === "cash_in" && resolveCategoryToGridRow(item2.category) !== "FinServ Revenue";
+    const dealId = isFee ? dealFor(item2) : null;
+    const name = dealId ? offTrack.get(dealId) : void 0;
+    if (!name || !generateOccurrences(item2, from, to).length) {
+      kept.push(item2);
+      continue;
+    }
+    excluded.add(name);
+    if (item2.id.startsWith("cashin:")) excludedCashInIds.add(item2.id.slice("cashin:".length));
+    if (item2.frequency_type !== "one_time") kept.push({ ...item2, excluded_from: todayISO });
+  }
+  return { items: kept, excludedDeals: [...excluded].sort((a, b) => a.localeCompare(b)), excludedCashInIds };
+}
+
+// src/components/cashflow/offTrackQuery.ts
+init_define_import_meta_env();
+var PAGE3 = 1e3;
+async function allRows2(page4) {
+  const out = [];
+  for (; ; ) {
+    const { data, error } = await page4(out.length, out.length + PAGE3 - 1);
+    if (error) throw new Error(error.message);
+    const rows = data ?? [];
+    out.push(...rows);
+    if (rows.length < PAGE3) return out;
+  }
+}
+async function fetchOffTrackContext(client, companyId) {
+  const { data, error } = await client.from("deal_pipelines").select("id, is_default, off_track_rules").eq("company_id", companyId);
+  if (error) throw new Error(error.message);
+  const pipelines = data ?? [];
+  const pipelineIds = pipelines.filter((p) => p.off_track_rules).map((p) => p.id);
+  if (!pipelineIds.length) return EMPTY_OFF_TRACK_CONTEXT;
+  const [deals, aliases] = await Promise.all([
+    allRows2((from, to) => client.from("deals").select("id, company, status, pipeline_id").eq("company_id", companyId).order("id").range(from, to)),
+    allRows2((from, to) => client.from("deal_aliases").select("deal_id, alias").order("id").range(from, to))
+  ]);
+  const known = new Set(deals.map((d) => d.id));
+  return {
+    deals,
+    aliases: aliases.filter((a) => known.has(a.deal_id)),
+    pipelineIds,
+    defaultPipelineId: pipelines.find((p) => p.is_default)?.id ?? null
+  };
 }
 
 // src/components/cashflow/cashflowKpis.ts
@@ -17873,7 +17961,7 @@ var num2 = (v) => Math.round(Number(v) || 0);
 var get_cashflow_metrics_default = defineTool118({
   name: "get_cashflow_metrics",
   title: "Get cash flow metrics (Finance headline widgets)",
-  description: "Returns the exact Finance > Cash Flow headline figures: Cash In, Cash Out, Net Change (current week through weeks_future), and Peak Cash / Low Cash with their week-ending dates (weeks_past through weeks_future). Uses the same calculation as the Finance page, including scheduled entries, deal fee projections, manual date/amount moves and weekly overrides. Defaults to the workspace's saved Finance window. Figures match the page with no Year/Quarter/Entity/Category filters applied. Set include_account_breakdown to also get by_account: the page's By bank account table (balance now from the synced QuickBooks accounts, projected week-end balances, planned transfers, total and difference from the combined forecast).",
+  description: "Returns the exact Finance > Cash Flow headline figures: Cash In, Cash Out, Net Change (current week through weeks_future), and Peak Cash / Low Cash with their week-ending dates (weeks_past through weeks_future). Uses the same calculation as the Finance page, including scheduled entries, deal fee projections, manual date/amount moves and weekly overrides. Like the page, it leaves out fees dated today or later for Off Track deals in Active Deals and names them in excluded_off_track. Defaults to the workspace's saved Finance window. Figures match the page with no Year/Quarter/Entity/Category filters applied. Set include_account_breakdown to also get by_account: the page's By bank account table (balance now from the synced QuickBooks accounts, projected week-end balances, planned transfers, total and difference from the combined forecast).",
   inputSchema: {
     weeks_future: z124.number().int().min(0).max(104).optional().describe("Weeks after the current week. Defaults to the Finance page default."),
     weeks_past: z124.number().int().min(0).max(104).optional().describe("Weeks before the current week used for Peak/Low Cash. Defaults to the Finance page default."),
@@ -17937,7 +18025,7 @@ var get_cashflow_metrics_default = defineTool118({
     }
     const wo = importRes.data?.weekly_overrides;
     const weeklyOverrides = wo && typeof wo === "object" && !Array.isArray(wo) ? wo : {};
-    const combinedScheduledItems = composeCombinedScheduledItems({
+    const composedItems = composeCombinedScheduledItems({
       qbDerivedItems: [],
       // QuickBooks auto-derivation is disabled on the Finance page too.
       dealProjectedItems: buildDealProjectedCashFlows(deals, hist, overrides),
@@ -17945,6 +18033,18 @@ var get_cashflow_metrics_default = defineTool118({
       cashInDbItems: cashInRes.data ?? [],
       companyId
     });
+    let offTrack;
+    try {
+      offTrack = excludeOffTrackFees(
+        composedItems,
+        await fetchOffTrackContext(sb, companyId),
+        cashInRes.data ?? [],
+        (/* @__PURE__ */ new Date()).toISOString().split("T")[0]
+      );
+    } catch (err) {
+      return errorResult(err instanceof Error ? err.message : "Off Track deals could not be checked.");
+    }
+    const combinedScheduledItems = offTrack.items;
     const { weeklyWithScheduled } = buildFinanceWeeklyBalance({ combinedScheduledItems, weeklyOverrides });
     const today = as_of ?? (/* @__PURE__ */ new Date()).toISOString().split("T")[0];
     const k = computeCashflowKpis(weeklyWithScheduled, weeksFuture, weeksPast, today);
@@ -17959,7 +18059,8 @@ var get_cashflow_metrics_default = defineTool118({
       peak_cash: k.peakCash ? { amount: num2(k.peakCash.value), week_ending: k.peakCash.weekEnding } : null,
       low_cash: k.lowCash ? { amount: num2(k.lowCash.value), week_ending: k.lowCash.weekEnding } : null,
       peak_low_range: { first_week_ending: k.visibleRangeStart, last_week_ending: k.visibleRangeEnd },
-      filters_applied: "none (matches the page with no Year/Quarter/Entity/Category filters)"
+      filters_applied: "none (matches the page with no Year/Quarter/Entity/Category filters)",
+      ...offTrack.excludedDeals.length ? { excluded_off_track: offTrack.excludedDeals } : {}
     };
     let weekly;
     if (include_weekly_breakdown && k.visibleRangeStart && k.visibleRangeEnd) {
@@ -18250,14 +18351,14 @@ function cashTotal(month, visibleRealmIds) {
     shown: points.length
   };
 }
-var PAGE3 = 1e3;
+var PAGE4 = 1e3;
 async function readAll2(page4) {
   const out = [];
-  for (let from = 0; ; from += PAGE3) {
-    const { data, error } = await page4(from, from + PAGE3 - 1);
+  for (let from = 0; ; from += PAGE4) {
+    const { data, error } = await page4(from, from + PAGE4 - 1);
     if (error) throw new Error(error.message);
     out.push(...data ?? []);
-    if ((data ?? []).length < PAGE3) return out;
+    if ((data ?? []).length < PAGE4) return out;
   }
 }
 async function fetchCashBalanceSeries(sb, now = /* @__PURE__ */ new Date(), options = {}) {
@@ -21216,7 +21317,7 @@ var projectRef = "tgkksvazruzbghssnxde";
 var mcp_default = defineMcp({
   name: "naitive",
   title: "naitive",
-  version: "0.12.1",
+  version: "0.13.0",
   instructions: "Referrals and partners: get_referral_partner_report returns the Sales & BD Referrals & Partners numbers (firm view by year and one row per referrer or channel partner firm, period_months 12 or 24). A deal is referral-credited when counted_as_referral is true, or when it is null and Sourced Via is Referral or Channel Partner; read it on list_deals / get_deal (referral_credit) and set it with update_deal counted_as_referral. Invoiced revenue comes only from confirmed invoice links: suggest_invoice_deal_links proposes a deal per QuickBooks invoice, list_invoice_deal_links shows them and set_invoice_deal_link confirms, rejects or resets one; QuickBooks data itself is never changed. Distressed Debt deals: value is Total Claim; dd_sale_type is a list (array, a single string is accepted); the fee (total_fee / expected_fee) is Our Fee x dd_expected_price, else dd_credit_bid, never value, and is null with expected_fee_tbd=true when neither is set. Deal hours: read everything with get_deal_hours; add or edit your own weekly entries with write_deal_hours and remove them with delete_deal_hours; log or delete task time with log_task_time / delete_task_time; use list_deals_missing_hours, get_weekly_hours_submission and update_weekly_hours_submission for the weekly submission; recalculate_deal_hours realigns stored totals. All hours writes preview by default (dry_run=true), deletes also need confirm=true, only your own hours can be changed, and Harvest is read-only. For deals or Deals & Dollars on the Board by lead source (e.g. Inbound), pass sourced_via to list_deals, get_pipeline_metrics or get_dashboard_tile_values (consolidated-debt-pipeline). Debt Advisory deal tiles (get_dashboard_tile_values, consolidated-debt-pipeline, plus Avg. New Deal on Board on sales-dashboard-v2) can also be filtered by Deal Type with deal_type (id or label, or \"(none)\") and deal_type_match (any | primary), or broken down for every Deal Type in one call with breakdown=\"deal_type\" (details.by_deal_type); get_pipeline_metrics by_type reports one row per individual Deal Type. To tag an existing deal, pass deal_type (ids or labels from list_field_options deals.deal_type; deal_type_mode replace | add) to update_deal; for many deals use bulk_set_deal_types (up to 200, dry_run=true by default), or, when that tool is not in your tool list, pass the same items as deal_type_updates to update_deal (dry_run=true by default, compact result); both only accept existing workspace Deal Types and log old and new values to the deal activity and audit log. QuickBooks-sourced figures are strictly read-only for Claude everywhere; never write, overwrite, or override them. Use refresh_insights_data only for an explicitly confirmed provider pull. Report drafts are separate from saved reports; inspect provenance before editing. Tools for the naitive deal-management platform. Callers act as the signed-in naitive user; all reads and writes respect the user's company scoping and access. Use `list_deals`/`get_deal` to inspect deals \u2014 `list_deals` applies NO implicit pipeline/owner/stage filter and returns deals from every pipeline the caller can see, with `total_count`/`next_offset`/`has_more` for full pagination and a `pipeline_breakdown`; pair it with `list_pipelines` (all pipelines, their stages and deal counts) to confirm coverage across pipelines \u2014 `create_deal` to add a NEW deal like the Create Deal form (dry run first, duplicate check, idempotency_key), `update_deal` to move stage or edit fields, `add_deal_status_note` to add or replace the status note on a deal (the Status Note box on the deal page), `list_tasks`/`create_task`/`complete_task` for task work, `search_contacts`/`search_companies`/`create_contact`/`create_company` for CRM lookups (both searches are paginated and accept fields=* for every column), `get_contact` for one contact's complete record plus linked company, deals, logged activities, field-level change history, AI field suggestions, attachments and funding-source/partner links, `get_company` for one CRM company's complete record plus its contacts, deals, full activity history, attachments, team, contact-match history, parent/child companies, linked funding sources and tasks, `search_lenders` (paginated directory search, fields=* returns every master_lenders column), `get_lender` (one funding source's complete record plus contacts, notes, attachments, change history and linked deals), `update_lender` (partial write to master_lenders columns \u2014 criteria, deal size, industries, geographies, referral terms and the LEGACY single contact_name/contact_title/contact_phone columns \u2014 audited per field), `upsert_lender_contact` (add or update one entry in the SEPARATE multi-contact `lender_contacts` list, with automatic single-primary enforcement; not interchangeable with `update_lender`), `create_lender` (add a NEW funding source; rejects duplicate names \u2014 use `update_lender` for existing ones), `delete_lender_contact` (remove a duplicate/wrong lender_contacts row, confirm required), `add_lender_attachment`/`list_lender_attachments`/`delete_lender_attachment` (funding-source documents such as NDAs, one-pagers and referral agreements) and `add_lender_to_deal` for the funding-source directory, `list_deal_funding_sources` to read the lenders attached to a specific deal (matches the deal's Funding Sources tab), and \u2014 for deep deal context \u2014 `search_deal_notes`, `get_deal_note` (read one note's full content), `add_deal_note_entry` (prepend/append an entry to a Deal Space note such as \"Q&A Notes\", creating it if missing, with idempotency_key dedupe \u2014 never overwrites), `list_deal_activity`, `search_deal_documents`, `get_deal_document`, `search_deal_emails`, and `search_deal_recordings` to retrieve notes, timeline events, files, email history, and meeting transcripts scoped to a specific deal. Daily rundown tools (`get_daily_rundown`, `add_daily_rundown_item`, `update_daily_rundown_item`, `complete_daily_rundown_item`, `reorder_daily_rundown_items`) manage the personal dashboard rundown \u2014 access is restricted to jturner@5thline.co and enforced at the database (RLS) and edge-function layers. Insights analytics tools give full read access to everything on the Insights page: `list_insights_dashboards` enumerates dashboards, saved widget layouts, and custom formula metrics; `get_pipeline_metrics` returns deal-pipeline aggregates (value, fees, counts) broken down by stage, status, type, manager, owner, pipeline, and month for any timeframe; `get_funnel_velocity` returns stage conversion and time-in-stage analytics; `get_revenue_metrics` returns QuickBooks invoiced revenue by month/customer/entity plus P&L snapshots; `get_lender_metrics` returns funding-source funnel analytics; lender email responsiveness by period is get_dashboard_tile_values dashboard lender-intelligence (tiles avg_lender_response_time, lender_reply_rate; stored emails only, pct_backfilled says how much is back-filled), and list_lender_performance returns current scorecards with structured responsiveness fields, or past ones with as_of (scorecard responsiveness was loaded from outside naitive and is not recomputed from those email events); `get_metric_targets` returns Master Plan targets and manual inputs for plan-vs-actual comparisons; and `query_insights_dataset` is a read-only, fully paginated escape hatch over every underlying dataset (including deal write-ups, memos, checklists, attachments, financials and ownership). Use `describe_schema` first to discover exact column names and allowed enum values, then `list_deals` with fields=* to extract complete deal records in bulk across all pipelines. `list_referral_partners` (read-only) returns the contacts in the Referral Source pipeline (Nurturing, Tier 3, Tier 2, Tier 1) with name, email, title, company, stage, stage-entered date, last updated and owner, plus per-stage counts and a missing-email count \u2014 use it to build email lists. `get_sales_calls_weekly` returns the weekly Sales Calls count (Debt or FinServ) shown on the Sales Dashboard. `get_deal_hours_fees` returns Hours & Fees per deal (retainer, milestone, success fee %, closing fee, total fee, pre/post-signing hours, revenue per hour, optional weekly logged hours) with per-pipeline and overall rollups. `get_headcount` returns monthly headcount by entity plus firm total; `get_cash_balance_by_entity` returns month-end cash per QuickBooks entity (Total Bank Accounts on the stored balance sheet, Jan 2025 onward, current month as month-to-date, no estimates); `get_harvest_metrics` returns Harvest hours, utilization, and FinServ revenue/gross-profit/profit per billable hour; `get_per_head_metrics` returns rolling TTM revenue and gross profit per head (debt, finserv or firm); `get_finserv_client_metrics` returns point-in-time FinServ Active Clients and Total MRR per month/quarter/year matching the dashboard. All of them apply the same global test-deal exclusions and RLS scoping as the UI. Deal funding-source history: `add_lender_to_deal` accepts per-lender `lenders` with status_date; `update_deal_lender` can set status timestamps, selected_contact_id and preserve_timestamps; `delete_deal_lender` (confirm + reason) removes a deal link; `bulk_upsert_deal_lenders` loads up to 500 rows with dry_run (default true). Agreement terms: `update_deal_fees` partially edits fees and contract dates (null clears; dry_run defaults true; optimistic concurrency and audit); `get_deal_qualifiers` reads the agreement; `upsert_deal_qualifiers` atomically replaces agreement settings and criteria (verbatim text, optional is_met, dry_run defaults true, expected_updated_at). Never write derived total or closing fees. Always obtain explicit approval before writes. Deal Qualifiers (agreement requirements that trigger the milestone fee): `list_deal_qualifiers`, `add_deal_qualifier`, `update_deal_qualifier` (edit text, check/uncheck via is_met, reorder), `delete_deal_qualifier` (confirm required); writes require explicit user approval. Open Items: `list_outstanding_items`, `create_outstanding_item`, `update_outstanding_item`, and `batch_create_outstanding_items` manage the Deal Space widget. Status inputs are requested (Requested, default), received (Received), submitted (Submitted); priorities normal (default), high, urgent. open_only means incomplete (not both received and submitted), unlike the item-type UI tab. lender_id is deal_lenders.id, not master_lenders.id. assigned_to is opaque text, currently unused in the widget. Writes require explicit user approval. Metadata idempotency keys cannot be changed; archived duplicates return existing rows. Append notes preserves history; no delete tool or email action. Use offset for listing pagination. CRM edits: `update_contact`/`update_company` (partial, audited, dry_run, expected_updated_at, append/prepend for description/notes) and `add_contact_note`/`add_company_note` (idempotency_key prevents duplicates). Referral Source pipeline: `add_referral_partner`/`update_referral_partner`/`remove_referral_partner` (contacts enter at Nurturing; Tier 3/2/1 are computed from referred deals), and `list_referral_partners` now includes sources without email (has_email:false). Channel Partners (BD page, separate from referral sources): `list_channel_partners`, `get_channel_partner`, `create_channel_partner`, `update_channel_partner`. Files: `create_attachment_upload_url` + `complete_attachment_upload` for real files up to 20 MB on a lender, deal, contact or company, or `add_attachment_from_gmail` / `add_attachment_from_drive` to fetch server-side; duplicates (same name and size) are skipped. `list_lender_contacts` returns lender_contacts row ids; `upsert_lender_contact` updates a same-email/same-name contact instead of duplicating (force_create overrides) and only checks the CRM company when crm_contact_id changes. `list_field_options` returns allowed dropdown values; `create_lender`/`update_lender` reject unknown option values unless allow_new_options:true, and `update_lender` supports array_mode add/remove. Claap: `list_unmatched_claap_meetings`, `link_claap_meeting_to_lender`, batch `update_claap_meeting_match` (updates[] up to 25), `update_claap_meeting_deal` (change or clear a meeting's deal link), and `list_lender_claap_meetings` match_status confirmed/suggested/none. `merge_lenders` supports dry_run. `merge_companies` merges duplicate CRM companies into one kept company (keep_company_id plus up to 50 duplicate company ids): dry_run defaults to true and returns what would move plus conflicts; the real merge needs dry_run:false and confirm:true, is audited and cannot be undone. `query_insights_dataset` returns compact columns on wide tables by default (columns=\"*\" for all) and supports or_groups. Deal Calendar: `add_deal_calendar_item` (idempotency_key dedupe, created flag), `update_deal_calendar_item`, `delete_deal_calendar_item` (confirm required). Funding-source relationship data (writes are caller-scoped, audited and accept an optional idempotency_key): `log_lender_engagement` upserts lender_engagements by (source, external_ref, lender_id) and needs lender_id, activity_type, occurred_at, source and external_ref (pass contact_id to show it on a contact page); `delete_lender_engagement` permanently removes a wrongly logged lender_engagements row (engagement_id, or engagement_ids for up to 50 all-or-nothing; confirm:true required; author or admin only; the full deleted row is kept in lender_audit_logs with source and change_reason); `list_lender_engagements` and `list_lender_met_status` read the log and met summary; `add_lender_deal_history` writes outside deals and needs borrower_name, source_type, source_ref and evidence_grade (duplicates return the existing row), `update_lender_deal_history` edits or confirms/rejects one, `list_lender_deal_history` reads them; `add_lender_intro_path` needs path_type, evidence_type, evidence_ref (unless manual) and one from_* value, `update_lender_intro_path` edits or confirms/rejects, `list_lender_intro_paths` reads; `add_lender_company_owner` inserts only crm_company_team rows for the lender's CRM company (needs lender_id and a workspace user_id) and `list_lender_company_owners` reads them with the read-only relationship_owners note. No tool writes contact owners. Channel partners: get_channel_partner returns Next check-in (next_activity_at, from open tasks), last contact, contacts with primary/newsletter flags, open tasks and linked deals; link a task with create_task channel_partner_id and a deal with create_deal/update_deal channel_partner_id (list_deals filters by it); set_channel_partner_contact sets the primary contact and newsletter flag; get_channel_partner_metrics gives Trial/Engaged partner counts and partner-sourced deals for the trailing and prior 3 months.",
   auth: auth.oauth.issuer({
     issuer: `https://${projectRef}.supabase.co/auth/v1`,

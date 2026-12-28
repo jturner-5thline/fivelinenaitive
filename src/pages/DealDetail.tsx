@@ -198,7 +198,7 @@ import { useAutoSave } from '@/hooks/useAutoSave';
 import { useUserEditedFields } from '@/hooks/useUserEditedFields';
 import { usePipelineStageConfig } from '@/hooks/usePipelineStageConfig';
 import { usePipelineContext } from '@/contexts/PipelineContext';
-import { CLOSING_DATE_REQUIRED_MESSAGE, isClosingDateBlocked } from '@/lib/closingDateRule';
+import { closingDateBlockMessage } from '@/lib/closingDateRule';
 import { useSaveOperation } from '@/hooks/useSaveOperation';
 import { useDealPanelOrder, DealPanelId } from '@/hooks/useDealPanelOrder';
 import { useDealInfoFieldOrder, DealInfoFieldId, DEAL_INFO_FIELD_DEFINITIONS } from '@/hooks/useDealInfoFieldOrder';
@@ -3160,8 +3160,9 @@ export default function DealDetail() {
   
   /** Says why and returns true when the change breaks the closing-date rule (the database enforces it too). */
   const refusedForClosingDate = (change: Partial<Deal>): boolean => {
-    if (!deal || !isClosingDateBlocked(pipelines, deal, change)) return false;
-    toast({ title: CLOSING_DATE_REQUIRED_MESSAGE, variant: 'destructive' });
+    const refused = deal ? closingDateBlockMessage(pipelines, deal, change) : null;
+    if (!refused) return false;
+    toast({ title: refused, variant: 'destructive' });
     return true;
   };
 

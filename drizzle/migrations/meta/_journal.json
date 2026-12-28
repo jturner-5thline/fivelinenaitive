@@ -1051,6 +1051,13 @@
       "when": 1798421597424,
       "tag": "0149_require_closing_date_from_proposal_issued",
       "breakpoints": true
+    },
+    {
+      "idx": 150,
+      "version": "7",
+      "when": 1798469588605,
+      "tag": "0150_off_track_clears_closing_dates",
+      "breakpoints": true
     }
   ]
 }

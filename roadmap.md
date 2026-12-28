@@ -290,3 +290,8 @@
 ## Qualified Referral Sources: deal must reach the board
 - [x] Qualifying deal must have gone on the board (NDA / Needs List Sent or later); still sent within 90 days of addition and counted in the month it was sent. Shared page/connector calculation, labels and saved rule updated (server 0.10.6).
 - [ ] Publish and refresh the Claude connector — needs the user to publish.
+
+## Off Track deal defaults (Active Deals)
+- [x] Date clearing trigger, closing-date exemption and prompt, Cash Flow exclusion, Gabb Wireless cleanup (no notification), connector 0.13.0; database tests and 142 focused tests pass.
+- [ ] Preview check of the status dialog, edit drawer and Cash Flow page, and the full test suite — not run (credits ran out).
+- [ ] Publish and refresh the Claude connector — needs the user to publish.

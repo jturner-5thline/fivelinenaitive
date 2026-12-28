@@ -4,7 +4,7 @@ import { useState, useEffect, useCallback, useRef } from 'react';
 import { supabase } from '@/integrations/supabase/client';
 import { Deal, DealLender, DealStatus, DealStage, DealClass, EngagementType, ExclusivityType, Referrer, LenderNoteHistory, LenderTrackingStatus } from '@/types/deal';
 import { toast } from '@/hooks/use-toast';
-import { CLOSING_DATE_REQUIRED_MESSAGE, isClosingDateError } from '@/lib/closingDateRule';
+import { closingDateErrorMessage } from '@/lib/closingDateRule';
 import type { TriggerType } from '@/components/workflows/WorkflowBuilder';
 import { getNaitivePipelineId, excludeNaitivePipelineDeals } from '@/utils/naitivePipelineExclusion';
 import { autoPopulateOutstandingItems, isActivePipeline, isFinalCreditItemsStage, isNdaNeedsListSentStage } from '@/utils/autoPopulateOutstandingItems';
@@ -656,7 +656,7 @@ export function useDealsDatabase() {
       console.error('Error creating deal:', err);
       toast({
         title: "Error",
-        description: isClosingDateError(err) ? CLOSING_DATE_REQUIRED_MESSAGE : "Failed to create deal",
+        description: closingDateErrorMessage(err) ?? "Failed to create deal",
         variant: "destructive",
       });
       return null;
@@ -883,12 +883,28 @@ export function useDealsDatabase() {
       if ((updates as any).keySignal !== undefined) (dbUpdates as any).key_signal = (updates as any).keySignal ?? '';
       if ((updates as any).productGapFlagged !== undefined) (dbUpdates as any).product_gap_flagged = (updates as any).productGapFlagged ?? '';
 
-      const { error } = await supabase
+      const save = supabase
         .from('deals')
         .update(dbUpdates)
         .eq('id', dealId);
+      // Turning Off Track lets the database clear the closing dates, so read back
+      // what was really stored.
+      const { data: stored, error } = updates.status === 'off-track'
+        ? await save.select('closing_date, projected_close_date, dashboard_closing_date').maybeSingle()
+        : { data: null, ...(await save) };
 
       if (error) throw error;
+
+      if (stored) {
+        setDeals(prev => prev.map(deal => deal.id === dealId
+          ? {
+              ...deal,
+              closingDate: stored.closing_date,
+              projectedCloseDate: stored.projected_close_date,
+              dashboardClosingDate: stored.dashboard_closing_date,
+            }
+          : deal));
+      }
 
       if (previousDeal?.dealClass === 'finserv') {
         window.dispatchEvent(new CustomEvent('finserv:deal-updated', {
@@ -1303,7 +1319,7 @@ export function useDealsDatabase() {
       console.error('Error updating deal:', err);
       toast({
         title: "Error",
-        description: isClosingDateError(err) ? CLOSING_DATE_REQUIRED_MESSAGE : "Failed to update deal",
+        description: closingDateErrorMessage(err) ?? "Failed to update deal",
         variant: "destructive",
       });
       return false;

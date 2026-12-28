@@ -3,7 +3,6 @@ import { z } from "zod";
 import { supabaseForUser, requireAuth, textResult, errorResult, withStageLabels, resolveStageInput } from "../supabase";
 import { writeDealStatusNote } from "../statusNotes";
 import { closingDateBlocksUpdate } from "../closingDateCheck";
-import { CLOSING_DATE_REQUIRED_MESSAGE } from "../../closingDateRule";
 import { dealOptionList, distressedFieldsIn, loadDealSettings, presentDealRow, saleTypeToStorage, validateDealOption } from "../dealFieldOptions";
 
 const ddDate = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "Use an ISO date (YYYY-MM-DD).");
@@ -24,7 +23,7 @@ export default defineTool({
     pipeline_id: z.string().uuid().optional().describe("Target pipeline UUID. Requires stage in the same call, resolved only against this pipeline's stages."),
     stage: z.string().trim().min(1).max(100).optional().describe("Stage id or the stage display label from the deal's pipeline; labels are resolved to the correct id."),
     value: z.number().nonnegative().optional().describe("Deal Size in dollars; called Total Claim on Distressed Debt deals (never used for their fee)."),
-    closing_date: z.string().nullable().optional().describe("ISO date, or null to clear. Required (and cannot be cleared) on Active Deals from Proposal Issued onwards, except paused/on hold and closed stages."),
+    closing_date: z.string().nullable().optional().describe("ISO date, or null to clear. Required (and cannot be cleared) on Active Deals from Proposal Issued onwards, except paused/on hold and closed stages. Off Track deals are exempt in every stage."),
     deal_owner: z.string().trim().max(200).optional(),
     manager: z.string().trim().max(200).optional(),
     narrative: z.string().max(20000).optional(),
@@ -85,9 +84,8 @@ export default defineTool({
     // Checked before any write: this call saves notes, types and links separately from the stage.
     if (input.stage !== undefined || input.closing_date !== undefined) {
       try {
-        if (await closingDateBlocksUpdate(sb, deal_id, { pipeline_id, stage: input.stage, closing_date: input.closing_date })) {
-          return errorResult(CLOSING_DATE_REQUIRED_MESSAGE);
-        }
+        const refused = await closingDateBlocksUpdate(sb, deal_id, { pipeline_id, stage: input.stage, closing_date: input.closing_date });
+        if (refused) return errorResult(refused);
       } catch (e) { return errorResult(e instanceof Error ? e.message : String(e)); }
     }
     // Deal Type: validated against the workspace list before anything is written, saved after the other checks pass.

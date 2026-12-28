@@ -33,6 +33,8 @@ import {
   type TransferDraft,
 } from './accountBreakdown';
 import { AccountBreakdownSection } from './AccountBreakdownSection';
+import { useOffTrackExclusion } from './useOffTrackExclusion';
+import { offTrackNote } from './offTrackExclusion';
 import { AccountWeekDialog, type AccountWeekView } from './AccountWeekDialog';
 import { TransferFormDialog, type TransferChangeKind, type TransferRequest } from './TransferFormDialog';
 import { TransfersList } from './TransfersList';
@@ -223,7 +225,7 @@ export function CashFlowManager({ readOnly = false }: { readOnly?: boolean } = {
   // so /insights "12-Week Cashflow Forecast" sees the same exact inputs as
   // the weekly grid here. Do not inline any equivalent — both surfaces must
   // call this composer for parity.
-  const combinedScheduledItems = useMemo(
+  const composedItems = useMemo(
     () =>
       composeCombinedScheduledItems({
         qbDerivedItems,
@@ -234,12 +236,22 @@ export function CashFlowManager({ readOnly = false }: { readOnly?: boolean } = {
       }),
     [qbDerivedItems, dealProjectedItems, scheduledItems, cashInDbItems, company?.id],
   );
+  // Off Track deals' upcoming fees are left out of every figure below (display only).
+  const {
+    items: combinedScheduledItems,
+    excludedDeals: offTrackExcluded,
+    excludedCashInIds,
+    error: offTrackError,
+  } = useOffTrackExclusion(company?.id, composedItems, cashInDbItems);
   const { rows: customRows, addRow: addCustomRow, removeRow: removeCustomRow } = useCustomCashFlowRows(company?.id);
   const [addCashInOpen, setAddCashInOpen] = useState(false);
   const [scheduledModalOpen, setScheduledModalOpen] = useState(false);
   const fileInputRef = useRef<HTMLInputElement>(null);
 
-  const sidebarDbItems = useMemo(() => toSidebarItems(), [toSidebarItems]);
+  const sidebarDbItems = useMemo(
+    () => toSidebarItems().filter((item) => !excludedCashInIds.has(item.id)),
+    [toSidebarItems, excludedCashInIds],
+  );
 
   // Master data — weekly is always derived from daily
   const [dailyData, setDailyData] = useState<DailyData>(() => {
@@ -889,8 +901,9 @@ export function CashFlowManager({ readOnly = false }: { readOnly?: boolean } = {
     const end = new Date(today);
     end.setDate(end.getDate() + 56);
     let total = 0;
-    for (const entry of scheduledItems || []) {
-      if (entry.flow_type !== 'cash_in') continue;
+    const savedIds = new Set((scheduledItems || []).map((e) => e.id));
+    for (const entry of combinedScheduledItems) {
+      if (!savedIds.has(entry.id) || entry.flow_type !== 'cash_in') continue;
       const occurrences = generateOccurrences(entry, today, end);
       const base = Number(entry.amount) || 0;
       const v = entry.frequency_config?.variance_pct;
@@ -899,7 +912,7 @@ export function CashFlowManager({ readOnly = false }: { readOnly?: boolean } = {
       }
     }
     return total;
-  }, [scheduledItems]);
+  }, [scheduledItems, combinedScheduledItems]);
 
   const availableYears = useMemo(() => getAvailableYears(rawDaily.dates), [rawDaily.dates]);
 
@@ -1635,6 +1648,18 @@ export function CashFlowManager({ readOnly = false }: { readOnly?: boolean } = {
           isImportLoading={isImportLoading}
         />
       ) : (
+        <>
+        {(offTrackExcluded.length > 0 || offTrackError) && (
+          <p
+            role="status"
+            data-testid="cashflow-off-track-note"
+            style={{ margin: '0 0 8px', fontSize: 12, opacity: 0.75 }}
+          >
+            {offTrackError
+              ? 'Off Track deals could not be checked, so their fees may still be included.'
+              : offTrackNote(offTrackExcluded)}
+          </p>
+        )}
         <WeeklyReportTab
           weeklyData={filteredWeekly}
           weeklyOverrides={weeklyOverrides}
@@ -1871,6 +1896,7 @@ export function CashFlowManager({ readOnly = false }: { readOnly?: boolean } = {
             return ok;
           }}
         />
+        </>
       )}
 
 

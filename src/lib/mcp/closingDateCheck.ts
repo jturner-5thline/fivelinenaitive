@@ -1,19 +1,20 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
-import { isClosingDateBlocked, type ClosingDatePipeline } from "../closingDateRule";
+import { closingDateBlockMessage, type ClosingDatePipeline } from "../closingDateRule";
 
 /**
- * Whether an update_deal call would break the closing-date rule. Reads only;
- * a deal the caller cannot see is left to the normal "not found" path.
+ * The closing-date rule's message when an update_deal call would break it, else
+ * null. Reads only; a deal the caller cannot see is left to the normal "not
+ * found" path.
  */
 export async function closingDateBlocksUpdate(
   sb: SupabaseClient,
   dealId: string,
   input: { pipeline_id?: string; stage?: string; closing_date?: string | null },
-): Promise<boolean> {
+): Promise<string | null> {
   const { data: deal, error } = await sb.from("deals")
-    .select("company_id, pipeline_id, stage, closing_date").eq("id", dealId).maybeSingle();
+    .select("company_id, pipeline_id, stage, status, closing_date").eq("id", dealId).maybeSingle();
   if (error) throw new Error(error.message);
-  if (!deal) return false;
+  if (!deal) return null;
   const { data: rows, error: pipelineError } = await sb.from("deal_pipelines")
     .select("id, is_default, stages, closing_date_required_from_stage").eq("company_id", deal.company_id);
   if (pipelineError) throw new Error(pipelineError.message);
@@ -29,9 +30,9 @@ export async function closingDateBlocksUpdate(
   const wanted = input.stage?.trim().toLowerCase();
   const stage = input.stage === undefined ? undefined
     : (target?.stages.find((s) => s.id === input.stage) ?? target?.stages.find((s) => s.label.trim().toLowerCase() === wanted))?.id ?? input.stage;
-  return isClosingDateBlocked(
+  return closingDateBlockMessage(
     pipelines,
-    { pipelineId: deal.pipeline_id, stage: deal.stage, closingDate: deal.closing_date },
+    { pipelineId: deal.pipeline_id, stage: deal.stage, status: deal.status, closingDate: deal.closing_date },
     { pipelineId: input.pipeline_id, stage, closingDate: input.closing_date },
   );
 }

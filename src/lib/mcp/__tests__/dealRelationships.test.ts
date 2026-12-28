@@ -2,7 +2,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 vi.mock("@lovable.dev/mcp-js", () => ({ defineTool: (tool: unknown) => tool }));
 vi.mock("../supabase", () => ({ supabaseForUser: vi.fn(), requireAuth: vi.fn(() => null), errorResult: (message: string) => ({ isError: true, message }), textResult: (data: unknown) => ({ data }), withStageLabels: vi.fn(async (_sb, rows) => rows), resolveStageInput: vi.fn() }));
 vi.mock("../statusNotes", () => ({ writeDealStatusNote: vi.fn() }));
-vi.mock("../closingDateCheck", () => ({ closingDateBlocksUpdate: vi.fn(async () => false) }));
+vi.mock("../closingDateCheck", () => ({ closingDateBlocksUpdate: vi.fn(async () => null) }));
 import link from "../tools/link-deal-contact";
 import unlink from "../tools/unlink-deal-contact";
 import addAlias from "../tools/add-deal-alias";

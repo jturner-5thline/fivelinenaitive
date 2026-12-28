@@ -67,7 +67,7 @@ function fmtDate(d: Date): string {
 }
 
 export const DEAL_PROJECTION_SELECT =
-  'id, company, value, stage, stage_entered_at, retainer_fee, milestone_fee, success_fee_percent, projected_close_date, contract_start_date, deal_class, dd_expected_price, dd_credit_bid';
+  'id, company, value, stage, stage_entered_at, retainer_fee, milestone_fee, success_fee_percent, projected_close_date, contract_start_date, deal_class, dd_expected_price, dd_credit_bid, status';
 
 export interface StageHistoryRow { deal_id: string; to_stage: string | null; to_stage_id: string | null; changed_at: string | null }
 

@@ -39,6 +39,9 @@ import { STATUS_CONFIG, type DealStatus, type DealStage } from '@/types/deal';
 import { useDealsContext } from '@/contexts/DealsContext';
 import { useInvalidateDealFreshness } from '@/hooks/useDealFreshness';
 import { PipelineContext } from '@/contexts/PipelineContext';
+import { usePipelines } from '@/hooks/usePipelines';
+import { ClosingDatePrompt } from './ClosingDatePrompt';
+import { closingDateBlockMessage, type ClosingDateState } from '@/lib/closingDateRule';
 import { DealStagesContext } from '@/contexts/DealStagesContext';
 
 export interface StatusChangeRequest {
@@ -93,6 +96,28 @@ function labelFor(status: DealStatus | null | undefined): string {
   return STATUS_CONFIG[status]?.label || status;
 }
 
+/**
+ * Works out whether this change needs a closing date. It loads pipelines itself
+ * because the gate is mounted outside the pipeline provider, and only does so
+ * for a deal that is leaving Off Track. `onRequirement` gets 'checking' while
+ * loading, the rule's message when a date is needed, else null.
+ */
+function LeaveOffTrackClosingDate({ before, patch, value, onChange, onRequirement }: {
+  before: ClosingDateState;
+  patch: ClosingDateState;
+  value: string | null;
+  onChange: (value: string | null) => void;
+  onRequirement: (message: string | null) => void;
+}) {
+  const { pipelines, isLoading } = usePipelines();
+  const message = isLoading ? null : closingDateBlockMessage(pipelines, before, patch);
+  useEffect(() => {
+    onRequirement(isLoading ? 'checking' : message);
+    return () => onRequirement(null);
+  }, [isLoading, message, onRequirement]);
+  return message ? <ClosingDatePrompt message={message} value={value} onChange={onChange} /> : null;
+}
+
 export function StatusChangeGateProvider({ children }: { children: ReactNode }) {
   const { updateDeal, getDealById } = useDealsContext();
   const invalidateFreshness = useInvalidateDealFreshness();
@@ -106,6 +131,8 @@ export function StatusChangeGateProvider({ children }: { children: ReactNode }) 
   const [stage, setStage] = useState<DealStage | ''>('');
   const [initialStage, setInitialStage] = useState<DealStage | ''>('');
   const [saving, setSaving] = useState(false);
+  const [closingDate, setClosingDate] = useState<string | null>(null);
+  const [dateRequirement, setDateRequirement] = useState<string | null>(null);
   const textareaRef = useRef<HTMLTextAreaElement | null>(null);
 
   const closeAndResolve = useCallback((committed: boolean) => {
@@ -117,6 +144,7 @@ export function StatusChangeGateProvider({ children }: { children: ReactNode }) 
     setStage('');
     setInitialStage('');
     setSaving(false);
+    setClosingDate(null);
   }, []);
 
   const request = useCallback<(req: StatusChangeRequest) => Promise<boolean>>(
@@ -129,6 +157,7 @@ export function StatusChangeGateProvider({ children }: { children: ReactNode }) 
       return new Promise<boolean>((resolve) => {
         setNote('');
         setSaving(false);
+        setClosingDate(null);
         const deal = getDealById(req.dealId);
         const currentStage = (deal?.stage as DealStage | undefined) || '';
         setStage(currentStage);
@@ -153,6 +182,7 @@ export function StatusChangeGateProvider({ children }: { children: ReactNode }) 
     if (!pending) return;
     const trimmed = note.trim();
     if (!trimmed) return;
+    if (dateRequirement && !closingDate) return;
     setSaving(true);
     try {
       // Single write: status + notes (+ stage if the user changed it).
@@ -166,7 +196,12 @@ export function StatusChangeGateProvider({ children }: { children: ReactNode }) 
       if (stage && stage !== initialStage) {
         payload.stage = stage;
       }
-      await updateDeal(pending.dealId, payload as any);
+      if (dateRequirement && closingDate) payload.closingDate = closingDate;
+      // A refused save explains itself; keep the dialog and the note open.
+      if ((await updateDeal(pending.dealId, payload as any)) === false) {
+        setSaving(false);
+        return;
+      }
       invalidateFreshness();
       // Mirror the cross-surface invalidations EditableDealStatusTag used
       // to do so the daily briefing / rundown reflect the change instantly.
@@ -187,7 +222,7 @@ export function StatusChangeGateProvider({ children }: { children: ReactNode }) 
       toast.error('Failed to update status', { description: err?.message });
       setSaving(false);
     }
-  }, [pending, note, stage, initialStage, updateDeal, invalidateFreshness, queryClient, closeAndResolve]);
+  }, [pending, note, stage, initialStage, closingDate, dateRequirement, updateDeal, invalidateFreshness, queryClient, closeAndResolve]);
 
   const handleCancel = useCallback(() => {
     if (saving) return;
@@ -262,11 +297,20 @@ export function StatusChangeGateProvider({ children }: { children: ReactNode }) 
               </Select>
             </div>
           )}
+          {pending?.currentStatus === 'off-track' && pendingDeal && (
+            <LeaveOffTrackClosingDate
+              before={{ ...pendingDeal, status: 'off-track' }}
+              patch={{ status: pending.nextStatus, stage: stage || undefined }}
+              value={closingDate}
+              onChange={setClosingDate}
+              onRequirement={setDateRequirement}
+            />
+          )}
           <DialogFooter>
             <Button variant="outline" onClick={handleCancel} disabled={saving}>
               Cancel
             </Button>
-            <Button onClick={handleSave} disabled={saving || !note.trim()}>
+            <Button onClick={handleSave} disabled={saving || !note.trim() || (!!dateRequirement && !closingDate)}>
               {saving && <Loader2 className="mr-2 h-3.5 w-3.5 animate-spin" />}
               Save status & note
             </Button>

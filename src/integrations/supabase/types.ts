@@ -12389,6 +12389,7 @@ export type Database = {
           is_default: boolean
           is_qa: boolean
           name: string
+          off_track_rules: boolean
           position: number
           stages: NonNullable<Json>
           updated_at: string
@@ -12402,6 +12403,7 @@ export type Database = {
           is_default?: boolean
           is_qa?: boolean
           name: string
+          off_track_rules?: boolean
           position?: number
           stages?: NonNullable<Json>
           updated_at?: string
@@ -12414,6 +12416,7 @@ export type Database = {
           is_default?: boolean
           is_qa?: boolean
           name?: string
+          off_track_rules?: boolean
           position?: number
           stages?: NonNullable<Json>
           updated_at?: string
@@ -33762,6 +33765,10 @@ export type Database = {
           fiscal_quarter: number
           fiscal_year: number
         }[]
+      }
+      deal_off_track_rules_apply: {
+        Args: { p_company_id: string; p_pipeline_id: string }
+        Returns: boolean
       }
       deal_referral_credit: {
         Args: {

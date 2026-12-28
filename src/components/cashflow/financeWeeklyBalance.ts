@@ -9,6 +9,7 @@ import { useQuickbooksDerivedCashFlows } from './useQuickbooksDerivedCashFlows';
 import { useDealCashflowOverrides } from './useDealCashflowOverrides';
 import { useDealProjectedCashFlows } from './useDealProjectedCashFlows';
 import { useCashInItems } from './useCashInItems';
+import { useOffTrackExclusion } from './useOffTrackExclusion';
 import type { ScheduledCashFlow } from './scheduledCashFlows';
 import type { WeeklyOverrides } from './types';
 import {
@@ -74,7 +75,7 @@ export function useFinanceWeeklyBalance(companyId: string | undefined): {
     };
   }, [companyId]);
 
-  const combinedScheduledItems = useMemo(
+  const composedItems = useMemo(
     () =>
       composeCombinedScheduledItems({
         qbDerivedItems,
@@ -85,6 +86,8 @@ export function useFinanceWeeklyBalance(companyId: string | undefined): {
       }),
     [qbDerivedItems, dealProjectedItems, scheduledItems, cashInDbItems, companyId],
   );
+  const { items: combinedScheduledItems, isLoading: offTrackLoading } =
+    useOffTrackExclusion(companyId, composedItems, cashInDbItems);
 
   const result = useMemo(
     () => buildFinanceWeeklyBalance({ combinedScheduledItems, weeklyOverrides }),
@@ -95,6 +98,6 @@ export function useFinanceWeeklyBalance(companyId: string | undefined): {
     result,
     combinedScheduledItems,
     weeklyOverrides,
-    isLoading: schedLoading || overridesLoading,
+    isLoading: schedLoading || overridesLoading || offTrackLoading,
   };
 }

@@ -9,6 +9,8 @@ import {
   type DealCashflowOverride,
   type StageHistoryRow,
 } from "../../../components/cashflow/dealProjections";
+import { excludeOffTrackFees } from "../../../components/cashflow/offTrackExclusion";
+import { fetchOffTrackContext } from "../../../components/cashflow/offTrackQuery";
 import { computeCashflowKpis } from "../../../components/cashflow/cashflowKpis";
 import type { ScheduledCashFlow } from "../../../components/cashflow/scheduledCashFlows";
 import type { WeeklyOverrides } from "../../../components/cashflow/types";
@@ -23,7 +25,7 @@ export default defineTool({
   name: "get_cashflow_metrics",
   title: "Get cash flow metrics (Finance headline widgets)",
   description:
-    "Returns the exact Finance > Cash Flow headline figures: Cash In, Cash Out, Net Change (current week through weeks_future), and Peak Cash / Low Cash with their week-ending dates (weeks_past through weeks_future). Uses the same calculation as the Finance page, including scheduled entries, deal fee projections, manual date/amount moves and weekly overrides. Defaults to the workspace's saved Finance window. Figures match the page with no Year/Quarter/Entity/Category filters applied. Set include_account_breakdown to also get by_account: the page's By bank account table (balance now from the synced QuickBooks accounts, projected week-end balances, planned transfers, total and difference from the combined forecast).",
+    "Returns the exact Finance > Cash Flow headline figures: Cash In, Cash Out, Net Change (current week through weeks_future), and Peak Cash / Low Cash with their week-ending dates (weeks_past through weeks_future). Uses the same calculation as the Finance page, including scheduled entries, deal fee projections, manual date/amount moves and weekly overrides. Like the page, it leaves out fees dated today or later for Off Track deals in Active Deals and names them in excluded_off_track. Defaults to the workspace's saved Finance window. Figures match the page with no Year/Quarter/Entity/Category filters applied. Set include_account_breakdown to also get by_account: the page's By bank account table (balance now from the synced QuickBooks accounts, projected week-end balances, planned transfers, total and difference from the combined forecast).",
   inputSchema: {
     weeks_future: z.number().int().min(0).max(104).optional().describe("Weeks after the current week. Defaults to the Finance page default."),
     weeks_past: z.number().int().min(0).max(104).optional().describe("Weeks before the current week used for Peak/Low Cash. Defaults to the Finance page default."),
@@ -100,13 +102,26 @@ export default defineTool({
     const weeklyOverrides: WeeklyOverrides =
       wo && typeof wo === "object" && !Array.isArray(wo) ? (wo as WeeklyOverrides) : {};
 
-    const combinedScheduledItems = composeCombinedScheduledItems({
+    const composedItems = composeCombinedScheduledItems({
       qbDerivedItems: [], // QuickBooks auto-derivation is disabled on the Finance page too.
       dealProjectedItems: buildDealProjectedCashFlows(deals, hist, overrides),
       scheduledItems: (schedRes.data ?? []) as unknown as ScheduledCashFlow[],
       cashInDbItems: (cashInRes.data ?? []) as unknown as CashInRowLike[],
       companyId,
     });
+    // "Today" is the real date even with as_of: past-dated entries always stay in.
+    let offTrack: ReturnType<typeof excludeOffTrackFees>;
+    try {
+      offTrack = excludeOffTrackFees(
+        composedItems,
+        await fetchOffTrackContext(sb, companyId),
+        (cashInRes.data ?? []) as unknown as CashInRowLike[],
+        new Date().toISOString().split("T")[0],
+      );
+    } catch (err) {
+      return errorResult(err instanceof Error ? err.message : "Off Track deals could not be checked.");
+    }
+    const combinedScheduledItems = offTrack.items;
     const { weeklyWithScheduled } = buildFinanceWeeklyBalance({ combinedScheduledItems, weeklyOverrides });
     const today = as_of ?? new Date().toISOString().split("T")[0];
     const k = computeCashflowKpis(weeklyWithScheduled, weeksFuture, weeksPast, today);
@@ -123,6 +138,7 @@ export default defineTool({
       low_cash: k.lowCash ? { amount: num(k.lowCash.value), week_ending: k.lowCash.weekEnding } : null,
       peak_low_range: { first_week_ending: k.visibleRangeStart, last_week_ending: k.visibleRangeEnd },
       filters_applied: "none (matches the page with no Year/Quarter/Entity/Category filters)",
+      ...(offTrack.excludedDeals.length ? { excluded_off_track: offTrack.excludedDeals } : {}),
     };
 
     let weekly: Array<Record<string, string | number>> | undefined;

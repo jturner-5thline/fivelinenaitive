@@ -27,6 +27,8 @@ import { useToast } from '@/hooks/use-toast';
 import { cn } from '@/lib/utils';
 import { usePipelineContext } from '@/contexts/PipelineContext';
 import { MoveToPipelineDialog } from './MoveToPipelineDialog';
+import { ClosingDatePrompt } from '@/components/deal/ClosingDatePrompt';
+import { closingDateBlockMessage } from '@/lib/closingDateRule';
 import {
   AlertDialog,
   AlertDialogAction,
@@ -188,7 +190,19 @@ export function DealEditDrawer({ deal, isOpen, onClose, onStatusChange }: DealEd
     }
   }, [deal, isOpen]);
 
+  // Set when the chosen status or stage needs a closing date the deal lacks
+  // (for example, taking it off Off Track).
+  const [closingDate, setClosingDate] = useState<string | null>(null);
+  useEffect(() => { setClosingDate(null); }, [deal?.id, isOpen]);
+  const closingDateMessage = isOpen
+    ? closingDateBlockMessage(pipelines, deal, { status: formData.status, stage: formData.stage })
+    : null;
+
   const handleSave = async () => {
+    if (closingDateMessage && !closingDate) {
+      toast({ title: closingDateMessage, variant: 'destructive' });
+      return;
+    }
     setIsSaving(true);
     try {
       const updates: Partial<Deal> = isFinServ
@@ -227,6 +241,8 @@ export function DealEditDrawer({ deal, isOpen, onClose, onStatusChange }: DealEd
             postSigningHours: formData.postSigningHours,
           };
       
+      if (closingDateMessage) updates.closingDate = closingDate;
+
       // Update deal without modifying referredBy (handled separately if needed)
       if ((await updateDeal(deal.id, updates)) === false) return;
       toast({
@@ -378,6 +394,10 @@ export function DealEditDrawer({ deal, isOpen, onClose, onStatusChange }: DealEd
                 </SelectContent>
               </Select>
             </div>
+
+            {closingDateMessage && (
+              <ClosingDatePrompt message={closingDateMessage} value={closingDate} onChange={setClosingDate} />
+            )}
 
             {/* Status Notes */}
             <div className="space-y-2">
