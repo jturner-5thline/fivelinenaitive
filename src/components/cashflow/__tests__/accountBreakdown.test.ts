@@ -87,7 +87,7 @@ const ITEMS = [
 ];
 
 const build = (items: ScheduledCashFlow[], transfers: AccountTransfer[] = [], banks = BANKS) => {
-  const { weeklyWithScheduled } = buildFinanceWeeklyBalance({ combinedScheduledItems: items, weeklyOverrides: {} });
+  const { weeklyWithScheduled } = buildFinanceWeeklyBalance({ combinedScheduledItems: items, weeklyOverrides: {}, todayISO: TODAY });
   const weeks = forwardWeeks(weeklyWithScheduled, 8, TODAY);
   return {
     weekly: weeklyWithScheduled,
@@ -185,8 +185,8 @@ describe('transfers', () => {
     const base = build(ITEMS);
     const moved = build(ITEMS, [transfer()]);
     const delta = (label: string) => endings(moved.breakdown, label).map((v, i) => v! - endings(base.breakdown, label)[i]!);
-    expect(delta('5LCA 2681')).toEqual([0, -10_000, -10_000, -10_000, -10_000]);
-    expect(delta('Operating Acc. 8630')).toEqual([0, 10_000, 10_000, 10_000, 10_000]);
+    expect(delta('5LCA 2681')).toEqual([0, -10_000, -10_000, -10_000, -10_000, -10_000, -10_000, -10_000, -10_000]);
+    expect(delta('Operating Acc. 8630')).toEqual([0, 10_000, 10_000, 10_000, 10_000, 10_000, 10_000, 10_000, 10_000]);
     expect(moved.breakdown.total).toEqual(base.breakdown.total);
     const kpi = (w: typeof moved.weekly) => computeCashflowKpis(w, 8, 1, TODAY);
     expect(kpi(moved.weekly).cashIn).toBe(kpi(base.weekly).cashIn);
@@ -203,7 +203,7 @@ describe('transfers', () => {
     const moved = build(ITEMS, [transfer({ to_account: '5LT 3965' })], banks).breakdown;
     expect(endings(moved, '5LCA 2681')[1]).toBe(endings(base, '5LCA 2681')[1]! - 10_000);
     const missing = row(moved, '5LT 3965');
-    expect(missing.weeks.map((w) => w.endingBalance)).toEqual([null, null, null, null, null]);
+    expect(missing.weeks.map((w) => w.endingBalance)).toEqual([null, null, null, null, null, null, null, null, null]);
     expect(missing.weeks[1].movements).toEqual([expect.objectContaining({ amount: 10_000, kind: 'transfer_in' })]);
   });
 
@@ -216,15 +216,15 @@ describe('transfers', () => {
 
   it('repeats a recurring transfer every week', () => {
     const { breakdown } = build(ITEMS, [weekly]);
-    expect(row(breakdown, '5LCA 2681').weeks.map((w) => w.netTransfers)).toEqual([-500, -500, -500, -500, -500]);
-    expect(row(breakdown, 'Operating Acc. 8630').weeks.map((w) => w.netTransfers)).toEqual([500, 500, 500, 500, 500]);
+    expect(row(breakdown, '5LCA 2681').weeks.map((w) => w.netTransfers)).toEqual([-500, -500, -500, -500, -500, -500, -500, -500, -500]);
+    expect(row(breakdown, 'Operating Acc. 8630').weeks.map((w) => w.netTransfers)).toEqual([500, 500, 500, 500, 500, 500, 500, 500, 500]);
   });
 
   it('removes a deleted occurrence from both accounts', () => {
     const edited = { ...weekly, frequency_config: withOccurrenceDeleted(weekly, '2027-01-06') };
     const { breakdown } = build(ITEMS, [edited]);
-    expect(row(breakdown, '5LCA 2681').weeks.map((w) => w.netTransfers)).toEqual([-500, 0, -500, -500, -500]);
-    expect(row(breakdown, 'Operating Acc. 8630').weeks.map((w) => w.netTransfers)).toEqual([500, 0, 500, 500, 500]);
+    expect(row(breakdown, '5LCA 2681').weeks.map((w) => w.netTransfers)).toEqual([-500, 0, -500, -500, -500, -500, -500, -500, -500]);
+    expect(row(breakdown, 'Operating Acc. 8630').weeks.map((w) => w.netTransfers)).toEqual([500, 0, 500, 500, 500, 500, 500, 500, 500]);
   });
 
   it('changes the date and amount of one occurrence only', () => {
@@ -233,7 +233,7 @@ describe('transfers', () => {
       frequency_config: withOccurrenceChange(weekly, { date: '2027-01-06', originalDate: '2027-01-06' }, { date: '2027-01-14', amount: 900 }),
     };
     const { breakdown } = build(ITEMS, [edited]);
-    expect(row(breakdown, '5LCA 2681').weeks.map((w) => w.netTransfers)).toEqual([-500, 0, -1_400, -500, -500]);
+    expect(row(breakdown, '5LCA 2681').weeks.map((w) => w.netTransfers)).toEqual([-500, 0, -1_400, -500, -500, -500, -500, -500, -500]);
   });
 });
 
@@ -247,11 +247,11 @@ describe('projected balances', () => {
     const { breakdown, weeks } = build(items);
     const counted = breakdown.rows.flatMap((r) => r.weeks.flatMap((w) => w.movements.map((m) => `${m.sourceId}@${m.date}`)));
     const last = weeks[weeks.length - 1].weekEnding;
-    expect(last).toBe('2027-01-29');
+    expect(last).toBe('2027-02-26');
     expect(counted.sort()).toEqual(
-      ['payroll@2027-01-05', 'finserv@2027-01-12', 'later@2027-01-29', 'rent@2026-12-29', 'rent@2027-01-05', 'rent@2027-01-12', 'rent@2027-01-19', 'rent@2027-01-26'].sort(),
+      ['payroll@2027-01-05', 'finserv@2027-01-12', 'later@2027-01-29', 'rent@2026-12-29', 'rent@2027-01-05', 'rent@2027-01-12', 'rent@2027-01-19', 'rent@2027-01-26', 'rent@2027-02-02', 'rent@2027-02-09', 'rent@2027-02-16', 'rent@2027-02-23'].sort(),
     );
-    expect(endings(breakdown, 'Operating Acc. 8630')).toEqual([4_800, 600, 400, 200, 0]);
+    expect(endings(breakdown, 'Operating Acc. 8630')).toEqual([4_800, 600, 400, 200, 0, -200, -400, -600, -800]);
   });
 
   it('keeps items on an account that is not in QuickBooks', () => {

@@ -45,6 +45,7 @@ import { mergeScheduledIntoWeekly, ACCOUNT_OPTIONS, resolveCategoryToGridRow, DE
 import { WEEKLY_HISTORICAL_SEED, LAST_HISTORICAL_WEEK_ENDING } from './weeklyHistoricalSeed';
 import { computeCashflowKpis } from './cashflowKpis';
 import { buildFinanceWeeklyBalance, composeCombinedScheduledItems, stripCashInFeeSuffix } from './financeWeeklyBalance';
+import { clampWeeksFuture } from './financeWeeklyBalanceCore';
 import { computeFacilityWeekStates, totalAvailableLocForWeek } from './creditFacilities';
 import { useCompany } from '@/hooks/useCompany';
 import { supabase } from '@/integrations/supabase/client';
@@ -677,7 +678,7 @@ export function CashFlowManager({ readOnly = false }: { readOnly?: boolean } = {
         const n = typeof raw === 'number' ? raw : Number(raw);
         if (!Number.isFinite(n)) continue;
         if ((row as any).key === 'cashflow.default_weeks_past') setWeeksPast(n);
-        if ((row as any).key === 'cashflow.default_weeks_future') setWeeksFuture(n);
+        if ((row as any).key === 'cashflow.default_weeks_future') setWeeksFuture(clampWeeksFuture(n));
       }
     })();
   }, []);
@@ -1715,7 +1716,7 @@ export function CashFlowManager({ readOnly = false }: { readOnly?: boolean } = {
             />
           )}
           weeksFuture={weeksFuture}
-          onWeeksFutureChange={setWeeksFuture}
+          onWeeksFutureChange={n => setWeeksFuture(clampWeeksFuture(n))}
           weeksPast={weeksPast}
           onWeeksPastChange={setWeeksPast}
           peakCash={peakCash}

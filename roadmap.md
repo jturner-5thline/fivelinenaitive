@@ -1,5 +1,8 @@
 # Roadmap
 
+## Cash Flow forward range
+- [x] Restore the selected Weeks Future range up to 12 weeks and generate missing future weeks. All 53 Cash Flow/connector tests pass, including horizon, existing-week parity and range interaction regressions; automatic build OK. Signed-in preview checks at 1280×1800 and 390×844 verify 0/3/8/12 weeks and the cap; original Beginning Cash, Net Change and Ending Cash cells match. No financial records changed; published site unchecked. New/updated tests lint clean; existing production-file lint failures match the original versions.
+
 ## Cash Flow by bank account and transfers
 - [x] By bank account table, category default accounts, one-record planned transfers, connector include_account_breakdown (0.12.0). Combined weekly figures identical before and after on live data; 17 scheduled cash-in rows moved to 5LFS 0661 / 5LCA 2681.
 - [ ] Saving a real transfer in the preview was not exercised (saves were intercepted to protect live finance data).

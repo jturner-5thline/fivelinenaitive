@@ -8,6 +8,7 @@ import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/u
 import { useGridWheelPassthrough } from './useGridWheelPassthrough';
 import { ACCOUNT_OPTIONS, gridRowToCanonicalCategory } from './scheduledCashFlows';
 import { defaultAccountForCategory } from './accountBreakdown';
+import { clampWeeksFuture, MAX_WEEKS_FUTURE } from './financeWeeklyBalanceCore';
 import { useCellComments, cellCommentKey } from './cellComments/useCellComments';
 import { CellCommentMenu } from './cellComments/CellCommentMenu';
 import { CellCommentPopover } from './cellComments/CellCommentPopover';
@@ -325,11 +326,11 @@ export const WeeklyReportTab = memo(function WeeklyReportTab({
     if (weeksPastProp === undefined) setWeeksPastLocal(clamped);
   }, [onWeeksPastChange, weeksPastProp]);
   const [weeksFutureLocal, setWeeksFutureLocal] = useState(() =>
-    Math.max(0, Math.min(Math.max(0, totalWeeks - effectiveCurrentIndex - 1), 12)),
+    clampWeeksFuture(Math.max(0, totalWeeks - effectiveCurrentIndex - 1)),
   );
-  const weeksFuture = weeksFutureProp ?? weeksFutureLocal;
+  const weeksFuture = clampWeeksFuture(weeksFutureProp ?? weeksFutureLocal);
   const setWeeksFuture = useCallback((n: number) => {
-    const clamped = Math.max(0, n);
+    const clamped = clampWeeksFuture(n);
     if (onWeeksFutureChange) onWeeksFutureChange(clamped);
     if (weeksFutureProp === undefined) setWeeksFutureLocal(clamped);
   }, [onWeeksFutureChange, weeksFutureProp]);
@@ -949,6 +950,8 @@ export const WeeklyReportTab = memo(function WeeklyReportTab({
               value={weeksFuture}
               onChange={e => setWeeksFuture(Math.max(0, parseInt(e.target.value) || 0))}
               min={0}
+              max={MAX_WEEKS_FUTURE}
+              aria-label="Weeks Future"
             />
             <span className="cf-range-label">
               Showing {visibleWeeks.length} of {totalWeeks} weeks

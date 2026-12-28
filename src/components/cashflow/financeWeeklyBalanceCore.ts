@@ -38,9 +38,18 @@ function fmtISO(d: Date): string {
 /** Default horizon used by Finance (extended further if scheduled entries reach beyond). */
 const DEFAULT_HORIZON_END = '2026-12-25';
 
+export const MAX_WEEKS_FUTURE = 12;
+
+/** Finance's display range: current week stays visible, plus 0–12 future weeks. */
+export function clampWeeksFuture(value: number): number {
+  return Number.isFinite(value) ? Math.min(MAX_WEEKS_FUTURE, Math.max(0, Math.trunc(value))) : 0;
+}
+
 export interface FinanceWeeklyBalanceInputs {
   combinedScheduledItems: ScheduledCashFlow[];
   weeklyOverrides: WeeklyOverrides;
+  /** Injectable calendar anchor for deterministic horizon tests. */
+  todayISO?: string;
 }
 
 export interface FinanceWeeklyBalanceResult {
@@ -118,9 +127,12 @@ export function buildFinanceWeeklyBalance(
   }
   void lastHistoricalAddl;
 
-  // 2) Determine the forward horizon (default ≥ 2026-12-25, extended by any
-  //    scheduled occurrence beyond).
+  // 2) Keep the existing horizon and extend it through 12 weeks after the
+  //    current Friday-ending week, even when there are no later scheduled items.
   let horizonEnd = parseISO(DEFAULT_HORIZON_END);
+  const rollingEnd = parseISO(inputs.todayISO ?? new Date().toISOString().split('T')[0]);
+  rollingEnd.setDate(rollingEnd.getDate() + (5 - rollingEnd.getDay() + 7) % 7 + MAX_WEEKS_FUTURE * 7);
+  if (rollingEnd > horizonEnd) horizonEnd = rollingEnd;
   for (const e of combinedScheduledItems || []) {
     const candidates = [
       e.frequency_config?.one_time_date,

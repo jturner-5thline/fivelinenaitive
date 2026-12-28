@@ -17207,6 +17207,7 @@ function fmtISO(d) {
   return `${y}-${m}-${day}`;
 }
 var DEFAULT_HORIZON_END = "2026-12-25";
+var MAX_WEEKS_FUTURE = 12;
 function buildFinanceWeeklyBalance(inputs) {
   const { combinedScheduledItems, weeklyOverrides } = inputs;
   const rawWeekly = {};
@@ -17246,6 +17247,9 @@ function buildFinanceWeeklyBalance(inputs) {
   }
   void lastHistoricalAddl;
   let horizonEnd = parseISO(DEFAULT_HORIZON_END);
+  const rollingEnd = parseISO(inputs.todayISO ?? (/* @__PURE__ */ new Date()).toISOString().split("T")[0]);
+  rollingEnd.setDate(rollingEnd.getDate() + (5 - rollingEnd.getDay() + 7) % 7 + MAX_WEEKS_FUTURE * 7);
+  if (rollingEnd > horizonEnd) horizonEnd = rollingEnd;
   for (const e of combinedScheduledItems || []) {
     const candidates = [
       e.frequency_config?.one_time_date,
