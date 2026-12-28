@@ -3134,9 +3134,9 @@ var upsert_lender_performance_default = defineTool39({
       const r = data ?? {};
       results.push({ lender_id: s2.lender_id, ok: true, action: r.action, score_id: r.score_id, history_id: r.history_id });
     }
-    const failed = results.filter((r) => !r.ok).length;
-    if (failed === results.length) return errorResult(`All ${failed} writes failed: ${results.map((r) => r.error).join("; ")}`);
-    return textResult({ results, written: results.length - failed, failed }, { written: results.length - failed, failed });
+    const failed2 = results.filter((r) => !r.ok).length;
+    if (failed2 === results.length) return errorResult(`All ${failed2} writes failed: ${results.map((r) => r.error).join("; ")}`);
+    return textResult({ results, written: results.length - failed2, failed: failed2 }, { written: results.length - failed2, failed: failed2 });
   }
 });
 
@@ -5643,9 +5643,9 @@ async function salesBdTiles(sb, userId, companyId, periods, opts) {
   const incomplete = [];
   const out = windows.map((w, i) => {
     const TZ2 = `Period boundaries are ${w.p.start} 00:00:00 \u2192 ${w.p.end} 23:59:59 ${SALES_BD_TZ} (the dashboard uses the viewer's browser time zone).`;
-    const failed = [];
+    const failed2 = [];
     const notComputed = (key, reason) => {
-      failed.push({ key, reason });
+      failed2.push({ key, reason });
       return { value: null, no_data_reason: `not_computed: ${reason}` };
     };
     const tiles = [];
@@ -5764,9 +5764,9 @@ async function salesBdTiles(sb, userId, companyId, periods, opts) {
         no_data_reason: "not_yet_exposed: this tile's calculation lives only in the browser hook and has not been shared with the connector; use list_referral_partners or the dashboard."
       });
     }
-    if (failed.length) {
-      const reasons = [...new Set(failed.map((f) => f.reason))];
-      incomplete.push({ period: w.p.period, tiles: failed.map((f) => f.key), reason: reasons.join("; ") });
+    if (failed2.length) {
+      const reasons = [...new Set(failed2.map((f) => f.reason))];
+      incomplete.push({ period: w.p.period, tiles: failed2.map((f) => f.key), reason: reasons.join("; ") });
     }
     return { period: w.p.period, start: w.p.start, end: w.p.end, tiles };
   });
@@ -8160,6 +8160,24 @@ function resolveDealStatus(input) {
 // src/lib/deals/lifecycleFollowUpCore.ts
 init_define_import_meta_env();
 var FIFTH_LINE_COMPANY_ID = "44556c46-9127-4b12-b14e-d6fee784afcf";
+var AUTO_DESCRIPTION = "Auto-created follow-up after deal moved to";
+var TASK_COLUMNS = "id, title, description, due_date, assigned_to, company_id";
+var UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+var normalizeName = (value) => value.normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/\s+/g, " ").trim().toLowerCase();
+async function resolveDealOwnerUserId(supabase, owner, companyId) {
+  const wanted = normalizeName(owner ?? "");
+  if (!wanted) return null;
+  const { data: members, error } = await supabase.from("company_members").select("user_id").eq("company_id", companyId);
+  if (error) throw new Error(error.message);
+  const ids = (members ?? []).map((m) => m.user_id);
+  if (UUID.test(wanted)) return ids.find((id) => id.toLowerCase() === wanted) ?? null;
+  const { data: profiles, error: profileError } = await supabase.from("profiles").select("user_id, display_name, full_name, first_name, last_name, email").in("user_id", ids);
+  if (profileError) throw new Error(profileError.message);
+  const matches = new Set(
+    (profiles ?? []).filter((p) => [p.display_name, p.full_name, [p.first_name, p.last_name].filter(Boolean).join(" "), p.email].some((name) => name && normalizeName(name) === wanted)).map((p) => p.user_id)
+  );
+  return matches.size === 1 ? [...matches][0] : null;
+}
 async function isInDevelopmentPipeline(supabase, pipelineId) {
   if (!pipelineId) return false;
   const { data } = await supabase.from("deal_pipelines").select("name").eq("id", pipelineId).maybeSingle();
@@ -8173,8 +8191,13 @@ function detectTrigger(args) {
   if (nextStatus === "on-hold" && previousStatus !== "on-hold") return "on-hold";
   return null;
 }
+function failed(message) {
+  console.error("[lifecycleFollowUp] follow-up task failed:", message);
+  return { action: "failed", error: message };
+}
 async function runLifecycleFollowUp(supabase, params) {
-  if (params.companyId !== FIFTH_LINE_COMPANY_ID) return;
+  const companyId = params.companyId;
+  if (companyId !== FIFTH_LINE_COMPANY_ID) return null;
   const pipelineChanged = params.nextPipelineId !== void 0 && params.nextPipelineId !== params.previousPipelineId;
   const [wasInDev, isInDev] = await Promise.all([
     isInDevelopmentPipeline(supabase, params.previousPipelineId),
@@ -8186,39 +8209,334 @@ async function runLifecycleFollowUp(supabase, params) {
     wasInDev,
     isInDev
   });
-  if (!trigger) return;
+  if (!trigger) return null;
   const offsetDays = trigger === "on-hold" ? 30 : 60;
-  const dueDate = new Date(Date.now() + offsetDays * 24 * 60 * 60 * 1e3).toISOString();
-  const assignee = params.managerUserId || params.currentUserId;
+  const dueDate = new Date(Date.now() + offsetDays * 24 * 60 * 60 * 1e3).toISOString().slice(0, 10);
   const dealId = params.dealId;
-  await Promise.all([
-    supabase.from("flex_info_notifications").update({ status: "dismissed" }).eq("deal_id", dealId).in("status", ["pending", "read"]),
-    supabase.from("notification_instances").update({ read_at: (/* @__PURE__ */ new Date()).toISOString() }).eq("recipient_user_id", params.currentUserId).is("read_at", null).contains("context", { deal_id: dealId })
-  ]).catch((e) => console.error("[lifecycleFollowUp] notification clear failed", e));
   try {
-    await supabase.from("tasks").update({ due_date: null }).eq("deal_id", dealId).neq("status", "completed");
+    const results = await Promise.all([
+      supabase.from("flex_info_notifications").update({ status: "dismissed" }).eq("deal_id", dealId).in("status", ["pending", "read"]),
+      supabase.from("notification_instances").update({ read_at: (/* @__PURE__ */ new Date()).toISOString() }).eq("recipient_user_id", params.currentUserId).is("read_at", null).contains("context", { deal_id: dealId })
+    ]);
+    for (const { error } of results) if (error) console.error("[lifecycleFollowUp] notification clear failed", error.message);
   } catch (e) {
-    console.error("[lifecycleFollowUp] clear task due dates failed", e);
+    console.error("[lifecycleFollowUp] notification clear failed", e);
   }
   try {
     const title = `Follow Up on ${params.dealName || "Deal"}`;
-    const { data: existing } = await supabase.from("tasks").select("id").eq("deal_id", dealId).eq("title", title).neq("status", "completed").limit(1).maybeSingle();
-    if (existing?.id) {
-      await supabase.from("tasks").update({ due_date: dueDate, assigned_to: assignee }).eq("id", existing.id);
-    } else {
-      await supabase.from("tasks").insert({
-        title,
-        description: `Auto-created follow-up after deal moved to ${trigger === "on-hold" ? "On Hold" : trigger === "archived" ? "Archived" : "In Development"}.`,
-        assigned_to: assignee,
-        assigned_by: params.currentUserId,
-        due_date: dueDate,
-        status: "not_started",
-        deal_id: dealId,
-        company_id: params.companyId
+    const { data: open, error: lookupError } = await supabase.from("tasks").select("id, title, description").eq("deal_id", dealId).is("archived_at", null).not("status", "in", "(completed,complete)").order("created_at").order("id");
+    if (lookupError) return failed(lookupError.message);
+    const existing = (open ?? []).find((task) => normalizeName(task.title ?? "") === normalizeName(title) || (task.description ?? "").startsWith(AUTO_DESCRIPTION));
+    let clear = supabase.from("tasks").update({ due_date: null }).eq("deal_id", dealId).neq("status", "completed");
+    if (existing) clear = clear.neq("id", existing.id);
+    const { error: clearError } = await clear;
+    if (clearError) console.error("[lifecycleFollowUp] clear task due dates failed", clearError.message);
+    let ownerId = null;
+    try {
+      ownerId = await resolveDealOwnerUserId(supabase, params.dealOwner, companyId);
+    } catch (e) {
+      console.error("[lifecycleFollowUp] deal owner lookup failed", e);
+    }
+    const { data, error } = existing ? await supabase.from("tasks").update({ due_date: dueDate, ...ownerId ? { assigned_to: ownerId } : {} }).eq("id", existing.id).select(TASK_COLUMNS).single() : await supabase.from("tasks").insert({
+      title,
+      description: `${AUTO_DESCRIPTION} ${trigger === "on-hold" ? "On Hold" : trigger === "archived" ? "Archived" : "In Development"}.`,
+      assigned_to: ownerId ?? params.currentUserId,
+      assigned_by: params.currentUserId,
+      due_date: dueDate,
+      status: "not_started",
+      deal_id: dealId,
+      company_id: companyId
+    }).select(TASK_COLUMNS).single();
+    if (error || !data) return failed(error?.message ?? "The task was not saved.");
+    return { action: existing ? "updated" : "created", task: data, ownerMatched: !!ownerId };
+  } catch (e) {
+    return failed(e instanceof Error ? e.message : String(e));
+  }
+}
+
+// src/lib/mcp/asanaTaskSync.ts
+init_define_import_meta_env();
+
+// src/lib/asana/taskSyncCore.ts
+init_define_import_meta_env();
+async function logSyncAttempt(sb, entry) {
+  try {
+    const user = entry.triggered_by ? { id: entry.triggered_by } : (await sb.auth.getUser()).data.user;
+    await sb.from("asana_sync_log").insert({
+      task_id: entry.task_id || null,
+      asana_task_gid: entry.asana_task_gid || null,
+      action: entry.action,
+      success: entry.success,
+      error_message: entry.error_message || null,
+      payload: entry.payload ? entry.payload : null,
+      company_id: entry.company_id || null,
+      triggered_by: user?.id || null,
+      http_status: entry.http_status ?? null,
+      response_body: entry.response_body ? entry.response_body : null,
+      attempt_number: entry.attempt_number ?? 1
+    });
+  } catch (e) {
+    console.warn("[AsanaSync] Failed to write sync log:", e);
+  }
+}
+async function ensureAsanaWebhookForProject(sb, integrationId, projectGid, supabaseUrl) {
+  try {
+    const { data: existing } = await sb.from("asana_webhooks").select("id, is_active, asana_webhook_gid").eq("integration_id", integrationId).eq("asana_project_gid", projectGid).maybeSingle();
+    if (existing?.is_active && existing.asana_webhook_gid) {
+      const { data: verification } = await sb.functions.invoke("asana-proxy", {
+        body: {
+          action: "get_webhook",
+          integration_id: integrationId,
+          webhook_gid: existing.asana_webhook_gid
+        }
       });
+      if (verification?.success && verification.webhook?.active !== false) return;
+      console.warn(
+        `[AsanaSync] Webhook ${existing.asana_webhook_gid} is stale; registering a replacement for project ${projectGid}`
+      );
+      await sb.from("asana_webhooks").update({ is_active: false, asana_webhook_gid: null }).eq("id", existing.id);
+    }
+    if (!supabaseUrl) {
+      console.warn("[AsanaSync] Backend URL missing; cannot auto-register webhook");
+      return;
+    }
+    const targetUrl = `${supabaseUrl}/functions/v1/asana-webhook?integration_id=${integrationId}&project_gid=${projectGid}`;
+    await sb.from("asana_webhooks").upsert(
+      {
+        integration_id: integrationId,
+        asana_project_gid: projectGid,
+        target_url: targetUrl,
+        is_active: true
+      },
+      { onConflict: "integration_id,asana_project_gid" }
+    );
+    const { data } = await sb.functions.invoke("asana-proxy", {
+      body: {
+        action: "register_webhook",
+        integration_id: integrationId,
+        project_gid: projectGid,
+        target_url: targetUrl
+      }
+    });
+    if (data?.success && data.webhook?.gid) {
+      await sb.from("asana_webhooks").update({ asana_webhook_gid: data.webhook.gid, is_active: true }).eq("integration_id", integrationId).eq("asana_project_gid", projectGid);
+      console.log(`[AsanaSync] Auto-registered webhook for project ${projectGid}`);
+    } else {
+      console.warn(`[AsanaSync] Auto-register webhook failed for project ${projectGid}`, data);
     }
   } catch (e) {
-    console.error("[lifecycleFollowUp] create follow-up task failed", e);
+    console.warn("[AsanaSync] ensureAsanaWebhookForProject error:", e);
+  }
+}
+async function getAsanaSyncContext(sb, companyId) {
+  if (!companyId) {
+    console.warn("[AsanaSync] No companyId provided, skipping sync");
+    return null;
+  }
+  const { data: integration, error: intError } = await sb.from("integrations").select("id, config").eq("type", "asana").eq("status", "connected").eq("company_id", companyId).limit(1).maybeSingle();
+  if (intError) {
+    console.error("[AsanaSync] Integration lookup error:", intError);
+    return null;
+  }
+  if (!integration) {
+    console.warn("[AsanaSync] No connected Asana integration found for company:", companyId);
+    return null;
+  }
+  console.log("[AsanaSync] Found integration:", integration.id);
+  const { data: syncConfig } = await sb.from("asana_sync_config").select("id, sync_on_task_create").eq("integration_id", integration.id).maybeSingle();
+  if (!syncConfig?.sync_on_task_create) {
+    console.warn("[AsanaSync] sync_on_task_create is disabled or no sync config found");
+    return null;
+  }
+  const config = integration.config;
+  const workspaceGid = config?.workspace_gid;
+  if (!workspaceGid) return null;
+  const { data: projectFilter } = await sb.from("asana_project_filters").select("asana_project_gid, asana_section_gid").eq("sync_config_id", syncConfig.id).eq("is_enabled", true).limit(1).maybeSingle();
+  const sectionGid = projectFilter?.asana_section_gid || null;
+  return {
+    integrationId: integration.id,
+    workspaceGid,
+    projectGid: projectFilter?.asana_project_gid || null,
+    sectionGid,
+    companyId
+  };
+}
+async function findAsanaUserByEmail(sb, integrationId, workspaceGid, email) {
+  try {
+    const { data } = await sb.functions.invoke("asana-proxy", {
+      body: {
+        action: "workspace_users",
+        integration_id: integrationId,
+        workspace_gid: workspaceGid
+      }
+    });
+    if (!data?.success || !Array.isArray(data.users)) return null;
+    const match = data.users.find(
+      (u) => u.email?.toLowerCase() === email.toLowerCase()
+    );
+    return match?.gid || null;
+  } catch (e) {
+    console.error("Asana user lookup failed:", e);
+    return null;
+  }
+}
+async function syncTaskToAsana(sb, ctx, task, options = {}) {
+  try {
+    let assigneeGid = null;
+    if (task.assignee_email) {
+      assigneeGid = await findAsanaUserByEmail(
+        sb,
+        ctx.integrationId,
+        ctx.workspaceGid,
+        task.assignee_email
+      );
+    }
+    const taskData = {
+      name: task.title,
+      notes: task.description || ""
+    };
+    if (task.due_date) {
+      taskData.due_on = task.due_date.substring(0, 10);
+    }
+    if (assigneeGid) {
+      taskData.assignee = assigneeGid;
+    }
+    taskData.workspace = ctx.workspaceGid;
+    if (ctx.projectGid && ctx.sectionGid) {
+      taskData.memberships = [{ project: ctx.projectGid, section: ctx.sectionGid }];
+    } else if (ctx.projectGid) {
+      console.warn("[AsanaSync] Warning: No section configured for project, task will be placed in default section");
+      taskData.projects = [ctx.projectGid];
+    }
+    console.log("[AsanaSync] Creating Asana task with payload:", JSON.stringify(taskData));
+    let attempt = 0;
+    let lastError = null;
+    let lastStatus = null;
+    let lastBody = null;
+    let asanaGid = null;
+    const MAX_ATTEMPTS = 3;
+    while (attempt < MAX_ATTEMPTS) {
+      attempt += 1;
+      const { data, error: invokeError } = await sb.functions.invoke("asana-proxy", {
+        body: {
+          action: "create_task",
+          triggered_by: options.userId,
+          integration_id: ctx.integrationId,
+          task_data: taskData
+        }
+      });
+      lastStatus = data?.http_status ?? null;
+      lastBody = data?.response_body ?? null;
+      if (data?.success && data.task?.gid) {
+        asanaGid = data.task.gid;
+        await logSyncAttempt(sb, {
+          task_id: task.id,
+          asana_task_gid: asanaGid,
+          action: "create_task",
+          triggered_by: options.userId,
+          success: true,
+          payload: taskData,
+          company_id: ctx.companyId || null,
+          http_status: lastStatus,
+          response_body: lastBody,
+          attempt_number: attempt
+        });
+        break;
+      }
+      lastError = data?.error || invokeError?.message || "Asana proxy returned no task gid";
+      console.error(`[AsanaSync] create_task attempt ${attempt} failed status=${lastStatus} err=${lastError}`);
+      await logSyncAttempt(sb, {
+        task_id: task.id,
+        action: "create_task",
+        triggered_by: options.userId,
+        success: false,
+        error_message: lastError,
+        payload: taskData,
+        company_id: ctx.companyId || null,
+        http_status: lastStatus,
+        response_body: lastBody,
+        attempt_number: attempt
+      });
+      const transient = lastStatus === 429 || lastStatus !== null && lastStatus >= 500;
+      if (!transient || attempt >= MAX_ATTEMPTS) break;
+      await new Promise((r) => setTimeout(r, 500 * Math.pow(2, attempt - 1)));
+    }
+    if (!asanaGid) {
+      await sb.from("tasks").update({
+        asana_sync_status: "failed",
+        asana_sync_error: lastError,
+        asana_sync_attempts: attempt
+      }).eq("id", task.id);
+      return null;
+    }
+    await sb.from("tasks").update({
+      asana_task_gid: asanaGid,
+      asana_sync_status: "synced",
+      asana_sync_error: null,
+      asana_synced_at: (/* @__PURE__ */ new Date()).toISOString(),
+      asana_sync_attempts: attempt
+    }).eq("id", task.id);
+    try {
+      const projectGids = /* @__PURE__ */ new Set();
+      if (ctx.projectGid) projectGids.add(ctx.projectGid);
+      const createdTask = lastBody?.data;
+      const memberships = createdTask?.memberships || [];
+      for (const m of memberships) {
+        if (m?.project?.gid) projectGids.add(m.project.gid);
+      }
+      const registrations = [...projectGids].map(
+        (gid) => ensureAsanaWebhookForProject(sb, ctx.integrationId, gid, options.supabaseUrl)
+      );
+      if (options.awaitWebhooks) await Promise.all(registrations);
+    } catch (e) {
+      console.warn("[AsanaSync] webhook coverage step failed:", e);
+    }
+    return asanaGid;
+  } catch (e) {
+    console.error("Asana task sync failed:", e);
+    const msg = e instanceof Error ? e.message : String(e);
+    await logSyncAttempt(sb, {
+      task_id: task.id,
+      action: "create_task",
+      triggered_by: options.userId,
+      success: false,
+      error_message: msg,
+      company_id: ctx.companyId || null
+    });
+    await sb.from("tasks").update({ asana_sync_status: "failed", asana_sync_error: msg }).eq("id", task.id);
+    return null;
+  }
+}
+
+// src/lib/mcp/asanaTaskSync.ts
+function backendUrl() {
+  const runtime = globalThis;
+  const env = (key) => runtime.Deno?.env?.get?.(key) ?? runtime.process?.env?.[key];
+  return env("SUPABASE_URL") ?? env("VITE_SUPABASE_URL") ?? null;
+}
+async function sendCreatedTaskToAsana(sb, task, userId) {
+  try {
+    const ctx = await getAsanaSyncContext(sb, task.company_id);
+    if (!ctx) {
+      await sb.from("tasks").update({ asana_sync_status: "disabled" }).eq("id", task.id);
+      return { status: "skipped", asana_task_gid: null, detail: "Asana is not connected for this workspace, or sending new tasks to Asana is turned off." };
+    }
+    let assigneeEmail = null;
+    if (task.assigned_to) {
+      const { data: profile } = await sb.from("profiles").select("email").eq("user_id", task.assigned_to).maybeSingle();
+      assigneeEmail = profile?.email ?? null;
+    }
+    const gid = await syncTaskToAsana(
+      sb,
+      ctx,
+      { id: task.id, title: task.title, description: task.description ?? null, due_date: task.due_date ?? null, assignee_email: assigneeEmail },
+      { supabaseUrl: backendUrl(), awaitWebhooks: true, userId }
+    );
+    if (gid) return { status: "synced", asana_task_gid: gid, detail: null };
+    const { data: row } = await sb.from("tasks").select("asana_sync_error").eq("id", task.id).maybeSingle();
+    return { status: "failed", asana_task_gid: null, detail: row?.asana_sync_error ?? "Asana did not accept the task." };
+  } catch (e) {
+    return { status: "failed", asana_task_gid: null, detail: e instanceof Error ? e.message : String(e) };
   }
 }
 
@@ -8926,7 +9244,7 @@ var ddDate = z63.string().regex(/^\d{4}-\d{2}-\d{2}$/, "Use an ISO date (YYYY-MM
 var update_deal_default = defineTool56({
   name: "update_deal",
   title: "Update deal",
-  description: `Update a deal's stage, status and/or high-level fields (value, closing_date, deal_owner, manager, narrative, is_flagged, flag_notes, notes = the Status Note box, replaced). Optional status sets the deal status: on-track, at-risk, off-track, on-hold, archived or null to clear (display labels such as "On Track" are accepted, any case). A change of status REQUIRES a fresh notes value in the same call, explaining the change; passing the current status again changes nothing and needs no note. Status, note and every other field in that call are saved together or not at all, and the old and new status are written to the deal activity and audit log. As in the app: Off Track clears the closing dates on Active Deals; leaving Off Track may require closing_date (pass it in the same call); archived or on-hold clears the due dates on the deal's open tasks and dismisses its notifications. Optional deal_type sets the Deal Type (array of ids or labels from list_field_options deals.deal_type, case-insensitive; unknown values are rejected with the valid list); deal_type_mode replace (default) stores exactly that list ([] clears), add merges into the current types; the old and new values are written to the deal activity and audit log and the response returns deal_type as an array of ids (use bulk_set_deal_types for many deals). Bulk through this tool: pass deal_type_updates (array or JSON string of up to 200 { deal_id, deal_type, mode }) to run the same operation as bulk_set_deal_types; dry_run then defaults to TRUE, the top-level deal_id is ignored (pass the first deal's id), only Deal Types change and every other argument is ignored, and the result is the compact bulk result (summary counts plus one short row per item: deal_id, company, old_deal_type, new_deal_type, status, error), or counts plus failed rows with response_mode summary. response_mode summary on a normal single-deal call returns only id, company, pipeline_name, stage_label, status, deal_type and deal_type_change instead of the whole record (full, the default). Optional channel_partner_id links (or with null, unlinks) the channel partner that brought the deal; when the deal has no intro person yet, the partner's primary contact becomes referred_by_contact_id and the partner's company becomes referred_by_crm_company_id (recorded in the deal audit log as automatic). Optional sourced_via corrects the lead source (workspace Sourced Via option, case-insensitive; e.g. a deal mislabeled Referral can be set to Channel Partner), referred_by_contact_id / referral_source_contact_id set or fix the person who made the intro (a contact in the deal's workspace; null clears) and referred_by sets or clears the referral source display name (deals with a referred_by name count in Referral Source tiers); referred_by_crm_company_id sets a same-workspace referring company (null clears); setting an intro contact defaults its company when empty, regardless of sourced_via. Optional counted_as_referral sets the "Counted as referral" override (true = Yes, false = No, null = Auto, which follows Sourced Via: Referral or Channel Partner count); it overrides Sourced Via in every referral and partner metric and only Partner Rules admins may change it. Each of these changes is written to the deal audit log with old and new values. The returned deal carries channel_partner_missing: true when Sourced Via is Channel Partner but no partner is linked. Optional crm_company_id links an accessible CRM company in the same workspace, with atomic MCP deal activity and no-op identical retries. Optional pipeline_id requires stage (id or display label) from the accessible target pipeline in the same workspace; pipeline and stage update atomically with history and activity. Only fields you pass are changed; omitted new fields retain existing behavior. Distressed Debt deals also accept dd_sale_type (multi-select array; a single string is also accepted), dd_principal, dd_expected_price, dd_credit_bid, dd_bid_deadline, dd_auction_date, dd_close_deadline, dd_intermediary_name (Sale Agent), dd_intermediary_contact_id (Sale Agent Contact, same workspace), dd_total_debt, dd_default_status, dd_asking_price, dd_arr, dd_net_retention, dd_ebitda, dd_months_of_cash and success_fee_percent (Our Fee; null clears; all rejected on deals outside that pipeline; each change is written to the deal audit log). Returns the updated deal with crm_company_id, pipeline_id, pipeline_name, stage and stage_label. Requires user approval.`,
+  description: `Update a deal's stage, status and/or high-level fields (value, closing_date, deal_owner, manager, narrative, is_flagged, flag_notes, notes = the Status Note box, replaced). Optional status sets the deal status: on-track, at-risk, off-track, on-hold, archived or null to clear (display labels such as "On Track" are accepted, any case). A change of status REQUIRES a fresh notes value in the same call, explaining the change; passing the current status again changes nothing and needs no note. Status, note and every other field in that call are saved together or not at all, and the old and new status are written to the deal activity and audit log. As in the app: Off Track clears the closing dates on Active Deals; leaving Off Track may require closing_date (pass it in the same call); archived or on-hold clears the due dates on the deal's open tasks, dismisses its notifications and, for 5th Line deals, creates one "Follow Up on [deal]" task (due in 30 days on-hold, 60 archived) assigned to the deal owner, or to you when the owner cannot be matched to one user; it is sent to Asana like other new tasks and reported in follow_up_task, and an already open follow-up is re-dated instead. Optional deal_type sets the Deal Type (array of ids or labels from list_field_options deals.deal_type, case-insensitive; unknown values are rejected with the valid list); deal_type_mode replace (default) stores exactly that list ([] clears), add merges into the current types; the old and new values are written to the deal activity and audit log and the response returns deal_type as an array of ids (use bulk_set_deal_types for many deals). Bulk through this tool: pass deal_type_updates (array or JSON string of up to 200 { deal_id, deal_type, mode }) to run the same operation as bulk_set_deal_types; dry_run then defaults to TRUE, the top-level deal_id is ignored (pass the first deal's id), only Deal Types change and every other argument is ignored, and the result is the compact bulk result (summary counts plus one short row per item: deal_id, company, old_deal_type, new_deal_type, status, error), or counts plus failed rows with response_mode summary. response_mode summary on a normal single-deal call returns only id, company, pipeline_name, stage_label, status, deal_type, deal_type_change and follow_up_task instead of the whole record (full, the default). Optional channel_partner_id links (or with null, unlinks) the channel partner that brought the deal; when the deal has no intro person yet, the partner's primary contact becomes referred_by_contact_id and the partner's company becomes referred_by_crm_company_id (recorded in the deal audit log as automatic). Optional sourced_via corrects the lead source (workspace Sourced Via option, case-insensitive; e.g. a deal mislabeled Referral can be set to Channel Partner), referred_by_contact_id / referral_source_contact_id set or fix the person who made the intro (a contact in the deal's workspace; null clears) and referred_by sets or clears the referral source display name (deals with a referred_by name count in Referral Source tiers); referred_by_crm_company_id sets a same-workspace referring company (null clears); setting an intro contact defaults its company when empty, regardless of sourced_via. Optional counted_as_referral sets the "Counted as referral" override (true = Yes, false = No, null = Auto, which follows Sourced Via: Referral or Channel Partner count); it overrides Sourced Via in every referral and partner metric and only Partner Rules admins may change it. Each of these changes is written to the deal audit log with old and new values. The returned deal carries channel_partner_missing: true when Sourced Via is Channel Partner but no partner is linked. Optional crm_company_id links an accessible CRM company in the same workspace, with atomic MCP deal activity and no-op identical retries. Optional pipeline_id requires stage (id or display label) from the accessible target pipeline in the same workspace; pipeline and stage update atomically with history and activity. Only fields you pass are changed; omitted new fields retain existing behavior. Distressed Debt deals also accept dd_sale_type (multi-select array; a single string is also accepted), dd_principal, dd_expected_price, dd_credit_bid, dd_bid_deadline, dd_auction_date, dd_close_deadline, dd_intermediary_name (Sale Agent), dd_intermediary_contact_id (Sale Agent Contact, same workspace), dd_total_debt, dd_default_status, dd_asking_price, dd_arr, dd_net_retention, dd_ebitda, dd_months_of_cash and success_fee_percent (Our Fee; null clears; all rejected on deals outside that pipeline; each change is written to the deal audit log). Returns the updated deal with crm_company_id, pipeline_id, pipeline_name, stage and stage_label. Requires user approval.`,
   inputSchema: {
     deal_id: z63.string().uuid(),
     crm_company_id: z63.string().uuid().optional().describe("Accessible CRM company UUID in this deal's workspace; only sets deals.crm_company_id."),
@@ -8997,7 +9315,7 @@ var update_deal_default = defineTool56({
     if (statusInput !== void 0) {
       const resolved = resolveDealStatus(statusInput);
       if ("error" in resolved) return errorResult(resolved.error);
-      const { data: before, error: error2 } = await sb.from("deals").select("company, company_id, pipeline_id, status, deal_owner, manager").eq("id", deal_id).maybeSingle();
+      const { data: before, error: error2 } = await sb.from("deals").select("company, company_id, pipeline_id, status, deal_owner").eq("id", deal_id).maybeSingle();
       if (error2) return errorResult(error2.message);
       if (!before) return errorResult("Deal not found or you do not have permission to update it.");
       if ((before.status || null) !== resolved.status) {
@@ -9047,8 +9365,9 @@ var update_deal_default = defineTool56({
       const row = "sourced_via" in row0 && "channel_partner_id" in row0 ? { ...row0, channel_partner_missing: isChannelPartnerMissing(row0) } : row0;
       return typeChange ? { ...row, deal_type: typeChange.ids, deal_type_change: { status: typeChange.changed ? "changed" : "no_change", ...typeChange.note ? { note: typeChange.note } : {} } } : row;
     };
+    let followUp = null;
     const finish = async (row) => {
-      const full = withDealType(row);
+      const full = { ...withDealType(row), ...followUp ? { follow_up_task: followUp } : {} };
       if (response_mode !== "summary") return textResult(full, { deal_id });
       let labelled = full;
       if (labelled.pipeline_name === void 0 || labelled.stage_label === void 0) [labelled] = await withStageLabels(sb, [labelled]);
@@ -9066,7 +9385,8 @@ var update_deal_default = defineTool56({
         stage_label: labelled.stage_label ?? null,
         status: labelled.status ?? null,
         deal_type: dealTypes ?? null,
-        ...labelled.deal_type_change ? { deal_type_change: labelled.deal_type_change } : {}
+        ...labelled.deal_type_change ? { deal_type_change: labelled.deal_type_change } : {},
+        ...followUp ? { follow_up_task: followUp } : {}
       }, { deal_id });
     };
     const ddKeys = [...distressedFieldsIn(patch), ...patch.success_fee_percent !== void 0 ? ["success_fee_percent"] : []];
@@ -9167,19 +9487,26 @@ var update_deal_default = defineTool56({
       if (error2) return errorResult(error2.message);
       if (!data2) return errorResult("Deal not found or you do not have permission to update it.");
       try {
-        await runLifecycleFollowUp(sb, {
+        const outcome = await runLifecycleFollowUp(sb, {
           dealId: deal_id,
           dealName: before.company || "",
           currentUserId: ctx.getUserId(),
           companyId: before.company_id,
-          managerUserId: (patch.deal_owner ?? before.deal_owner) || (patch.manager ?? before.manager) || null,
+          dealOwner: patch.deal_owner ?? before.deal_owner ?? null,
           previousStatus: before.status,
           nextStatus: data2.status,
           previousPipelineId: before.pipeline_id,
           nextPipelineId: data2.pipeline_id
         });
+        if (outcome?.action === "failed") followUp = { action: "failed", error: outcome.error };
+        else if (outcome) {
+          const { task } = outcome;
+          followUp = { action: outcome.action, task_id: task.id, title: task.title, due_date: task.due_date, assigned_to: task.assigned_to, owner_matched: outcome.ownerMatched };
+          if (outcome.action === "created") followUp.asana = await sendCreatedTaskToAsana(sb, task, ctx.getUserId());
+        }
       } catch (e) {
         console.error("[update_deal] lifecycle follow-up failed", e);
+        followUp = { action: "failed", error: e instanceof Error ? e.message : String(e) };
       }
       const [updated2] = await withStageLabels(sb, [data2]);
       return finish(updated2);
@@ -10438,14 +10765,14 @@ var create_deal_default = defineTool58({
       }
       const { data: fresh } = await sb.from("deals").select("*").eq("id", deal.id).maybeSingle();
       const [labeled] = await withStageLabels(sb, [fresh ?? deal]);
-      const failed = effects.filter((e) => e.status === "failed");
+      const failed2 = effects.filter((e) => e.status === "failed");
       return textResult({
         ...base,
         deal: { ...presentDealRow(labeled), channel_partner_missing: isChannelPartnerMissing(labeled) },
         ...clientCompany ? { client_company: clientCompany } : {},
         post_create_effects: effects,
-        ...failed.length ? { partial_failure: `The deal was created, but ${failed.length} follow-on step(s) failed; the deal was kept. See post_create_effects.` } : {}
-      }, { created: true, dry_run: false, deal_id: deal.id, failed_effects: failed.length });
+        ...failed2.length ? { partial_failure: `The deal was created, but ${failed2.length} follow-on step(s) failed; the deal was kept. See post_create_effects.` } : {}
+      }, { created: true, dry_run: false, deal_id: deal.id, failed_effects: failed2.length });
     } catch (e) {
       return errorResult(e instanceof Error ? e.message : String(e));
     }
@@ -10601,294 +10928,6 @@ var list_tasks_default = defineTool64({
 init_define_import_meta_env();
 import { defineTool as defineTool65 } from "npm:@lovable.dev/mcp-js@3.0.0";
 import { z as z70 } from "npm:zod@^3.23.0";
-
-// src/lib/mcp/asanaTaskSync.ts
-init_define_import_meta_env();
-
-// src/lib/asana/taskSyncCore.ts
-init_define_import_meta_env();
-async function logSyncAttempt(sb, entry) {
-  try {
-    const user = entry.triggered_by ? { id: entry.triggered_by } : (await sb.auth.getUser()).data.user;
-    await sb.from("asana_sync_log").insert({
-      task_id: entry.task_id || null,
-      asana_task_gid: entry.asana_task_gid || null,
-      action: entry.action,
-      success: entry.success,
-      error_message: entry.error_message || null,
-      payload: entry.payload ? entry.payload : null,
-      company_id: entry.company_id || null,
-      triggered_by: user?.id || null,
-      http_status: entry.http_status ?? null,
-      response_body: entry.response_body ? entry.response_body : null,
-      attempt_number: entry.attempt_number ?? 1
-    });
-  } catch (e) {
-    console.warn("[AsanaSync] Failed to write sync log:", e);
-  }
-}
-async function ensureAsanaWebhookForProject(sb, integrationId, projectGid, supabaseUrl) {
-  try {
-    const { data: existing } = await sb.from("asana_webhooks").select("id, is_active, asana_webhook_gid").eq("integration_id", integrationId).eq("asana_project_gid", projectGid).maybeSingle();
-    if (existing?.is_active && existing.asana_webhook_gid) {
-      const { data: verification } = await sb.functions.invoke("asana-proxy", {
-        body: {
-          action: "get_webhook",
-          integration_id: integrationId,
-          webhook_gid: existing.asana_webhook_gid
-        }
-      });
-      if (verification?.success && verification.webhook?.active !== false) return;
-      console.warn(
-        `[AsanaSync] Webhook ${existing.asana_webhook_gid} is stale; registering a replacement for project ${projectGid}`
-      );
-      await sb.from("asana_webhooks").update({ is_active: false, asana_webhook_gid: null }).eq("id", existing.id);
-    }
-    if (!supabaseUrl) {
-      console.warn("[AsanaSync] Backend URL missing; cannot auto-register webhook");
-      return;
-    }
-    const targetUrl = `${supabaseUrl}/functions/v1/asana-webhook?integration_id=${integrationId}&project_gid=${projectGid}`;
-    await sb.from("asana_webhooks").upsert(
-      {
-        integration_id: integrationId,
-        asana_project_gid: projectGid,
-        target_url: targetUrl,
-        is_active: true
-      },
-      { onConflict: "integration_id,asana_project_gid" }
-    );
-    const { data } = await sb.functions.invoke("asana-proxy", {
-      body: {
-        action: "register_webhook",
-        integration_id: integrationId,
-        project_gid: projectGid,
-        target_url: targetUrl
-      }
-    });
-    if (data?.success && data.webhook?.gid) {
-      await sb.from("asana_webhooks").update({ asana_webhook_gid: data.webhook.gid, is_active: true }).eq("integration_id", integrationId).eq("asana_project_gid", projectGid);
-      console.log(`[AsanaSync] Auto-registered webhook for project ${projectGid}`);
-    } else {
-      console.warn(`[AsanaSync] Auto-register webhook failed for project ${projectGid}`, data);
-    }
-  } catch (e) {
-    console.warn("[AsanaSync] ensureAsanaWebhookForProject error:", e);
-  }
-}
-async function getAsanaSyncContext(sb, companyId) {
-  if (!companyId) {
-    console.warn("[AsanaSync] No companyId provided, skipping sync");
-    return null;
-  }
-  const { data: integration, error: intError } = await sb.from("integrations").select("id, config").eq("type", "asana").eq("status", "connected").eq("company_id", companyId).limit(1).maybeSingle();
-  if (intError) {
-    console.error("[AsanaSync] Integration lookup error:", intError);
-    return null;
-  }
-  if (!integration) {
-    console.warn("[AsanaSync] No connected Asana integration found for company:", companyId);
-    return null;
-  }
-  console.log("[AsanaSync] Found integration:", integration.id);
-  const { data: syncConfig } = await sb.from("asana_sync_config").select("id, sync_on_task_create").eq("integration_id", integration.id).maybeSingle();
-  if (!syncConfig?.sync_on_task_create) {
-    console.warn("[AsanaSync] sync_on_task_create is disabled or no sync config found");
-    return null;
-  }
-  const config = integration.config;
-  const workspaceGid = config?.workspace_gid;
-  if (!workspaceGid) return null;
-  const { data: projectFilter } = await sb.from("asana_project_filters").select("asana_project_gid, asana_section_gid").eq("sync_config_id", syncConfig.id).eq("is_enabled", true).limit(1).maybeSingle();
-  const sectionGid = projectFilter?.asana_section_gid || null;
-  return {
-    integrationId: integration.id,
-    workspaceGid,
-    projectGid: projectFilter?.asana_project_gid || null,
-    sectionGid,
-    companyId
-  };
-}
-async function findAsanaUserByEmail(sb, integrationId, workspaceGid, email) {
-  try {
-    const { data } = await sb.functions.invoke("asana-proxy", {
-      body: {
-        action: "workspace_users",
-        integration_id: integrationId,
-        workspace_gid: workspaceGid
-      }
-    });
-    if (!data?.success || !Array.isArray(data.users)) return null;
-    const match = data.users.find(
-      (u) => u.email?.toLowerCase() === email.toLowerCase()
-    );
-    return match?.gid || null;
-  } catch (e) {
-    console.error("Asana user lookup failed:", e);
-    return null;
-  }
-}
-async function syncTaskToAsana(sb, ctx, task, options = {}) {
-  try {
-    let assigneeGid = null;
-    if (task.assignee_email) {
-      assigneeGid = await findAsanaUserByEmail(
-        sb,
-        ctx.integrationId,
-        ctx.workspaceGid,
-        task.assignee_email
-      );
-    }
-    const taskData = {
-      name: task.title,
-      notes: task.description || ""
-    };
-    if (task.due_date) {
-      taskData.due_on = task.due_date.substring(0, 10);
-    }
-    if (assigneeGid) {
-      taskData.assignee = assigneeGid;
-    }
-    taskData.workspace = ctx.workspaceGid;
-    if (ctx.projectGid && ctx.sectionGid) {
-      taskData.memberships = [{ project: ctx.projectGid, section: ctx.sectionGid }];
-    } else if (ctx.projectGid) {
-      console.warn("[AsanaSync] Warning: No section configured for project, task will be placed in default section");
-      taskData.projects = [ctx.projectGid];
-    }
-    console.log("[AsanaSync] Creating Asana task with payload:", JSON.stringify(taskData));
-    let attempt = 0;
-    let lastError = null;
-    let lastStatus = null;
-    let lastBody = null;
-    let asanaGid = null;
-    const MAX_ATTEMPTS = 3;
-    while (attempt < MAX_ATTEMPTS) {
-      attempt += 1;
-      const { data, error: invokeError } = await sb.functions.invoke("asana-proxy", {
-        body: {
-          action: "create_task",
-          triggered_by: options.userId,
-          integration_id: ctx.integrationId,
-          task_data: taskData
-        }
-      });
-      lastStatus = data?.http_status ?? null;
-      lastBody = data?.response_body ?? null;
-      if (data?.success && data.task?.gid) {
-        asanaGid = data.task.gid;
-        await logSyncAttempt(sb, {
-          task_id: task.id,
-          asana_task_gid: asanaGid,
-          action: "create_task",
-          triggered_by: options.userId,
-          success: true,
-          payload: taskData,
-          company_id: ctx.companyId || null,
-          http_status: lastStatus,
-          response_body: lastBody,
-          attempt_number: attempt
-        });
-        break;
-      }
-      lastError = data?.error || invokeError?.message || "Asana proxy returned no task gid";
-      console.error(`[AsanaSync] create_task attempt ${attempt} failed status=${lastStatus} err=${lastError}`);
-      await logSyncAttempt(sb, {
-        task_id: task.id,
-        action: "create_task",
-        triggered_by: options.userId,
-        success: false,
-        error_message: lastError,
-        payload: taskData,
-        company_id: ctx.companyId || null,
-        http_status: lastStatus,
-        response_body: lastBody,
-        attempt_number: attempt
-      });
-      const transient = lastStatus === 429 || lastStatus !== null && lastStatus >= 500;
-      if (!transient || attempt >= MAX_ATTEMPTS) break;
-      await new Promise((r) => setTimeout(r, 500 * Math.pow(2, attempt - 1)));
-    }
-    if (!asanaGid) {
-      await sb.from("tasks").update({
-        asana_sync_status: "failed",
-        asana_sync_error: lastError,
-        asana_sync_attempts: attempt
-      }).eq("id", task.id);
-      return null;
-    }
-    await sb.from("tasks").update({
-      asana_task_gid: asanaGid,
-      asana_sync_status: "synced",
-      asana_sync_error: null,
-      asana_synced_at: (/* @__PURE__ */ new Date()).toISOString(),
-      asana_sync_attempts: attempt
-    }).eq("id", task.id);
-    try {
-      const projectGids = /* @__PURE__ */ new Set();
-      if (ctx.projectGid) projectGids.add(ctx.projectGid);
-      const createdTask = lastBody?.data;
-      const memberships = createdTask?.memberships || [];
-      for (const m of memberships) {
-        if (m?.project?.gid) projectGids.add(m.project.gid);
-      }
-      const registrations = [...projectGids].map(
-        (gid) => ensureAsanaWebhookForProject(sb, ctx.integrationId, gid, options.supabaseUrl)
-      );
-      if (options.awaitWebhooks) await Promise.all(registrations);
-    } catch (e) {
-      console.warn("[AsanaSync] webhook coverage step failed:", e);
-    }
-    return asanaGid;
-  } catch (e) {
-    console.error("Asana task sync failed:", e);
-    const msg = e instanceof Error ? e.message : String(e);
-    await logSyncAttempt(sb, {
-      task_id: task.id,
-      action: "create_task",
-      triggered_by: options.userId,
-      success: false,
-      error_message: msg,
-      company_id: ctx.companyId || null
-    });
-    await sb.from("tasks").update({ asana_sync_status: "failed", asana_sync_error: msg }).eq("id", task.id);
-    return null;
-  }
-}
-
-// src/lib/mcp/asanaTaskSync.ts
-function backendUrl() {
-  const runtime = globalThis;
-  const env = (key) => runtime.Deno?.env?.get?.(key) ?? runtime.process?.env?.[key];
-  return env("SUPABASE_URL") ?? env("VITE_SUPABASE_URL") ?? null;
-}
-async function sendCreatedTaskToAsana(sb, task, userId) {
-  try {
-    const ctx = await getAsanaSyncContext(sb, task.company_id);
-    if (!ctx) {
-      await sb.from("tasks").update({ asana_sync_status: "disabled" }).eq("id", task.id);
-      return { status: "skipped", asana_task_gid: null, detail: "Asana is not connected for this workspace, or sending new tasks to Asana is turned off." };
-    }
-    let assigneeEmail = null;
-    if (task.assigned_to) {
-      const { data: profile } = await sb.from("profiles").select("email").eq("user_id", task.assigned_to).maybeSingle();
-      assigneeEmail = profile?.email ?? null;
-    }
-    const gid = await syncTaskToAsana(
-      sb,
-      ctx,
-      { id: task.id, title: task.title, description: task.description ?? null, due_date: task.due_date ?? null, assignee_email: assigneeEmail },
-      { supabaseUrl: backendUrl(), awaitWebhooks: true, userId }
-    );
-    if (gid) return { status: "synced", asana_task_gid: gid, detail: null };
-    const { data: row } = await sb.from("tasks").select("asana_sync_error").eq("id", task.id).maybeSingle();
-    return { status: "failed", asana_task_gid: null, detail: row?.asana_sync_error ?? "Asana did not accept the task." };
-  } catch (e) {
-    return { status: "failed", asana_task_gid: null, detail: e instanceof Error ? e.message : String(e) };
-  }
-}
-
-// src/lib/mcp/tools/create-task.ts
 var uuid2 = z70.string().uuid();
 var create_task_default = defineTool65({
   name: "create_task",
@@ -13174,10 +13213,10 @@ var reorder_daily_rundown_items_default = defineTool97({
       const { error } = await sb.from("daily_rundown_items").update({ sort_order: it.sort_order, updated_by: userId }).eq("id", it.id);
       results.push({ id: it.id, ok: !error, ...error ? { error: error.message } : {} });
     }
-    const failed = results.filter((r) => !r.ok);
-    if (failed.length === items.length) return errorResult(`All updates failed: ${failed[0].error ?? "unknown"}`);
-    await logRundownAudit(ctx, "reorder_daily_rundown_items", { count: items.length, failed: failed.length });
-    return textResult({ updated: items.length - failed.length, failed }, { count: items.length });
+    const failed2 = results.filter((r) => !r.ok);
+    if (failed2.length === items.length) return errorResult(`All updates failed: ${failed2[0].error ?? "unknown"}`);
+    await logRundownAudit(ctx, "reorder_daily_rundown_items", { count: items.length, failed: failed2.length });
+    return textResult({ updated: items.length - failed2.length, failed: failed2 }, { count: items.length });
   }
 });
 
@@ -20015,8 +20054,8 @@ var update_claap_meeting_match_default = defineTool138({
       if (!updates) return error ? errorResult(error.message) : textResult(data);
       results.push(error ? { meeting_id: u.meeting_id, success: false, error: error.message } : { meeting_id: u.meeting_id, success: true, result: data });
     }
-    const failed = results.filter((r) => !r.success).length;
-    return textResult({ total: results.length, succeeded: results.length - failed, failed, results }, { failed });
+    const failed2 = results.filter((r) => !r.success).length;
+    return textResult({ total: results.length, succeeded: results.length - failed2, failed: failed2, results }, { failed: failed2 });
   }
 });
 
@@ -21447,7 +21486,7 @@ var projectRef = "tgkksvazruzbghssnxde";
 var mcp_default = defineMcp({
   name: "naitive",
   title: "naitive",
-  version: "0.14.0",
+  version: "0.14.1",
   instructions: "Referrals and partners: get_referral_partner_report returns the Sales & BD Referrals & Partners numbers (firm view by year and one row per referrer or channel partner firm, period_months 12 or 24). A deal is referral-credited when counted_as_referral is true, or when it is null and Sourced Via is Referral or Channel Partner; read it on list_deals / get_deal (referral_credit) and set it with update_deal counted_as_referral. Invoiced revenue comes only from confirmed invoice links: suggest_invoice_deal_links proposes a deal per QuickBooks invoice, list_invoice_deal_links shows them and set_invoice_deal_link confirms, rejects or resets one; QuickBooks data itself is never changed. Distressed Debt deals: value is Total Claim; dd_sale_type is a list (array, a single string is accepted); the fee (total_fee / expected_fee) is Our Fee x dd_expected_price, else dd_credit_bid, never value, and is null with expected_fee_tbd=true when neither is set. Deal hours: read everything with get_deal_hours; add or edit your own weekly entries with write_deal_hours and remove them with delete_deal_hours; log or delete task time with log_task_time / delete_task_time; use list_deals_missing_hours, get_weekly_hours_submission and update_weekly_hours_submission for the weekly submission; recalculate_deal_hours realigns stored totals. All hours writes preview by default (dry_run=true), deletes also need confirm=true, only your own hours can be changed, and Harvest is read-only. For deals or Deals & Dollars on the Board by lead source (e.g. Inbound), pass sourced_via to list_deals, get_pipeline_metrics or get_dashboard_tile_values (consolidated-debt-pipeline). Debt Advisory deal tiles (get_dashboard_tile_values, consolidated-debt-pipeline, plus Avg. New Deal on Board on sales-dashboard-v2) can also be filtered by Deal Type with deal_type (id or label, or \"(none)\") and deal_type_match (any | primary), or broken down for every Deal Type in one call with breakdown=\"deal_type\" (details.by_deal_type); get_pipeline_metrics by_type reports one row per individual Deal Type. To tag an existing deal, pass deal_type (ids or labels from list_field_options deals.deal_type; deal_type_mode replace | add) to update_deal; for many deals use bulk_set_deal_types (up to 200, dry_run=true by default), or, when that tool is not in your tool list, pass the same items as deal_type_updates to update_deal (dry_run=true by default, compact result); both only accept existing workspace Deal Types and log old and new values to the deal activity and audit log. QuickBooks-sourced figures are strictly read-only for Claude everywhere; never write, overwrite, or override them. Use refresh_insights_data only for an explicitly confirmed provider pull. Report drafts are separate from saved reports; inspect provenance before editing. Tools for the naitive deal-management platform. Callers act as the signed-in naitive user; all reads and writes respect the user's company scoping and access. Use `list_deals`/`get_deal` to inspect deals \u2014 `list_deals` applies NO implicit pipeline/owner/stage filter and returns deals from every pipeline the caller can see, with `total_count`/`next_offset`/`has_more` for full pagination and a `pipeline_breakdown`; pair it with `list_pipelines` (all pipelines, their stages and deal counts) to confirm coverage across pipelines \u2014 `create_deal` to add a NEW deal like the Create Deal form (dry run first, duplicate check, idempotency_key), `update_deal` to move stage, set the deal status (a status change needs a fresh notes value in the same call) or edit fields, `add_deal_status_note` to add or replace the status note on a deal (the Status Note box on the deal page), `list_tasks`/`create_task`/`complete_task` for task work, `search_contacts`/`search_companies`/`create_contact`/`create_company` for CRM lookups (both searches are paginated and accept fields=* for every column), `get_contact` for one contact's complete record plus linked company, deals, logged activities, field-level change history, AI field suggestions, attachments and funding-source/partner links, `get_company` for one CRM company's complete record plus its contacts, deals, full activity history, attachments, team, contact-match history, parent/child companies, linked funding sources and tasks, `search_lenders` (paginated directory search, fields=* returns every master_lenders column), `get_lender` (one funding source's complete record plus contacts, notes, attachments, change history and linked deals), `update_lender` (partial write to master_lenders columns \u2014 criteria, deal size, industries, geographies, referral terms and the LEGACY single contact_name/contact_title/contact_phone columns \u2014 audited per field), `upsert_lender_contact` (add or update one entry in the SEPARATE multi-contact `lender_contacts` list, with automatic single-primary enforcement; not interchangeable with `update_lender`), `create_lender` (add a NEW funding source; rejects duplicate names \u2014 use `update_lender` for existing ones), `delete_lender_contact` (remove a duplicate/wrong lender_contacts row, confirm required), `add_lender_attachment`/`list_lender_attachments`/`delete_lender_attachment` (funding-source documents such as NDAs, one-pagers and referral agreements) and `add_lender_to_deal` for the funding-source directory, `list_deal_funding_sources` to read the lenders attached to a specific deal (matches the deal's Funding Sources tab), and \u2014 for deep deal context \u2014 `search_deal_notes`, `get_deal_note` (read one note's full content), `add_deal_note_entry` (prepend/append an entry to a Deal Space note such as \"Q&A Notes\", creating it if missing, with idempotency_key dedupe \u2014 never overwrites), `list_deal_activity`, `search_deal_documents`, `get_deal_document`, `search_deal_emails`, and `search_deal_recordings` to retrieve notes, timeline events, files, email history, and meeting transcripts scoped to a specific deal. Daily rundown tools (`get_daily_rundown`, `add_daily_rundown_item`, `update_daily_rundown_item`, `complete_daily_rundown_item`, `reorder_daily_rundown_items`) manage the personal dashboard rundown \u2014 access is restricted to jturner@5thline.co and enforced at the database (RLS) and edge-function layers. Insights analytics tools give full read access to everything on the Insights page: `list_insights_dashboards` enumerates dashboards, saved widget layouts, and custom formula metrics; `get_pipeline_metrics` returns deal-pipeline aggregates (value, fees, counts) broken down by stage, status, type, manager, owner, pipeline, and month for any timeframe; `get_funnel_velocity` returns stage conversion and time-in-stage analytics; `get_revenue_metrics` returns QuickBooks invoiced revenue by month/customer/entity plus P&L snapshots; `get_lender_metrics` returns funding-source funnel analytics; lender email responsiveness by period is get_dashboard_tile_values dashboard lender-intelligence (tiles avg_lender_response_time, lender_reply_rate; stored emails only, pct_backfilled says how much is back-filled), and list_lender_performance returns current scorecards with structured responsiveness fields, or past ones with as_of (scorecard responsiveness was loaded from outside naitive and is not recomputed from those email events); `get_metric_targets` returns Master Plan targets and manual inputs for plan-vs-actual comparisons; and `query_insights_dataset` is a read-only, fully paginated escape hatch over every underlying dataset (including deal write-ups, memos, checklists, attachments, financials and ownership). Use `describe_schema` first to discover exact column names and allowed enum values, then `list_deals` with fields=* to extract complete deal records in bulk across all pipelines. `list_referral_partners` (read-only) returns the contacts in the Referral Source pipeline (Nurturing, Tier 3, Tier 2, Tier 1) with name, email, title, company, stage, stage-entered date, last updated and owner, plus per-stage counts and a missing-email count \u2014 use it to build email lists. `get_sales_calls_weekly` returns the weekly Sales Calls count (Debt or FinServ) shown on the Sales Dashboard. `get_deal_hours_fees` returns Hours & Fees per deal (retainer, milestone, success fee %, closing fee, total fee, pre/post-signing hours, revenue per hour, optional weekly logged hours) with per-pipeline and overall rollups. `get_headcount` returns monthly headcount by entity plus firm total; `get_cash_balance_by_entity` returns month-end cash per QuickBooks entity (Total Bank Accounts on the stored balance sheet, Jan 2025 onward, current month as month-to-date, no estimates); `get_harvest_metrics` returns Harvest hours, utilization, and FinServ revenue/gross-profit/profit per billable hour; `get_per_head_metrics` returns rolling TTM revenue and gross profit per head (debt, finserv or firm); `get_finserv_client_metrics` returns point-in-time FinServ Active Clients and Total MRR per month/quarter/year matching the dashboard. All of them apply the same global test-deal exclusions and RLS scoping as the UI. Deal funding-source history: `add_lender_to_deal` accepts per-lender `lenders` with status_date; `update_deal_lender` can set status timestamps, selected_contact_id and preserve_timestamps; `delete_deal_lender` (confirm + reason) removes a deal link; `bulk_upsert_deal_lenders` loads up to 500 rows with dry_run (default true). Agreement terms: `update_deal_fees` partially edits fees and contract dates (null clears; dry_run defaults true; optimistic concurrency and audit); `get_deal_qualifiers` reads the agreement; `upsert_deal_qualifiers` atomically replaces agreement settings and criteria (verbatim text, optional is_met, dry_run defaults true, expected_updated_at). Never write derived total or closing fees. Always obtain explicit approval before writes. Deal Qualifiers (agreement requirements that trigger the milestone fee): `list_deal_qualifiers`, `add_deal_qualifier`, `update_deal_qualifier` (edit text, check/uncheck via is_met, reorder), `delete_deal_qualifier` (confirm required); writes require explicit user approval. Open Items: `list_outstanding_items`, `create_outstanding_item`, `update_outstanding_item`, and `batch_create_outstanding_items` manage the Deal Space widget. Status inputs are requested (Requested, default), received (Received), submitted (Submitted); priorities normal (default), high, urgent. open_only means incomplete (not both received and submitted), unlike the item-type UI tab. lender_id is deal_lenders.id, not master_lenders.id. assigned_to is opaque text, currently unused in the widget. Writes require explicit user approval. Metadata idempotency keys cannot be changed; archived duplicates return existing rows. Append notes preserves history; no delete tool or email action. Use offset for listing pagination. CRM edits: `update_contact`/`update_company` (partial, audited, dry_run, expected_updated_at, append/prepend for description/notes) and `add_contact_note`/`add_company_note` (idempotency_key prevents duplicates). Referral Source pipeline: `add_referral_partner`/`update_referral_partner`/`remove_referral_partner` (contacts enter at Nurturing; Tier 3/2/1 are computed from referred deals), and `list_referral_partners` now includes sources without email (has_email:false). Channel Partners (BD page, separate from referral sources): `list_channel_partners`, `get_channel_partner`, `create_channel_partner`, `update_channel_partner`. Files: `create_attachment_upload_url` + `complete_attachment_upload` for real files up to 20 MB on a lender, deal, contact or company, or `add_attachment_from_gmail` / `add_attachment_from_drive` to fetch server-side; duplicates (same name and size) are skipped. `list_lender_contacts` returns lender_contacts row ids; `upsert_lender_contact` updates a same-email/same-name contact instead of duplicating (force_create overrides) and only checks the CRM company when crm_contact_id changes. `list_field_options` returns allowed dropdown values; `create_lender`/`update_lender` reject unknown option values unless allow_new_options:true, and `update_lender` supports array_mode add/remove. Claap: `list_unmatched_claap_meetings`, `link_claap_meeting_to_lender`, batch `update_claap_meeting_match` (updates[] up to 25), `update_claap_meeting_deal` (change or clear a meeting's deal link), and `list_lender_claap_meetings` match_status confirmed/suggested/none. `merge_lenders` supports dry_run. `merge_companies` merges duplicate CRM companies into one kept company (keep_company_id plus up to 50 duplicate company ids): dry_run defaults to true and returns what would move plus conflicts; the real merge needs dry_run:false and confirm:true, is audited and cannot be undone. `query_insights_dataset` returns compact columns on wide tables by default (columns=\"*\" for all) and supports or_groups. Deal Calendar: `add_deal_calendar_item` (idempotency_key dedupe, created flag), `update_deal_calendar_item`, `delete_deal_calendar_item` (confirm required). Funding-source relationship data (writes are caller-scoped, audited and accept an optional idempotency_key): `log_lender_engagement` upserts lender_engagements by (source, external_ref, lender_id) and needs lender_id, activity_type, occurred_at, source and external_ref (pass contact_id to show it on a contact page); `delete_lender_engagement` permanently removes a wrongly logged lender_engagements row (engagement_id, or engagement_ids for up to 50 all-or-nothing; confirm:true required; author or admin only; the full deleted row is kept in lender_audit_logs with source and change_reason); `list_lender_engagements` and `list_lender_met_status` read the log and met summary; `add_lender_deal_history` writes outside deals and needs borrower_name, source_type, source_ref and evidence_grade (duplicates return the existing row), `update_lender_deal_history` edits or confirms/rejects one, `list_lender_deal_history` reads them; `add_lender_intro_path` needs path_type, evidence_type, evidence_ref (unless manual) and one from_* value, `update_lender_intro_path` edits or confirms/rejects, `list_lender_intro_paths` reads; `add_lender_company_owner` inserts only crm_company_team rows for the lender's CRM company (needs lender_id and a workspace user_id) and `list_lender_company_owners` reads them with the read-only relationship_owners note. No tool writes contact owners. Channel partners: get_channel_partner returns Next check-in (next_activity_at, from open tasks), last contact, contacts with primary/newsletter flags, open tasks and linked deals; link a task with create_task channel_partner_id and a deal with create_deal/update_deal channel_partner_id (list_deals filters by it); set_channel_partner_contact sets the primary contact and newsletter flag; get_channel_partner_metrics gives Trial/Engaged partner counts and partner-sourced deals for the trailing and prior 3 months.",
   auth: auth.oauth.issuer({
     issuer: `https://${projectRef}.supabase.co/auth/v1`,

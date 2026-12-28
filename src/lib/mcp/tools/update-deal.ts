@@ -4,6 +4,7 @@ import { supabaseForUser, requireAuth, textResult, errorResult, withStageLabels,
 import { isBlankNote, toHtml, writeDealStatusNote } from "../statusNotes";
 import { DEAL_STATUS_CHOICES, STATUS_NOTE_REQUIRED, resolveDealStatus } from "../dealStatus";
 import { runLifecycleFollowUp } from "../../deals/lifecycleFollowUpCore";
+import { sendCreatedTaskToAsana } from "../asanaTaskSync";
 import { closingDateBlocksUpdate } from "../closingDateCheck";
 import { dealOptionList, distressedFieldsIn, loadDealSettings, presentDealRow, saleTypeToStorage, validateDealOption } from "../dealFieldOptions";
 
@@ -18,7 +19,7 @@ export default defineTool({
   name: "update_deal",
   title: "Update deal",
   description:
-    "Update a deal's stage, status and/or high-level fields (value, closing_date, deal_owner, manager, narrative, is_flagged, flag_notes, notes = the Status Note box, replaced). Optional status sets the deal status: on-track, at-risk, off-track, on-hold, archived or null to clear (display labels such as \"On Track\" are accepted, any case). A change of status REQUIRES a fresh notes value in the same call, explaining the change; passing the current status again changes nothing and needs no note. Status, note and every other field in that call are saved together or not at all, and the old and new status are written to the deal activity and audit log. As in the app: Off Track clears the closing dates on Active Deals; leaving Off Track may require closing_date (pass it in the same call); archived or on-hold clears the due dates on the deal's open tasks and dismisses its notifications. Optional deal_type sets the Deal Type (array of ids or labels from list_field_options deals.deal_type, case-insensitive; unknown values are rejected with the valid list); deal_type_mode replace (default) stores exactly that list ([] clears), add merges into the current types; the old and new values are written to the deal activity and audit log and the response returns deal_type as an array of ids (use bulk_set_deal_types for many deals). Bulk through this tool: pass deal_type_updates (array or JSON string of up to 200 { deal_id, deal_type, mode }) to run the same operation as bulk_set_deal_types; dry_run then defaults to TRUE, the top-level deal_id is ignored (pass the first deal's id), only Deal Types change and every other argument is ignored, and the result is the compact bulk result (summary counts plus one short row per item: deal_id, company, old_deal_type, new_deal_type, status, error), or counts plus failed rows with response_mode summary. response_mode summary on a normal single-deal call returns only id, company, pipeline_name, stage_label, status, deal_type and deal_type_change instead of the whole record (full, the default). Optional channel_partner_id links (or with null, unlinks) the channel partner that brought the deal; when the deal has no intro person yet, the partner's primary contact becomes referred_by_contact_id and the partner's company becomes referred_by_crm_company_id (recorded in the deal audit log as automatic). Optional sourced_via corrects the lead source (workspace Sourced Via option, case-insensitive; e.g. a deal mislabeled Referral can be set to Channel Partner), referred_by_contact_id / referral_source_contact_id set or fix the person who made the intro (a contact in the deal's workspace; null clears) and referred_by sets or clears the referral source display name (deals with a referred_by name count in Referral Source tiers); referred_by_crm_company_id sets a same-workspace referring company (null clears); setting an intro contact defaults its company when empty, regardless of sourced_via. Optional counted_as_referral sets the \"Counted as referral\" override (true = Yes, false = No, null = Auto, which follows Sourced Via: Referral or Channel Partner count); it overrides Sourced Via in every referral and partner metric and only Partner Rules admins may change it. Each of these changes is written to the deal audit log with old and new values. The returned deal carries channel_partner_missing: true when Sourced Via is Channel Partner but no partner is linked. Optional crm_company_id links an accessible CRM company in the same workspace, with atomic MCP deal activity and no-op identical retries. Optional pipeline_id requires stage (id or display label) from the accessible target pipeline in the same workspace; pipeline and stage update atomically with history and activity. Only fields you pass are changed; omitted new fields retain existing behavior. Distressed Debt deals also accept dd_sale_type (multi-select array; a single string is also accepted), dd_principal, dd_expected_price, dd_credit_bid, dd_bid_deadline, dd_auction_date, dd_close_deadline, dd_intermediary_name (Sale Agent), dd_intermediary_contact_id (Sale Agent Contact, same workspace), dd_total_debt, dd_default_status, dd_asking_price, dd_arr, dd_net_retention, dd_ebitda, dd_months_of_cash and success_fee_percent (Our Fee; null clears; all rejected on deals outside that pipeline; each change is written to the deal audit log). Returns the updated deal with crm_company_id, pipeline_id, pipeline_name, stage and stage_label. Requires user approval.",
+    "Update a deal's stage, status and/or high-level fields (value, closing_date, deal_owner, manager, narrative, is_flagged, flag_notes, notes = the Status Note box, replaced). Optional status sets the deal status: on-track, at-risk, off-track, on-hold, archived or null to clear (display labels such as \"On Track\" are accepted, any case). A change of status REQUIRES a fresh notes value in the same call, explaining the change; passing the current status again changes nothing and needs no note. Status, note and every other field in that call are saved together or not at all, and the old and new status are written to the deal activity and audit log. As in the app: Off Track clears the closing dates on Active Deals; leaving Off Track may require closing_date (pass it in the same call); archived or on-hold clears the due dates on the deal's open tasks, dismisses its notifications and, for 5th Line deals, creates one \"Follow Up on [deal]\" task (due in 30 days on-hold, 60 archived) assigned to the deal owner, or to you when the owner cannot be matched to one user; it is sent to Asana like other new tasks and reported in follow_up_task, and an already open follow-up is re-dated instead. Optional deal_type sets the Deal Type (array of ids or labels from list_field_options deals.deal_type, case-insensitive; unknown values are rejected with the valid list); deal_type_mode replace (default) stores exactly that list ([] clears), add merges into the current types; the old and new values are written to the deal activity and audit log and the response returns deal_type as an array of ids (use bulk_set_deal_types for many deals). Bulk through this tool: pass deal_type_updates (array or JSON string of up to 200 { deal_id, deal_type, mode }) to run the same operation as bulk_set_deal_types; dry_run then defaults to TRUE, the top-level deal_id is ignored (pass the first deal's id), only Deal Types change and every other argument is ignored, and the result is the compact bulk result (summary counts plus one short row per item: deal_id, company, old_deal_type, new_deal_type, status, error), or counts plus failed rows with response_mode summary. response_mode summary on a normal single-deal call returns only id, company, pipeline_name, stage_label, status, deal_type, deal_type_change and follow_up_task instead of the whole record (full, the default). Optional channel_partner_id links (or with null, unlinks) the channel partner that brought the deal; when the deal has no intro person yet, the partner's primary contact becomes referred_by_contact_id and the partner's company becomes referred_by_crm_company_id (recorded in the deal audit log as automatic). Optional sourced_via corrects the lead source (workspace Sourced Via option, case-insensitive; e.g. a deal mislabeled Referral can be set to Channel Partner), referred_by_contact_id / referral_source_contact_id set or fix the person who made the intro (a contact in the deal's workspace; null clears) and referred_by sets or clears the referral source display name (deals with a referred_by name count in Referral Source tiers); referred_by_crm_company_id sets a same-workspace referring company (null clears); setting an intro contact defaults its company when empty, regardless of sourced_via. Optional counted_as_referral sets the \"Counted as referral\" override (true = Yes, false = No, null = Auto, which follows Sourced Via: Referral or Channel Partner count); it overrides Sourced Via in every referral and partner metric and only Partner Rules admins may change it. Each of these changes is written to the deal audit log with old and new values. The returned deal carries channel_partner_missing: true when Sourced Via is Channel Partner but no partner is linked. Optional crm_company_id links an accessible CRM company in the same workspace, with atomic MCP deal activity and no-op identical retries. Optional pipeline_id requires stage (id or display label) from the accessible target pipeline in the same workspace; pipeline and stage update atomically with history and activity. Only fields you pass are changed; omitted new fields retain existing behavior. Distressed Debt deals also accept dd_sale_type (multi-select array; a single string is also accepted), dd_principal, dd_expected_price, dd_credit_bid, dd_bid_deadline, dd_auction_date, dd_close_deadline, dd_intermediary_name (Sale Agent), dd_intermediary_contact_id (Sale Agent Contact, same workspace), dd_total_debt, dd_default_status, dd_asking_price, dd_arr, dd_net_retention, dd_ebitda, dd_months_of_cash and success_fee_percent (Our Fee; null clears; all rejected on deals outside that pipeline; each change is written to the deal audit log). Returns the updated deal with crm_company_id, pipeline_id, pipeline_name, stage and stage_label. Requires user approval.",
   inputSchema: {
     deal_id: z.string().uuid(),
     crm_company_id: z.string().uuid().optional().describe("Accessible CRM company UUID in this deal's workspace; only sets deals.crm_company_id."),
@@ -89,7 +90,7 @@ export default defineTool({
     if (statusInput !== undefined) {
       const resolved = resolveDealStatus(statusInput);
       if ("error" in resolved) return errorResult(resolved.error);
-      const { data: before, error } = await sb.from("deals").select("company, company_id, pipeline_id, status, deal_owner, manager").eq("id", deal_id).maybeSingle();
+      const { data: before, error } = await sb.from("deals").select("company, company_id, pipeline_id, status, deal_owner").eq("id", deal_id).maybeSingle();
       if (error) return errorResult(error.message);
       if (!before) return errorResult("Deal not found or you do not have permission to update it.");
       if ((before.status || null) !== resolved.status) {
@@ -134,9 +135,11 @@ export default defineTool({
       const row = "sourced_via" in row0 && "channel_partner_id" in row0 ? { ...row0, channel_partner_missing: isChannelPartnerMissing(row0 as { sourced_via?: string | null; channel_partner_id?: string | null }) } : row0;
       return typeChange ? { ...row, deal_type: typeChange.ids, deal_type_change: { status: typeChange.changed ? "changed" : "no_change", ...(typeChange.note ? { note: typeChange.note } : {}) } } : row;
     };
+    // Set by a status change that calls for a follow-up task.
+    let followUp: Record<string, unknown> | null = null;
     // Final response: the whole deal ("full", default) or the short summary row.
     const finish = async (row: Record<string, unknown>) => {
-      const full = withDealType(row);
+      const full = { ...withDealType(row), ...(followUp ? { follow_up_task: followUp } : {}) };
       if (response_mode !== "summary") return textResult(full, { deal_id });
       let labelled = full as Record<string, unknown> & { stage?: string | null; pipeline_id?: string | null };
       if (labelled.pipeline_name === undefined || labelled.stage_label === undefined) [labelled] = await withStageLabels(sb, [labelled]);
@@ -147,6 +150,7 @@ export default defineTool({
       return textResult({
         id: labelled.id ?? deal_id, company: labelled.company ?? null, pipeline_name: labelled.pipeline_name ?? null, stage_label: labelled.stage_label ?? null, status: labelled.status ?? null,
         deal_type: dealTypes ?? null, ...(labelled.deal_type_change ? { deal_type_change: labelled.deal_type_change } : {}),
+        ...(followUp ? { follow_up_task: followUp } : {}),
       }, { deal_id });
     };
     // Distressed Debt fields: validated against the deal's class and the option lists, then
@@ -244,13 +248,22 @@ export default defineTool({
       if (!data) return errorResult("Deal not found or you do not have permission to update it.");
       // The same follow-up the app runs after a status change. A failure here never undoes the save.
       try {
-        await runLifecycleFollowUp(sb, {
+        const outcome = await runLifecycleFollowUp(sb, {
           dealId: deal_id, dealName: before.company || "", currentUserId: ctx.getUserId(), companyId: before.company_id,
-          managerUserId: (patch.deal_owner as string | undefined ?? before.deal_owner) || (patch.manager as string | undefined ?? before.manager) || null,
+          dealOwner: (patch.deal_owner as string | undefined) ?? before.deal_owner ?? null,
           previousStatus: before.status, nextStatus: data.status,
           previousPipelineId: before.pipeline_id, nextPipelineId: data.pipeline_id,
         });
-      } catch (e) { console.error("[update_deal] lifecycle follow-up failed", e); }
+        if (outcome?.action === "failed") followUp = { action: "failed", error: outcome.error };
+        else if (outcome) {
+          const { task } = outcome;
+          followUp = { action: outcome.action, task_id: task.id, title: task.title, due_date: task.due_date, assigned_to: task.assigned_to, owner_matched: outcome.ownerMatched };
+          if (outcome.action === "created") followUp.asana = await sendCreatedTaskToAsana(sb, task, ctx.getUserId());
+        }
+      } catch (e) {
+        console.error("[update_deal] lifecycle follow-up failed", e);
+        followUp = { action: "failed", error: e instanceof Error ? e.message : String(e) };
+      }
       const [updated] = await withStageLabels(sb, [data]);
       return finish(updated);
     }

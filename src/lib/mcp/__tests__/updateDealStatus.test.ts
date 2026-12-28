@@ -67,7 +67,7 @@ describe("update_deal status", () => {
     expect(sent()).toMatchObject({ p_status: "at-risk", p_note: "<p>Lender slipping</p>", p_pipeline_id: null, p_patch: {} });
     expect(update).not.toHaveBeenCalled();
     expect(res.data).toMatchObject({ status: "at-risk" });
-    expect(runLifecycleFollowUp).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ previousStatus: "on-track", nextStatus: "at-risk", companyId: "ws-1", currentUserId: "user-1", managerUserId: "James Turner" }));
+    expect(runLifecycleFollowUp).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ previousStatus: "on-track", nextStatus: "at-risk", companyId: "ws-1", currentUserId: "user-1", dealOwner: "James Turner" }));
   });
   it("refuses a change without a note and writes nothing, other fields included", async () => {
     const res = await invoke({ deal_id, status: "on-hold", value: 5, sourced_via: "Referral", deal_type: ["abl"] });

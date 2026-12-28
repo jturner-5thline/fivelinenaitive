@@ -1176,23 +1176,20 @@ export function useDealsDatabase() {
       }
 
       // 5th Line lifecycle automation: clear notifications + task due dates
-      // and schedule a "Follow Up on [DEAL NAME]" task for the deal manager.
+      // and schedule a "Follow Up on [DEAL NAME]" task for the deal owner.
       if (userId && previousDeal) {
         (async () => {
           try {
-            const { data: mem } = await supabase
+            const { data: mem, error: memError } = await supabase
               .from('company_members')
               .select('company_id')
               .eq('user_id', userId)
               .maybeSingle();
-            const managerId =
-              (updates.dealOwner ?? (previousDeal as any).dealOwner) ||
-              (updates.manager ?? previousDeal.manager) ||
-              null;
-            await applyLifecycleFollowUp({
+            if (memError) console.error('[updateDeal] lifecycle follow-up: workspace lookup failed', memError);
+            const outcome = await applyLifecycleFollowUp({
               dealId,
               dealName: previousDeal.company || '',
-              managerUserId: typeof managerId === 'string' && managerId ? managerId : null,
+              dealOwner: (updates.dealOwner ?? (previousDeal as any).dealOwner) || null,
               currentUserId: userId,
               companyId: (mem as any)?.company_id ?? null,
               previousStatus: previousDeal.status ?? null,
@@ -1200,6 +1197,13 @@ export function useDealsDatabase() {
               previousPipelineId: previousDeal.pipelineId ?? null,
               nextPipelineId: updates.pipelineId !== undefined ? updates.pipelineId : previousDeal.pipelineId,
             });
+            if (outcome?.action === 'failed') {
+              toast({
+                title: 'Follow-up task was not created',
+                description: `The deal was saved, but its follow-up task failed: ${outcome.error}`,
+                variant: 'destructive',
+              });
+            }
           } catch (err) {
             console.error('[updateDeal] lifecycle follow-up failed', err);
           }
