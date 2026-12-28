@@ -12,7 +12,7 @@
   "mcp": {
     "server": {
       "name": "naitive",
-      "version": "0.12.1",
+      "version": "0.13.0",
       "title": "naitive"
     },
     "tools": [
@@ -272,7 +272,7 @@
                   "type": "null"
                 }
               ],
-              "description": "Required on Active Deals from Proposal Issued onwards, except paused/on hold and closed stages."
+              "description": "Required on Active Deals from Proposal Issued onwards, except paused/on hold and closed stages, and status off-track. An off-track Active Deals deal is saved with no closing or projected close date (values sent are recorded in its audit log)."
             },
             "projected_close_date": {
               "anyOf": [
@@ -3557,7 +3557,7 @@
                 "string",
                 "null"
               ],
-              "description": "ISO date, or null to clear. Required (and cannot be cleared) on Active Deals from Proposal Issued onwards, except paused/on hold and closed stages."
+              "description": "ISO date, or null to clear. Required (and cannot be cleared) on Active Deals from Proposal Issued onwards, except paused/on hold and closed stages. Off Track deals are exempt in every stage."
             },
             "deal_owner": {
               "type": "string",
@@ -9598,7 +9598,7 @@
       {
         "name": "get_cashflow_metrics",
         "title": "Get cash flow metrics (Finance headline widgets)",
-        "description": "Returns the exact Finance > Cash Flow headline figures: Cash In, Cash Out, Net Change (current week through weeks_future), and Peak Cash / Low Cash with their week-ending dates (weeks_past through weeks_future). Uses the same calculation as the Finance page, including scheduled entries, deal fee projections, manual date/amount moves and weekly overrides. Defaults to the workspace's saved Finance window. Figures match the page with no Year/Quarter/Entity/Category filters applied. Set include_account_breakdown to also get by_account: the page's By bank account table (balance now from the synced QuickBooks accounts, projected week-end balances, planned transfers, total and difference from the combined forecast).",
+        "description": "Returns the exact Finance > Cash Flow headline figures: Cash In, Cash Out, Net Change (current week through weeks_future), and Peak Cash / Low Cash with their week-ending dates (weeks_past through weeks_future). Uses the same calculation as the Finance page, including scheduled entries, deal fee projections, manual date/amount moves and weekly overrides. Like the page, it leaves out fees dated today or later for Off Track deals in Active Deals and names them in excluded_off_track. Defaults to the workspace's saved Finance window. Figures match the page with no Year/Quarter/Entity/Category filters applied. Set include_account_breakdown to also get by_account: the page's By bank account table (balance now from the synced QuickBooks accounts, projected week-end balances, planned transfers, total and difference from the combined forecast).",
         "annotations": {
           "readOnlyHint": true,
           "idempotentHint": true,
