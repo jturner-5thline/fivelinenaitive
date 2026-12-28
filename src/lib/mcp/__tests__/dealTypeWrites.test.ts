@@ -154,7 +154,7 @@ describe("update_deal response_mode", () => {
   it("summary returns only the short row", async () => {
     const fake = fakeSb(deals); use(fake);
     const res = (await updateDeal.handler({ deal_id: A, deal_type: ["ABL"], response_mode: "summary" } as never, ctx)) as { data: Record<string, unknown> };
-    expect(Object.keys(res.data).sort()).toEqual(["company", "deal_type", "deal_type_change", "id", "pipeline_name", "stage_label"]);
+    expect(Object.keys(res.data).sort()).toEqual(["company", "deal_type", "deal_type_change", "id", "pipeline_name", "stage_label", "status"]);
     expect(res.data).toMatchObject({ id: A, company: "Alpha", deal_type: ["abl"], deal_type_change: { status: "changed" } });
   });
   it("dry_run alone has no effect on a single-deal call", async () => {

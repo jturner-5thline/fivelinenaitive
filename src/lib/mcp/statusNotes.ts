@@ -7,6 +7,9 @@ export type NoteMode = "prepend" | "append" | "replace";
 const EMPTY = new Set(["", "<p></p>", "<p><br></p>"]);
 const isEmpty = (s: string | null | undefined) => EMPTY.has(String(s ?? "").trim());
 
+/** True when a note has no visible text, including empty editor markup. */
+export const isBlankNote = (s: string | null | undefined) => !String(s ?? "").replace(/<[^>]*>|&nbsp;/g, " ").trim();
+
 /** Convert plain text to the HTML paragraphs the Status Note box renders. HTML input is kept as-is. */
 export function toHtml(note: string): string {
   if (/<\/?(p|ul|ol|li|br|strong|em)\b/i.test(note)) return note;

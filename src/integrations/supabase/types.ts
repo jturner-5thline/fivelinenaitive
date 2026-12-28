@@ -34652,6 +34652,17 @@ export type Database = {
         Args: { p_deal_id: string; p_patch: Json; p_pipeline_id: string }
         Returns: Json
       }
+      mcp_update_deal_status: {
+        Args: {
+          p_deal_id: string
+          p_deal_type?: Json
+          p_note: string
+          p_patch: Json
+          p_pipeline_id: string
+          p_status: string
+        }
+        Returns: Json
+      }
       mcp_update_lender: {
         Args: {
           p_change_reason?: string

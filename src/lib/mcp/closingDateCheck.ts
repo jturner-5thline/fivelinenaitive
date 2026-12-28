@@ -9,7 +9,7 @@ import { closingDateBlockMessage, type ClosingDatePipeline } from "../closingDat
 export async function closingDateBlocksUpdate(
   sb: SupabaseClient,
   dealId: string,
-  input: { pipeline_id?: string; stage?: string; closing_date?: string | null },
+  input: { pipeline_id?: string; stage?: string; closing_date?: string | null; status?: string | null },
 ): Promise<string | null> {
   const { data: deal, error } = await sb.from("deals")
     .select("company_id, pipeline_id, stage, status, closing_date").eq("id", dealId).maybeSingle();
@@ -33,6 +33,6 @@ export async function closingDateBlocksUpdate(
   return closingDateBlockMessage(
     pipelines,
     { pipelineId: deal.pipeline_id, stage: deal.stage, status: deal.status, closingDate: deal.closing_date },
-    { pipelineId: input.pipeline_id, stage, closingDate: input.closing_date },
+    { pipelineId: input.pipeline_id, stage, status: input.status, closingDate: input.closing_date },
   );
 }

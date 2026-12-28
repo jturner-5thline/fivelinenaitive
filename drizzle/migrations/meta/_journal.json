@@ -1058,6 +1058,13 @@
       "when": 1798469588605,
       "tag": "0150_off_track_clears_closing_dates",
       "breakpoints": true
+    },
+    {
+      "idx": 151,
+      "version": "7",
+      "when": 1798485952762,
+      "tag": "0151_mcp_update_deal_status",
+      "breakpoints": true
     }
   ]
 }

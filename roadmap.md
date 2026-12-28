@@ -299,3 +299,8 @@
 
 ## Master Plan Net Cashflow (James: keep for later)
 - [ ] Not started. New row below Cashflow from Ops, above Ending Cash Balance: manual monthly entry, quarters sum the months, Operating and Reach, all four units. A YTD companion row is undecided.
+
+## Claude connector: set deal status
+- [x] `status` on update_deal (fresh note required, saved together, closing-date rule, app follow-up steps), connector 0.14.0; database and focused tests pass; full suite has only the 19 older failures.
+- [ ] Publish (this is what deploys the connector), then refresh it in Claude — needs the user.
+- [ ] App's "Follow Up on …" task is never created when the deal owner is a name — offered to fix, waiting on the user.
