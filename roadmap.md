@@ -1,5 +1,8 @@
 # Roadmap
 
+## Weekly Cash Flow expand/collapse controls
+- [x] Separate top-right Expand All and Collapse All buttons cover both main sections and nested groups, using existing styling and wrapping on phones. All 51 Cash Flow tests, new-test lint, automatic compilation and diff checks pass; signed-in 1280×1800 and 390×844 preview interactions pass with unchanged Ending Cash. Existing unrelated lender-note read errors remain; no financial records changed, no dependencies removed, no publication performed.
+
 ## Cash Flow forward range
 - [x] Restore the selected Weeks Future range up to 12 weeks and generate missing future weeks. All 53 Cash Flow/connector tests pass, including horizon, existing-week parity and range interaction regressions; automatic build OK. Signed-in preview checks at 1280×1800 and 390×844 verify 0/3/8/12 weeks and the cap; original Beginning Cash, Net Change and Ending Cash cells match. No financial records changed; published site unchecked. New/updated tests lint clean; existing production-file lint failures match the original versions.
 

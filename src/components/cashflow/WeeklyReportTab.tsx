@@ -666,6 +666,12 @@ export const WeeklyReportTab = memo(function WeeklyReportTab({
   const toggleDebtAdv = useCallback(() => setDebtAdvCollapsed(p => !p), []);
   const toggleTransfers = useCallback(() => setTransfersCollapsed(p => !p), []);
 
+  const setAllGroupsCollapsed = useCallback((collapsed: boolean) => {
+    setCollapsedSections({ receipts: collapsed, disbursements: collapsed });
+    setDebtAdvCollapsed(collapsed);
+    setTransfersCollapsed(collapsed);
+  }, []);
+
   const parentSumForWeek = useCallback((entry: any): number => {
     let s = 0;
     for (const k of DEBT_ADV_SUBKEYS) s += Number(entry?.[k]) || 0;
@@ -966,7 +972,7 @@ export const WeeklyReportTab = memo(function WeeklyReportTab({
               </span>
             )}
           </div>
-          <div className="cf-range-controls">
+          <div className="cf-range-controls" style={{ flexWrap: 'wrap', justifyContent: 'flex-end', marginLeft: 'auto' }}>
             {toolbarActions}
             <button className="cf-btn cf-btn-secondary" onClick={() => setSavePlanOpen(true)}>Save Plan</button>
             <div style={{ position: 'relative', display: 'inline-flex', alignItems: 'center' }}>
@@ -1014,6 +1020,8 @@ export const WeeklyReportTab = memo(function WeeklyReportTab({
               ))}
             </select>
             <button className="cf-btn cf-btn-primary" onClick={onExport}>Export PDF</button>
+            <button type="button" className="cf-btn cf-btn-secondary" onClick={() => setAllGroupsCollapsed(false)}>Expand All</button>
+            <button type="button" className="cf-btn cf-btn-secondary" onClick={() => setAllGroupsCollapsed(true)}>Collapse All</button>
           </div>
         </div>
 
