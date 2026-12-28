@@ -1,3 +1,4 @@
+import { computeStageEntryMetric, fetchStageEntryRows } from '@/lib/dashboardTiles/debtStageEntry';
 import { brandAwarenessValue, reportFinservValue } from "@/lib/insightsReports";
 import { finservClientKey, isFinServActiveClientAt, countsTowardFinServMrrAt } from '@/lib/finservActiveAt';
 /**
@@ -441,9 +442,14 @@ export function useInsightsLiveMetricValue(
   const daStages = metricSourceId ? (DA_STAGE_MAP[metricSourceId] ?? []) : [];
   const debtAdvisoryStage = useQuery({
     enabled: isDebtAdvisory && !isDaBoard && !!period && daStages.length > 0,
-    queryKey: ['insights-live-debt-advisory-stage', metricSourceId, period?.start ?? null, period?.end ?? null],
+    queryKey: ['insights-live-debt-advisory-stage-first-close', metricSourceId, period?.start ?? null, period?.end ?? null],
     staleTime: 60_000,
     queryFn: async () => {
+      if (metricSourceId === 'da-deals-closed-count' || metricSourceId === 'da-deals-closed-dollars') {
+        const stages = ['funded-invoiced'];
+        const rows = await fetchStageEntryRows(supabase, stages, { start: period!.start, end: period!.end }, [ACTIVE_PIPELINE_ID]);
+        return computeStageEntryMetric(rows, stages, { startDate: period!.start, endDate: period!.end }, [ACTIVE_PIPELINE_ID]);
+      }
       const { data, error } = await supabase
         .from('deal_stage_history')
         .select('deal_id, changed_at, deals!inner (company, value, pipeline_id)')

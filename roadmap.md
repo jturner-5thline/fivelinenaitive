@@ -1,5 +1,9 @@
 # Roadmap
 
+## Debt Advisory first-ever closing
+- [x] Shared lifetime first closing for Deals Closed, Dollars Funded, averages, trends, report values and connector; all history paginated and synthetic dates only for missing history. No stored data changes.
+- [x] Read-only Jan 2025–Dec 2026 comparison and signed-in desktop YTD count/date drilldown verified.
+
 ## Weekly Cash Flow expand/collapse controls
 - [x] Separate top-right Expand All and Collapse All buttons cover both main sections and nested groups, using existing styling and wrapping on phones. All 51 Cash Flow tests, new-test lint, automatic compilation and diff checks pass; signed-in 1280×1800 and 390×844 preview interactions pass with unchanged Ending Cash. Existing unrelated lender-note read errors remain; no financial records changed, no dependencies removed, no publication performed.
 

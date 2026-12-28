@@ -24,7 +24,7 @@ export const DEBT_REALM_ID = "193514877331929";
  */
 export const STAGE_LABEL_VARIANTS: Record<string, string[]> = {
   "funded-invoiced": ["funded-invoiced", "Funded/Invoiced", "Funded / Invoiced", "Closed & Funded"],
-  "closed-won": ["closed-won", "Closed Won"],
+  "closed-won": ["closed-won", "Closed Won", "Closed won"],
   "proposal-issued": ["proposal-issued", "Proposal Issued"],
   "terms-issued": ["terms-issued", "Terms Issued"],
   "final-credit-items": ["final-credit-items", "Final Credit Items"],
@@ -46,6 +46,19 @@ const STAGE_LABEL_LOOKUP: Map<string, string> = (() => {
 })();
 
 const CLOSED_STAGE_SLUGS = new Set(["funded-invoiced", "closed-won"]);
+/** Closing metrics share one lifetime entry, never one entry per reporting window. */
+export function isLifetimeClosedMetric(stages: string[], pipelineId?: string): boolean {
+  return pipelineId === DEBT_ACTIVE_PIPELINE_ID && stages.length > 0 && stages.every((s) => CLOSED_STAGE_SLUGS.has(s));
+}
+
+export function firstClosedEntryRows(rows: StageRow[]): StageRow[] {
+  const seen = new Set<string>();
+  return [...rows].sort((a, b) => new Date(a.changed_at).getTime() - new Date(b.changed_at).getTime()).filter((r) => {
+    if (!CLOSED_STAGE_SLUGS.has(normalizeStageSlug(r.to_stage) ?? "") || seen.has(r.deal_id)) return false;
+    seen.add(r.deal_id);
+    return true;
+  });
+}
 const CLOSED_STAGE_LABEL_FOR_SLUG: Record<string, string> = {
   "funded-invoiced": "Funded/Invoiced",
   "closed-won": "Closed Won",
@@ -215,6 +228,7 @@ export async function fetchStageEntryRows(
   options?: StageEntryMetricOptions & { paginate?: boolean },
 ): Promise<StageRow[]> {
   const primaryPipelineId = pipelineIds?.[0];
+  const lifetimeClosed = isLifetimeClosedMetric(targetStages, primaryPipelineId);
   const queryStages = options?.exactStageLabels ?? expandMetricStageLabels(targetStages, primaryPipelineId);
   const build = () => {
     let query = sb
@@ -223,7 +237,7 @@ export async function fetchStageEntryRows(
         deals!inner ( company, value, manager, stage, pipeline_id, status, mrr, deal_owner )`)
       .eq("event_type", "stage_enter")
       .in("to_stage", queryStages);
-    if (!options?.firstEverInWindow) {
+    if (!options?.firstEverInWindow && !lifetimeClosed) {
       query = query.gte("changed_at", window.start).lte("changed_at", window.end + "T23:59:59.999Z");
     }
     if (pipelineIds && pipelineIds.length === 1) query = query.eq("pipeline_id", pipelineIds[0]);
@@ -231,7 +245,7 @@ export async function fetchStageEntryRows(
     return query.order("changed_at", { ascending: true });
   };
   let rows: StageRow[] = [];
-  if (options?.paginate) {
+  if (options?.paginate || lifetimeClosed) {
     const size = 1000;
     for (let from = 0; ; from += size) {
       const { data, error } = await build().order("deal_id", { ascending: true }).range(from, from + size - 1);
@@ -246,9 +260,15 @@ export async function fetchStageEntryRows(
     rows = (data ?? []) as StageRow[];
   }
   const synthetic = await fetchClosedDealsAsSyntheticRows(
-    sb, primaryPipelineId, targetStages, `${window.start}T00:00:00.000Z`, `${window.end}T23:59:59.999Z`,
+    sb, primaryPipelineId, lifetimeClosed ? ["funded-invoiced", "closed-won"] : targetStages,
+    `${window.start}T00:00:00.000Z`, `${window.end}T23:59:59.999Z`,
   );
-  const merged = [...rows, ...synthetic];
+  // A closing-date fallback may only stand in for genuinely missing history,
+  // not create a second closing in a later period.
+  const historyIds = new Set(rows.map((r) => r.deal_id));
+  const merged = lifetimeClosed
+    ? firstClosedEntryRows([...rows, ...synthetic.filter((r) => !historyIds.has(r.deal_id))])
+    : [...rows, ...synthetic];
   await applyHistoricalValuesToRows(sb, merged);
   return merged;
 }
@@ -269,7 +289,8 @@ export function computeStageEntryMetric(
   rowWindow?: { start: string; end: string },
 ) {
   const primaryPipelineId = pipelineIds?.[0];
-  const firstEverInWindow = !!options?.firstEverInWindow;
+  const lifetimeClosed = isLifetimeClosedMetric(targetStages, primaryPipelineId);
+  const firstEverInWindow = !!options?.firstEverInWindow || lifetimeClosed;
   const calendarYearDedupe = !!options?.calendarYearDedupe;
   const windowStartMs = new Date(period.startDate + "T00:00:00.000Z").getTime();
   const windowEndMs = new Date(period.endDate + "T23:59:59.999Z").getTime();
@@ -280,7 +301,7 @@ export function computeStageEntryMetric(
   const historyPipelines = options?.historyPipelineIds ? new Set(options.historyPipelineIds) : null;
 
   const seen = new Map<string, StageEntryMetricDeal | null>();
-  for (const row of rows) {
+  for (const row of lifetimeClosed ? firstClosedEntryRows(rows) : rows) {
     if (rwStart && rwEnd) {
       const ts = String(row.changed_at ?? "");
       const tsMs = new Date(ts).getTime();

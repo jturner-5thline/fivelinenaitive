@@ -30,6 +30,7 @@ import {
   fetchStageEntryRows,
   computeStageEntryMetric,
   stageEntryFetchWindow,
+  isLifetimeClosedMetric,
   fetchInvoiceRevenueTotal,
   fetchDealHoursTotal,
 } from '@/lib/dashboardTiles/debtStageEntry';
@@ -459,8 +460,11 @@ function useStageEntryTrendSeries(
   const queryStart = rawQueryStart ? shiftIsoDateMonths(rawQueryStart, -12) : '';
 
   const { data, isLoading, isFetching } = useQuery({
-    queryKey: ['stage-entry-trend-series-dsh', targetStages.join(','), pipelineId, queryStart, queryEnd],
+    queryKey: ['stage-entry-trend-series-dsh', targetStages.join(','), pipelineId, queryStart, queryEnd, isLifetimeClosedMetric(targetStages, pipelineId)],
     queryFn: async () => {
+      if (isLifetimeClosedMetric(targetStages, pipelineId)) {
+        return fetchStageEntryRows(supabase, targetStages, { start: queryStart, end: queryEnd }, [pipelineId]);
+      }
       const { data: rows, error } = await supabase
         .from('deal_stage_history')
         .select(`
@@ -597,8 +601,11 @@ function useStageEntrySplitTrendSeries(
   const queryStart = rawQueryStart ? shiftIsoDateMonths(rawQueryStart, -12) : '';
 
   const { data, isLoading, isFetching } = useQuery({
-    queryKey: ['stage-entry-split-trend-dsh', pipelineId, queryStart, queryEnd],
+    queryKey: ['stage-entry-split-trend-dsh-first-close', pipelineId, queryStart, queryEnd],
     queryFn: async () => {
+      if (isLifetimeClosedMetric(targetStages, pipelineId)) {
+        return fetchStageEntryRows(supabase, targetStages, { start: queryStart, end: queryEnd }, [pipelineId]);
+      }
       const { data: rows, error } = await supabase
         .from('deal_stage_history')
         .select(`
@@ -781,7 +788,7 @@ function useStageEntryMetric(
   const queryStages = options?.exactStageLabels ?? expandMetricStageLabels(targetStages, primaryPipelineId);
   const excludeOwnersKey = (options?.excludeDealOwners ?? []).map((s) => s.toLowerCase()).sort().join('|');
   const excludeChangedByKey = (options?.excludeChangedByUserIds ?? []).slice().sort().join('|');
-  const firstEverInWindow = !!options?.firstEverInWindow;
+  const firstEverInWindow = !!options?.firstEverInWindow || isLifetimeClosedMetric(targetStages, primaryPipelineId);
   const calendarYearDedupe = !!options?.calendarYearDedupe;
   const exactKey = options?.exactStageLabels ? options.exactStageLabels.join('|') : null;
 
@@ -1021,10 +1028,7 @@ export function usePipelineStageMetrics(quarter: QuarterOption): PipelineMetrics
 
   // Signed metrics remain stage-entry based
   const debtDealsSigned = useStageEntryMetric(SIGNED_STAGES, quarter, DEBT_STAGE_PIPELINES, { firstEverInWindow: true, historyPipelineIds: [ACTIVE_PIPELINE_ID] });
-  // Deals Closed = unique deals that entered the Funded / Invoiced stage in
-  // the active pipeline within the selected period. (The active pipeline has
-  // a single combined "Funded / Invoiced" stage, so a single stage-entry
-  // metric naturally dedupes deals that touch both Funded and Invoiced.)
+  // Deals Closed and dollars use each deal's first-ever closing entry.
   const debtDealsClosed = useStageEntryMetric(FUNDED_INVOICED_STAGE, quarter, ACTIVE_PIPELINE_ID);
   const finservDealsOnBoard = usePipelineAddedMetric(FINSERV_PIPELINE_ID, quarter);
   const finservClientsSigned = useStageEntryMetric(FS_ACTIVE_CLIENT_STAGE, quarter, FINSERV_PIPELINE_ID);
@@ -1255,13 +1259,10 @@ export function useConsolidatedDebtPipelineMetrics(
   const proposalsIssuedPrior = useStageEntryMetric(PROPOSAL_ISSUED_STAGE, priorQuarter, DEBT_STAGE_PIPELINES, SALES_PARITY_PROPOSAL_OPTS);
   const finalCreditItems = useStageEntryMetric(SIGNED_STAGES, quarter, DEBT_STAGE_PIPELINES, { firstEverInWindow: true, historyPipelineIds: [ACTIVE_PIPELINE_ID] });
   const finalCreditItemsPrior = useStageEntryMetric(SIGNED_STAGES, priorQuarter, DEBT_STAGE_PIPELINES, { firstEverInWindow: true, historyPipelineIds: [ACTIVE_PIPELINE_ID] });
-  // Closed metrics aggregate BOTH "funded-invoiced" and "closed-won" stage
-  // entries within the Active Pipeline, per product spec.
+  // All closed tiles and trends use the same first-ever closing entry.
   const CLOSED_STAGES = [FUNDED_INVOICED_STAGE, 'closed-won'];
   const fundedInvoiced = useStageEntryMetric(CLOSED_STAGES, quarter, ACTIVE_PIPELINE_ID);
-  // Closed KPI tiles (Deals Closed / Dollars Funded) are strictly entries into
-  // Funded / Invoiced only — Closed Won is excluded per product spec. Trend
-  // charts below continue to include Closed Won via CLOSED_STAGES.
+  // The shared metric maps Closed Won to the combined closed KPI as well.
   const fundedInvoicedOnly = useStageEntryMetric(FUNDED_INVOICED_STAGE, quarter, ACTIVE_PIPELINE_ID);
   const fundedInvoicedOnlyPrior = useStageEntryMetric(FUNDED_INVOICED_STAGE, priorQuarter, ACTIVE_PIPELINE_ID);
   const fundedInvoicedTrend = useStageEntryTrendSeries(CLOSED_STAGES, todayAnchor, ACTIVE_PIPELINE_ID);

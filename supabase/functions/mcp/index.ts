@@ -5795,7 +5795,7 @@ var DEBT_IN_DEVELOPMENT_PIPELINE_ID = "40b17dfb-9122-49e0-bf7c-5aa993d5d615";
 var DEBT_REALM_ID = "193514877331929";
 var STAGE_LABEL_VARIANTS = {
   "funded-invoiced": ["funded-invoiced", "Funded/Invoiced", "Funded / Invoiced", "Closed & Funded"],
-  "closed-won": ["closed-won", "Closed Won"],
+  "closed-won": ["closed-won", "Closed Won", "Closed won"],
   "proposal-issued": ["proposal-issued", "Proposal Issued"],
   "terms-issued": ["terms-issued", "Terms Issued"],
   "final-credit-items": ["final-credit-items", "Final Credit Items"],
@@ -5815,6 +5815,17 @@ var STAGE_LABEL_LOOKUP = (() => {
   return map;
 })();
 var CLOSED_STAGE_SLUGS = /* @__PURE__ */ new Set(["funded-invoiced", "closed-won"]);
+function isLifetimeClosedMetric(stages, pipelineId) {
+  return pipelineId === DEBT_ACTIVE_PIPELINE_ID && stages.length > 0 && stages.every((s2) => CLOSED_STAGE_SLUGS.has(s2));
+}
+function firstClosedEntryRows(rows) {
+  const seen = /* @__PURE__ */ new Set();
+  return [...rows].sort((a, b) => new Date(a.changed_at).getTime() - new Date(b.changed_at).getTime()).filter((r) => {
+    if (!CLOSED_STAGE_SLUGS.has(normalizeStageSlug(r.to_stage) ?? "") || seen.has(r.deal_id)) return false;
+    seen.add(r.deal_id);
+    return true;
+  });
+}
 var CLOSED_STAGE_LABEL_FOR_SLUG = {
   "funded-invoiced": "Funded/Invoiced",
   "closed-won": "Closed Won"
@@ -5918,11 +5929,12 @@ function stageEntryFetchWindow(startDate, endDate, options) {
 }
 async function fetchStageEntryRows(sb, targetStages, window2, pipelineIds, options) {
   const primaryPipelineId = pipelineIds?.[0];
+  const lifetimeClosed = isLifetimeClosedMetric(targetStages, primaryPipelineId);
   const queryStages = options?.exactStageLabels ?? expandMetricStageLabels(targetStages, primaryPipelineId);
   const build = () => {
     let query = sb.from("deal_stage_history").select(`deal_id, changed_at, to_stage, to_stage_id, from_stage_id, changed_by, pipeline_id,
         deals!inner ( company, value, manager, stage, pipeline_id, status, mrr, deal_owner )`).eq("event_type", "stage_enter").in("to_stage", queryStages);
-    if (!options?.firstEverInWindow) {
+    if (!options?.firstEverInWindow && !lifetimeClosed) {
       query = query.gte("changed_at", window2.start).lte("changed_at", window2.end + "T23:59:59.999Z");
     }
     if (pipelineIds && pipelineIds.length === 1) query = query.eq("pipeline_id", pipelineIds[0]);
@@ -5930,7 +5942,7 @@ async function fetchStageEntryRows(sb, targetStages, window2, pipelineIds, optio
     return query.order("changed_at", { ascending: true });
   };
   let rows = [];
-  if (options?.paginate) {
+  if (options?.paginate || lifetimeClosed) {
     const size = 1e3;
     for (let from = 0; ; from += size) {
       const { data, error } = await build().order("deal_id", { ascending: true }).range(from, from + size - 1);
@@ -5947,17 +5959,19 @@ async function fetchStageEntryRows(sb, targetStages, window2, pipelineIds, optio
   const synthetic = await fetchClosedDealsAsSyntheticRows(
     sb,
     primaryPipelineId,
-    targetStages,
+    lifetimeClosed ? ["funded-invoiced", "closed-won"] : targetStages,
     `${window2.start}T00:00:00.000Z`,
     `${window2.end}T23:59:59.999Z`
   );
-  const merged = [...rows, ...synthetic];
+  const historyIds = new Set(rows.map((r) => r.deal_id));
+  const merged = lifetimeClosed ? firstClosedEntryRows([...rows, ...synthetic.filter((r) => !historyIds.has(r.deal_id))]) : [...rows, ...synthetic];
   await applyHistoricalValuesToRows(sb, merged);
   return merged;
 }
 function computeStageEntryMetric(rows, targetStages, period, pipelineIds, options, rowWindow) {
   const primaryPipelineId = pipelineIds?.[0];
-  const firstEverInWindow = !!options?.firstEverInWindow;
+  const lifetimeClosed = isLifetimeClosedMetric(targetStages, primaryPipelineId);
+  const firstEverInWindow = !!options?.firstEverInWindow || lifetimeClosed;
   const calendarYearDedupe = !!options?.calendarYearDedupe;
   const windowStartMs = (/* @__PURE__ */ new Date(period.startDate + "T00:00:00.000Z")).getTime();
   const windowEndMs = (/* @__PURE__ */ new Date(period.endDate + "T23:59:59.999Z")).getTime();
@@ -5967,7 +5981,7 @@ function computeStageEntryMetric(rows, targetStages, period, pipelineIds, option
   const excludedChangedBy = new Set(options?.excludeChangedByUserIds ?? []);
   const historyPipelines = options?.historyPipelineIds ? new Set(options.historyPipelineIds) : null;
   const seen = /* @__PURE__ */ new Map();
-  for (const row of rows) {
+  for (const row of lifetimeClosed ? firstClosedEntryRows(rows) : rows) {
     if (rwStart && rwEnd) {
       const ts = String(row.changed_at ?? "");
       const tsMs = new Date(ts).getTime();
@@ -6753,7 +6767,7 @@ async function debtAdvisoryTiles(sb, periods, inc, off, lim, now = /* @__PURE__ 
         "Deals Closed",
         closed,
         "entered Funded / Invoiced",
-        `First stage_enter per deal within the period into Funded / Invoiced or Closed Won (any stored spelling) on the Active Pipeline only, plus Active Pipeline deals currently in those stages whose closing_date falls in the period but lack a history row; ${TEST}; collapsed by company name keeping the earliest entry; $ (Dollars Funded) = deal value at the time of entry. ${TZ}`
+        `First-ever stage_enter per deal across all history into Funded / Invoiced or Closed Won, counted only in the period of that first entry (any stored spelling) on the Active Pipeline only, plus Active Pipeline deals currently in those stages whose closing_date falls in the period but lack a history row; ${TEST}; collapsed by company name keeping the earliest entry; $ (Dollars Funded) = deal value at the time of entry. ${TZ}`
       ),
       avgTile(
         "average_deal_on_the_board",
@@ -6791,7 +6805,7 @@ async function debtAdvisoryTiles(sb, periods, inc, off, lim, now = /* @__PURE__ 
         avg(closed6.dollarVolume, closed6.count),
         "usd",
         `trailing 6 months (${six6})`,
-        `Deal value \xF7 count of deals with a first stage_enter into Funded / Invoiced or Closed Won on the Active Pipeline over the trailing 6 calendar months (closing_date fallback, ${TEST}, collapsed by company name). ${anchorNote}`,
+        `Deal value \xF7 count of deals with their first-ever stage_enter across all history into Funded / Invoiced or Closed Won on the Active Pipeline over the trailing 6 calendar months (closing_date fallback, ${TEST}, collapsed by company name). ${anchorNote}`,
         { numerator: closed6.dollarVolume, denominator: closed6.count, window: six },
         "no_closed_deals_in_trailing_6_months"
       ),
@@ -6801,7 +6815,7 @@ async function debtAdvisoryTiles(sb, periods, inc, off, lim, now = /* @__PURE__ 
         avg(rev12, closed12.count),
         "usd",
         `trailing 12 months (${ttm})`,
-        `Sum of 5th Line Capital Advisors QuickBooks invoice totals \xF7 count of deals with a first stage_enter into Funded / Invoiced or Closed Won on the Active Pipeline over the same trailing 12 calendar months. ${anchorNote}`,
+        `Sum of 5th Line Capital Advisors QuickBooks invoice totals \xF7 count of deals with their first-ever stage_enter across all history into Funded / Invoiced or Closed Won on the Active Pipeline over the same trailing 12 calendar months. ${anchorNote}`,
         { revenue: rev12, closed_deals: closed12.count, window: twelve },
         "no_closed_deals_in_trailing_12_months"
       ),
