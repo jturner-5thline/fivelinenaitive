@@ -4,6 +4,7 @@ import { useState, useEffect, useCallback, useRef } from 'react';
 import { supabase } from '@/integrations/supabase/client';
 import { Deal, DealLender, DealStatus, DealStage, DealClass, EngagementType, ExclusivityType, Referrer, LenderNoteHistory, LenderTrackingStatus } from '@/types/deal';
 import { toast } from '@/hooks/use-toast';
+import { CLOSING_DATE_REQUIRED_MESSAGE, isClosingDateError } from '@/lib/closingDateRule';
 import type { TriggerType } from '@/components/workflows/WorkflowBuilder';
 import { getNaitivePipelineId, excludeNaitivePipelineDeals } from '@/utils/naitivePipelineExclusion';
 import { autoPopulateOutstandingItems, isActivePipeline, isFinalCreditItemsStage, isNdaNeedsListSentStage } from '@/utils/autoPopulateOutstandingItems';
@@ -540,6 +541,7 @@ export function useDealsDatabase() {
           company_id: memberData?.company_id || null,
            pipeline_id: dealData.pipelineId || null,
            deal_class: dealData.dealClass || 'standard',
+           closing_date: dealData.closingDate || null,
          })
         .select()
         .single();
@@ -654,7 +656,7 @@ export function useDealsDatabase() {
       console.error('Error creating deal:', err);
       toast({
         title: "Error",
-        description: "Failed to create deal",
+        description: isClosingDateError(err) ? CLOSING_DATE_REQUIRED_MESSAGE : "Failed to create deal",
         variant: "destructive",
       });
       return null;
@@ -662,7 +664,7 @@ export function useDealsDatabase() {
   }, [userId]);
 
   // Update a deal (optimistic)
-  const updateDeal = useCallback(async (dealId: string, updates: Partial<Deal>) => {
+  const updateDeal = useCallback(async (dealId: string, updates: Partial<Deal>): Promise<boolean> => {
     // Store previous state for rollback
     const previousDeals = deals;
     let previousDeal = deals.find(d => d.id === dealId);
@@ -1294,15 +1296,17 @@ export function useDealsDatabase() {
             });
         }
       }
+      return true;
     } catch (err) {
       // Rollback on error
       setDeals(previousDeals);
       console.error('Error updating deal:', err);
       toast({
         title: "Error",
-        description: "Failed to update deal",
+        description: isClosingDateError(err) ? CLOSING_DATE_REQUIRED_MESSAGE : "Failed to update deal",
         variant: "destructive",
       });
+      return false;
     } finally {
       // Clear pending flag after a delay to allow realtime to settle
       setTimeout(() => {

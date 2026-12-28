@@ -12,7 +12,7 @@
   "mcp": {
     "server": {
       "name": "naitive",
-      "version": "0.12.0",
+      "version": "0.12.1",
       "title": "naitive"
     },
     "tools": [
@@ -271,7 +271,8 @@
                 {
                   "type": "null"
                 }
-              ]
+              ],
+              "description": "Required on Active Deals from Proposal Issued onwards, except paused/on hold and closed stages."
             },
             "projected_close_date": {
               "anyOf": [
@@ -3556,7 +3557,7 @@
                 "string",
                 "null"
               ],
-              "description": "ISO date, or null to clear."
+              "description": "ISO date, or null to clear. Required (and cannot be cleared) on Active Deals from Proposal Issued onwards, except paused/on hold and closed stages."
             },
             "deal_owner": {
               "type": "string",

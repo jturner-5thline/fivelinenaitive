@@ -62,10 +62,11 @@ export function MoveToPipelineDialog({ dealId, dealName, currentPipelineId, isOp
     if (!selectedPipelineId || !selectedStageId) return;
     setIsMoving(true);
     try {
-      await updateDeal(dealId, {
+      const saved = await updateDeal(dealId, {
         pipelineId: selectedPipelineId,
         stage: selectedStageId,
       });
+      if (saved === false) return;
       if (statusNote.trim()) {
         await addStatusNote(statusNote.trim());
       }

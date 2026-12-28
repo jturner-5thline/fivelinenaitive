@@ -30,7 +30,7 @@ export function DealsBulkActionBar({ selectedDealIds, onClearSelection, onComple
       const ids = Array.from(selectedDealIds);
       const results = await Promise.allSettled(ids.map(id => updateDeal(id, updates as any)));
       const total = ids.length;
-      const updated = results.filter(r => r.status === 'fulfilled').length;
+      const updated = results.filter(r => r.status === 'fulfilled' && r.value !== false).length;
       if (updated === total) {
         toast.success(`Updated ${label} for ${total} deal${total > 1 ? 's' : ''}`);
         onComplete();

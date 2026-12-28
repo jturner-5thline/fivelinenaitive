@@ -198,6 +198,7 @@ import { useAutoSave } from '@/hooks/useAutoSave';
 import { useUserEditedFields } from '@/hooks/useUserEditedFields';
 import { usePipelineStageConfig } from '@/hooks/usePipelineStageConfig';
 import { usePipelineContext } from '@/contexts/PipelineContext';
+import { CLOSING_DATE_REQUIRED_MESSAGE, isClosingDateBlocked } from '@/lib/closingDateRule';
 import { useSaveOperation } from '@/hooks/useSaveOperation';
 import { useDealPanelOrder, DealPanelId } from '@/hooks/useDealPanelOrder';
 import { useDealInfoFieldOrder, DealInfoFieldId, DEAL_INFO_FIELD_DEFINITIONS } from '@/hooks/useDealInfoFieldOrder';
@@ -3157,12 +3158,23 @@ export default function DealDetail() {
   // Fields that should log activity (significant changes only)
   const ACTIVITY_LOG_FIELDS: (keyof Deal)[] = ['status', 'stage', 'value', 'manager', 'dealOwner', 'engagementType', 'exclusivity', 'dealTypes', 'mrr' as keyof Deal];
   
-  const updateDeal = (field: keyof Deal, value: string | number | string[] | boolean | Referrer | null | undefined) => {
+  /** Says why and returns true when the change breaks the closing-date rule (the database enforces it too). */
+  const refusedForClosingDate = (change: Partial<Deal>): boolean => {
+    if (!deal || !isClosingDateBlocked(pipelines, deal, change)) return false;
+    toast({ title: CLOSING_DATE_REQUIRED_MESSAGE, variant: 'destructive' });
+    return true;
+  };
+
+  /** `extra` saves further fields in the same write (a pipeline move and its stage). */
+  const updateDeal = (field: keyof Deal, value: string | number | string[] | boolean | Referrer | null | undefined, extra?: Partial<Deal>) => {
+    // Refuse before anything is shown or logged as changed.
+    const change = { ...extra, [field]: value } as Partial<Deal>;
+    if ((field === 'stage' || field === 'closingDate') && refusedForClosingDate(change)) return;
     setDeal(prev => {
       if (!prev) return prev;
       // Save current state to history before updating
       setEditHistory(history => [...history, { deal: prev, field, timestamp: new Date() }]);
-      const syncedPatch = syncFinServValuePatch({ [field]: value } as Partial<Deal>, prev);
+      const syncedPatch = syncFinServValuePatch(change, prev);
       const updated = { ...prev, ...syncedPatch, updatedAt: new Date().toISOString() };
 
       // Total Fee is a Postgres generated column:
@@ -3279,7 +3291,7 @@ export default function DealDetail() {
       
       // Persist to database with loading indicator
       withSavingAsync(`deal-${field}`, async () => {
-        const patch: Partial<Deal> = syncFinServValuePatch({ [field]: value } as Partial<Deal>, prev);
+        const patch: Partial<Deal> = syncFinServValuePatch(change, prev);
         await updateDealInDb(prev.id, patch);
       });
       
@@ -4256,6 +4268,7 @@ export default function DealDetail() {
                         <DropdownMenuItem
                           key={stage.id}
                           onClick={() => {
+                            if (refusedForClosingDate({ stage: stage.id as Deal['stage'] })) return;
                             updateDeal('stage', stage.id);
                             if (is5thLineUser && genericStageId(stage.id) === 'on-hold' && deal.status !== 'on-hold') {
                               setPendingMirror({ direction: 'stage->status' });
@@ -4302,8 +4315,8 @@ export default function DealDetail() {
                                       key={stage.id}
                                       className="text-xs"
                                       onClick={() => {
-                                        updateDeal('pipelineId', pipeline.id);
-                                        updateDeal('stage', stage.id);
+                                        if (refusedForClosingDate({ stage: stage.id as Deal['stage'], pipelineId: pipeline.id })) return;
+                                        updateDeal('stage', stage.id, { pipelineId: pipeline.id });
                                         toast({
                                           title: 'Pipeline changed',
                                           description: `Moved to "${pipeline.name}" → ${stage.label}`,

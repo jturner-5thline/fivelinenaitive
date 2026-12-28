@@ -52,6 +52,7 @@ import { useDealsContext } from '@/contexts/DealsContext';
 import { useProfile } from '@/hooks/useProfile';
 import { useFirstTimeHints } from '@/hooks/useFirstTimeHints';
 import { usePipelineContext } from '@/contexts/PipelineContext';
+import { CLOSING_DATE_REQUIRED_MESSAGE, isClosingDateBlocked } from '@/lib/closingDateRule';
 import { preloadDealDetail } from '@/lib/lazyDealDetail';
 import { Switch } from '@/components/ui/switch';
 import { Label } from '@/components/ui/label';
@@ -613,7 +614,7 @@ export default function Dashboard() {
           updates.totalFee = computeTotalFee(valueOverride, deal.successFeePercent);
         }
       }
-      await updateDeal(dealId, updates);
+      if ((await updateDeal(dealId, updates)) === false) return;
       toast({ 
         title: "Deal stage updated", 
         description: "The deal has been moved to a new stage." 
@@ -629,6 +630,12 @@ export default function Dashboard() {
 
   const handleStageChange = async (dealId: string, newStage: string) => {
     const safeStage = typeof newStage === 'string' ? newStage : '';
+    // Refuse before the card moves or the size prompt opens; the database enforces the same rule.
+    const moving = allDeals.find(d => d.id === dealId);
+    if (moving && isClosingDateBlocked(pipelines, moving, { stage: safeStage })) {
+      toast({ title: CLOSING_DATE_REQUIRED_MESSAGE, variant: "destructive" });
+      return;
+    }
     // For 5th Line users, prompt deal size confirmation on specific stages
     if (is5thLine) {
       // Normalize stage ID to label-like format for matching

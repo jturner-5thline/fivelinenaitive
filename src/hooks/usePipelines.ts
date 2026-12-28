@@ -9,6 +9,8 @@ export interface Pipeline {
   name: string;
   stages: DealStageOption[];
   isDefault: boolean;
+  /** First stage from which deals need a closing date (see lib/closingDateRule). */
+  closingDateRequiredFrom?: string | null;
   position: number;
   createdAt: string;
   updatedAt: string;
@@ -67,6 +69,7 @@ export function usePipelines() {
         name: p.name,
         stages: parseStagesFromJson(p.stages),
         isDefault: p.is_default,
+        closingDateRequiredFrom: p.closing_date_required_from_stage,
         position: p.position,
         createdAt: p.created_at,
         updatedAt: p.updated_at,
@@ -115,6 +118,7 @@ export function usePipelines() {
         name: data.name,
         stages: parseStagesFromJson(data.stages),
         isDefault: data.is_default,
+        closingDateRequiredFrom: data.closing_date_required_from_stage,
         position: data.position,
         createdAt: data.created_at,
         updatedAt: data.updated_at,

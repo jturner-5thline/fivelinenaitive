@@ -7,6 +7,8 @@ vi.mock("../supabase", () => ({
   resolveStageInput: vi.fn(), withStageLabels: vi.fn(),
 }));
 vi.mock("../statusNotes", () => ({ writeDealStatusNote: vi.fn() }));
+vi.mock("../closingDateCheck", () => ({ closingDateBlocksUpdate: vi.fn(async () => false) }));
+import { closingDateBlocksUpdate } from "../closingDateCheck";
 import tool from "../tools/update-deal";
 import { requireAuth, resolveStageInput, supabaseForUser, withStageLabels } from "../supabase";
 import { writeDealStatusNote } from "../statusNotes";
@@ -44,6 +46,14 @@ describe("update_deal target pipeline", () => {
   it("requires stage before any write, including notes", async () => {
     expect(await invoke({ deal_id, pipeline_id, notes: "not written" })).toEqual({ isError: true, message: "stage is required when pipeline_id is passed." });
     expect(rpc).not.toHaveBeenCalled();
+    expect(writeDealStatusNote).not.toHaveBeenCalled();
+  });
+  it("refuses a move without a closing date before writing anything, notes included", async () => {
+    vi.mocked(closingDateBlocksUpdate).mockResolvedValueOnce(true);
+    expect(await invoke({ deal_id, stage: "Proposal Issued", notes: "not written", channel_partner_id: null }))
+      .toEqual({ isError: true, message: "Add a closing date before moving to this stage." });
+    expect(rpc).not.toHaveBeenCalled();
+    expect(from).not.toHaveBeenCalled();
     expect(writeDealStatusNote).not.toHaveBeenCalled();
   });
   it("passes label to the atomic target-pipeline resolver, not current-pipeline resolution", async () => {

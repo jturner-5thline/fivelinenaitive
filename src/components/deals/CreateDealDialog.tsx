@@ -51,6 +51,8 @@ import { useDealStages } from '@/contexts/DealStagesContext';
 import { useDealTypes } from '@/contexts/DealTypesContext';
 import { useDefaultMilestones } from '@/contexts/DefaultMilestonesContext';
 import { usePipelineContext } from '@/contexts/PipelineContext';
+import { NaitiveDatePicker } from '@/components/ui/naitive-date-picker';
+import { CLOSING_DATE_REQUIRED_MESSAGE, stageRequiresClosingDate } from '@/lib/closingDateRule';
 import { formatAmountWithCommas, parseAmountToNumber } from '@/utils/currencyFormat';
 import { addDays, format } from 'date-fns';
 import { useDealSourcedViaOptions } from '@/hooks/useDealSourcedViaOptions';
@@ -176,6 +178,7 @@ export function CreateDealDialog({ trigger, open: controlledOpen, onOpenChange, 
   const [selectedDealTypes, setSelectedDealTypes] = useState<string[]>(initialValues?.dealTypes || []);
   const [selectedPipelineId, setSelectedPipelineId] = useState(initialValues?.pipelineId || activePipelineId || '');
   const [dealStage, setDealStage] = useState(initialValues?.dealStage || defaultStageId || '');
+  const [closingDate, setClosingDate] = useState<string | null>(null);
   const [dealManager, setDealManager] = useState(initialValues?.dealManager || '');
   const [dealOwner, setDealOwner] = useState(initialValues?.dealOwner || '');
   const [contactName, setContactName] = useState(initialValues?.contactName || '');
@@ -261,6 +264,7 @@ export function CreateDealDialog({ trigger, open: controlledOpen, onOpenChange, 
   }, [defaultStageId, pipelines, selectedPipelineId, dealStages, dealStage]);
 
   const isLoadingFormData = isLoadingStages || isLoadingPipelines || isLoadingDealTypes;
+  const needsClosingDate = stageRequiresClosingDate(pipelines, selectedPipelineId || activePipelineId, dealStage);
 
   // Live-preview the checklist that will be applied as Outstanding Items.
   // Recomputes when the user changes Deal Types — so Fix 2's "X items will
@@ -339,6 +343,11 @@ export function CreateDealDialog({ trigger, open: controlledOpen, onOpenChange, 
       return;
     }
 
+    if (needsClosingDate && !closingDate) {
+      toast.error(CLOSING_DATE_REQUIRED_MESSAGE);
+      return;
+    }
+
     if (showType && selectedDealTypes.length === 0) {
       toast.error('Please select at least one Deal Type');
       return;
@@ -388,6 +397,7 @@ export function CreateDealDialog({ trigger, open: controlledOpen, onOpenChange, 
         narrative: narrative.trim() || undefined,
         status: null,
         stage: dealStage,
+        closingDate: needsClosingDate ? closingDate : undefined,
         dealTypes: selectedDealTypes.length > 0 ? selectedDealTypes : undefined,
         engagementType: (engagementType || engagementOpts[0]?.id || 'advisory') as any,
         sourcedVia: sourcedVia && sourcedVia !== '__none__' ? sourcedVia : undefined,
@@ -479,6 +489,7 @@ export function CreateDealDialog({ trigger, open: controlledOpen, onOpenChange, 
     setSelectedDealTypes([]);
     setSelectedPipelineId(activePipelineId || '');
     setDealStage(defaultStageId || '');
+    setClosingDate(null);
     setDealManager('');
     setDealOwner('');
     setContactName('');
@@ -749,6 +760,22 @@ export function CreateDealDialog({ trigger, open: controlledOpen, onOpenChange, 
                   />
                 </div>
               </div>
+
+              {needsClosingDate && (
+                <div className="grid grid-cols-2 gap-2">
+                  <div className="grid gap-1">
+                    <LabelWithBadge required>Closing date</LabelWithBadge>
+                    <NaitiveDatePicker
+                      value={closingDate}
+                      onChange={setClosingDate}
+                      placeholder="Set close date"
+                      className="w-full"
+                      buttonClassName="h-9 flex-1 rounded-lg"
+                    />
+                  </div>
+                  <div />
+                </div>
+              )}
 
               {/* Row 5: Deal narrative (full width) */}
               {showNarrative && (

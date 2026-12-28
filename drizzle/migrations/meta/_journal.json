@@ -1044,6 +1044,13 @@
       "when": 1798411831651,
       "tag": "0148_create_scheduled_account_transfers",
       "breakpoints": true
+    },
+    {
+      "idx": 149,
+      "version": "7",
+      "when": 1798421597424,
+      "tag": "0149_require_closing_date_from_proposal_issued",
+      "breakpoints": true
     }
   ]
 }

@@ -12382,6 +12382,7 @@ export type Database = {
       }
       deal_pipelines: {
         Row: {
+          closing_date_required_from_stage: string | null
           company_id: string
           created_at: string
           id: string
@@ -12394,6 +12395,7 @@ export type Database = {
         }
         ComputedFields: never
         Insert: {
+          closing_date_required_from_stage?: string | null
           company_id: string
           created_at?: string
           id?: string
@@ -12405,6 +12407,7 @@ export type Database = {
           updated_at?: string
         }
         Update: {
+          closing_date_required_from_stage?: string | null
           company_id?: string
           created_at?: string
           id?: string
@@ -33767,6 +33770,10 @@ export type Database = {
           p_sourced_via: string
         }
         Returns: string
+      }
+      deal_stage_requires_closing_date: {
+        Args: { p_company_id: string; p_pipeline_id: string; p_stage: string }
+        Returns: boolean
       }
       debug_claap_prefill_source: {
         Args: { p_meeting_id: string }

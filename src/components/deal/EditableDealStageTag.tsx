@@ -101,8 +101,13 @@ export function EditableDealStageTag({
     try {
       const updates: any = { stage: nextId };
       if (movingPipeline && viewPipeline) updates.pipelineId = viewPipeline.id;
-      await updateDeal(dealId, updates);
-      // updateDeal swallows backend errors, so confirm the write landed.
+      if ((await updateDeal(dealId, updates)) === false) {
+        // updateDeal has already said why.
+        setOptimistic(null);
+        onStageChange?.(prevStage, prevPipelineId);
+        return;
+      }
+      // Confirm the write landed.
       const { data, error } = await supabase
         .from('deals')
         .select('stage, pipeline_id')

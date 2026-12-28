@@ -228,7 +228,7 @@ export function DealEditDrawer({ deal, isOpen, onClose, onStatusChange }: DealEd
           };
       
       // Update deal without modifying referredBy (handled separately if needed)
-      await updateDeal(deal.id, updates);
+      if ((await updateDeal(deal.id, updates)) === false) return;
       toast({
         title: "Deal updated",
         description: "Your changes have been saved successfully.",

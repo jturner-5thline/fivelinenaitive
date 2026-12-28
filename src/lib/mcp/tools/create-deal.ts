@@ -60,7 +60,7 @@ export default defineTool({
     success_fee_minimum: money.nullable().optional(),
     pre_signing_hours: z.number().min(0).max(100000).optional(),
     post_signing_hours: z.number().min(0).max(100000).optional(),
-    closing_date: isoDate.nullable().optional(),
+    closing_date: isoDate.nullable().optional().describe("Required on Active Deals from Proposal Issued onwards, except paused/on hold and closed stages."),
     projected_close_date: isoDate.nullable().optional(),
     is_flagged: z.boolean().optional(),
     flag_notes: z.string().max(2000).nullable().optional(),

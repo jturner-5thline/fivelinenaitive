@@ -49,6 +49,14 @@ describe('DealsBulkActionBar', () => {
     expect(toast.success).not.toHaveBeenCalled();
   });
 
+  it('counts a refused update (resolved false) as not updated', async () => {
+    updateDeal.mockImplementation((id: string) => Promise.resolve(id !== 'b'));
+    renderBar();
+    fireEvent.click(screen.getAllByRole('button', { name: 'pick' })[0]);
+    await waitFor(() => expect(toast.warning).toHaveBeenCalled());
+    expect(toast.warning.mock.calls[0][0]).toBe('Updated 2 of 3 deals');
+  });
+
   it('reports success only when every deal updated', async () => {
     updateDeal.mockResolvedValue(undefined);
     const { onComplete } = renderBar();

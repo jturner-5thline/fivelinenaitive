@@ -21,7 +21,8 @@ interface DealsContextType {
   isLoading: boolean;
   error: Error | null;
   createDeal: (dealData: Partial<Deal>) => Promise<Deal | null>;
-  updateDeal: (dealId: string, updates: Partial<Deal>) => Promise<void>;
+  /** Resolves false when the change was not saved (the reason is already shown). */
+  updateDeal: (dealId: string, updates: Partial<Deal>) => Promise<boolean>;
   updateDealStatus: (dealId: string, newStatus: DealStatus | null) => Promise<void>;
   addLenderToDeal: (dealId: string, lenderData: Partial<DealLender>) => Promise<DealLender | null>;
   updateLender: (lenderId: string, updates: Partial<DealLender>) => Promise<void>;
