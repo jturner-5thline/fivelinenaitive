@@ -295,3 +295,7 @@
 - [x] Date clearing trigger, closing-date exemption and prompt, Cash Flow exclusion, Gabb Wireless cleanup (no notification), connector 0.13.0; database tests and 142 focused tests pass.
 - [ ] Preview check of the status dialog, edit drawer and Cash Flow page, and the full test suite — not run (credits ran out).
 - [ ] Publish and refresh the Claude connector — needs the user to publish.
+- [x] Fee entries naming several deals (i-Genie, Dover Capital FinServ twins) now narrow to the one Active Deals match; none or several stays in Cash Flow. Shared by page, Insights forecast and connector.
+
+## Master Plan Net Cashflow (James: keep for later)
+- [ ] Not started. New row below Cashflow from Ops, above Ending Cash Balance: manual monthly entry, quarters sum the months, Operating and Reach, all four units. A YTD companion row is undecided.

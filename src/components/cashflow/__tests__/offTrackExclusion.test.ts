@@ -74,9 +74,46 @@ describe('Off Track fees in Cash Flow', () => {
     expect(ids(run(items).items)).toEqual(['part', 'two', 'referral']);
   });
 
-  it('keeps an entry whose name belongs to two deals', () => {
-    const twin = { ...context, deals: [...context.deals, { id: 'gabb2', company: 'Gabb Wireless', status: 'on-track', pipeline_id: 'development' }] };
-    expect(ids(run([entry('name', { notes: 'Gabb Wireless closing' })], [], twin).items)).toEqual(['name']);
+  describe.each(['i-Genie', 'Dover Capital'])('%s, which also has a FinServ deal of the same name', (company) => {
+    const withDeals = (...deals: OffTrackContext['deals']): OffTrackContext => ({ ...context, deals, aliases: [] });
+    const active = (status: string | null, id = 'active-deal') => ({ id, company, status, pipeline_id: 'active' });
+    const finserv = (status: string | null, id = 'finserv-deal') => ({ id, company, status, pipeline_id: 'finserv' });
+    const fees = () => (['Closing Fees', 'Milestones', 'Retainers'] as const).map((category) =>
+      entry(category, { category, notes: `${company} fee` }));
+
+    it('leaves out manual fees when the Active Deals deal is Off Track', () => {
+      const out = run(fees(), [], withDeals(active('off-track'), finserv('on-track')));
+      expect(out.items).toEqual([]);
+      expect(out.excludedDeals).toEqual([company]);
+    });
+
+    it('keeps them when only the FinServ deal is Off Track', () => {
+      const out = run(fees(), [], withDeals(active('on-track'), finserv('off-track')));
+      expect(out.items).toEqual(fees());
+      expect(out.excludedDeals).toEqual([]);
+    });
+
+    it('keeps them when several Active Deals deals are left', () => {
+      const ctx = withDeals(active('off-track'), active('off-track', 'second'), finserv('on-track'));
+      expect(run(fees(), [], ctx).items).toEqual(fees());
+    });
+
+    it('keeps them when no Active Deals deal is left', () => {
+      const ctx = withDeals(finserv('off-track'), finserv('off-track', 'second'));
+      expect(run(fees(), [], ctx).items).toEqual(fees());
+    });
+
+    it('narrows a shared alias the same way', () => {
+      const ctx = { ...withDeals(active('off-track'), finserv('on-track')), aliases: [
+        { deal_id: 'active-deal', alias: 'Project Falcon' }, { deal_id: 'finserv-deal', alias: 'Project Falcon' },
+      ] };
+      expect(run([entry('alias', { notes: 'Project Falcon retainer' })], [], ctx).items).toEqual([]);
+    });
+
+    it('still keeps FinServ revenue', () => {
+      const revenue = [entry('revenue', { category: 'FinServ Revenue', notes: company })];
+      expect(run(revenue, [], withDeals(active('off-track'), finserv('on-track'))).items).toEqual(revenue);
+    });
   });
 
   it('never leaves out FinServ revenue or money going out', () => {

@@ -17583,8 +17583,10 @@ function dealsNamedIn(notes, names2) {
   return [...new Set(names2.filter(([name]) => haystack.includes(name)).map(([, id]) => id))];
 }
 function excludeOffTrackFees(items, context, cashInItems, todayISO) {
+  const rulesDeals = context.deals.filter((d) => context.pipelineIds.includes(d.pipeline_id ?? context.defaultPipelineId ?? ""));
+  const rulesDealIds = new Set(rulesDeals.map((d) => d.id));
   const offTrack = new Map(
-    context.deals.filter((d) => d.status === "off-track" && context.pipelineIds.includes(d.pipeline_id ?? context.defaultPipelineId ?? "")).map((d) => [d.id, (d.company ?? "").trim() || "Unnamed deal"])
+    rulesDeals.filter((d) => d.status === "off-track").map((d) => [d.id, (d.company ?? "").trim() || "Unnamed deal"])
   );
   const excludedCashInIds = /* @__PURE__ */ new Set();
   if (!offTrack.size) return { items, excludedDeals: [], excludedCashInIds };
@@ -17597,7 +17599,8 @@ function excludeOffTrackFees(items, context, cashInItems, todayISO) {
     if (item2.id.startsWith("deal:")) return item2.id.split(":")[1];
     if (item2.id.startsWith("cashin:")) return cashInDeal.get(item2.id) ?? null;
     if (!MANUAL_FEE_ROWS.has(resolveCategoryToGridRow(item2.category))) return null;
-    const matches = dealsNamedIn(item2.notes, names2);
+    const named = dealsNamedIn(item2.notes, names2);
+    const matches = named.length > 1 ? named.filter((id) => rulesDealIds.has(id)) : named;
     return matches.length === 1 ? matches[0] : null;
   };
   const [year, month, day] = todayISO.split("-").map(Number);

@@ -15,7 +15,7 @@ export interface OffTrackDeal {
 }
 
 export interface OffTrackContext {
-  /** Every deal of the workspace: a name must match exactly one of them. */
+  /** Every deal of the workspace, so a name shared by several deals is noticed. */
   deals: OffTrackDeal[];
   aliases: Array<{ deal_id: string; alias: string }>;
   /** Pipelines with `off_track_rules` (5th Line: Active Deals). */
@@ -51,9 +51,12 @@ export function excludeOffTrackFees(
   cashInItems: ReadonlyArray<{ id: string; deal_id: string | null }>,
   todayISO: string,
 ): OffTrackResult {
+  const rulesDeals = context.deals.filter((d) =>
+    context.pipelineIds.includes(d.pipeline_id ?? context.defaultPipelineId ?? ''));
+  const rulesDealIds = new Set(rulesDeals.map((d) => d.id));
   const offTrack = new Map(
-    context.deals
-      .filter((d) => d.status === 'off-track' && context.pipelineIds.includes(d.pipeline_id ?? context.defaultPipelineId ?? ''))
+    rulesDeals
+      .filter((d) => d.status === 'off-track')
       .map((d) => [d.id, (d.company ?? '').trim() || 'Unnamed deal']),
   );
   const excludedCashInIds = new Set<string>();
@@ -69,7 +72,9 @@ export function excludeOffTrackFees(
     if (item.id.startsWith('deal:')) return item.id.split(':')[1];
     if (item.id.startsWith('cashin:')) return cashInDeal.get(item.id) ?? null;
     if (!MANUAL_FEE_ROWS.has(resolveCategoryToGridRow(item.category))) return null;
-    const matches = dealsNamedIn(item.notes, names);
+    const named = dealsNamedIn(item.notes, names);
+    // A name shared with another pipeline (a FinServ twin) goes to the one deal under Off Track rules.
+    const matches = named.length > 1 ? named.filter((id) => rulesDealIds.has(id)) : named;
     return matches.length === 1 ? matches[0] : null;
   };
 
