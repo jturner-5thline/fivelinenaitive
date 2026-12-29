@@ -75,7 +75,11 @@ export async function createAttachmentRow(
   }
   const cfg = CONFIG[target.type];
   const row: Record<string, unknown> = { [cfg.fk]: target.id, user_id: userId, name: file.name, file_path: file.path, content_type: file.contentType, size_bytes: file.size, category: file.category };
-  if (target.type === "deal") row.source = file.origin;
+  if (target.type === "deal") {
+    row.source = file.origin === "gmail" ? "email_attachment"
+      : file.origin === "google_drive" || file.origin === "mcp_upload" ? "single_upload" : file.origin;
+    row.category = ["materials", "financials", "agreements", "other"].includes(file.category) ? file.category : "other";
+  }
   const { data, error } = await sb.from(cfg.table).insert(row).select("*").maybeSingle();
   if (error) throw new Error(error.message);
   if (!data) throw new Error("Attachment row was not created (permission denied).");
