@@ -10,8 +10,8 @@ const corsHeaders = {
 };
 
 const APP_URL = "https://naitive.co";
-// The Weekly Rundown now lives in a Claude artifact (user decision).
-const INSIGHTS_URL = "https://claude.ai/artifact/49LXuG6oEFpmHv8jCcyHK4";
+// The Weekly Rundown is the first tab of the Insights Dashboard.
+const INSIGHTS_URL = "https://claude.ai/artifact/S5ApN1KKNYJTZKowG86e2n";
 void APP_URL;
 
 function buildHtml(name: string | null): string {
