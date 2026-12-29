@@ -10,7 +10,7 @@ import { cn } from '@/lib/utils';
 import {
   financialRowsFor, financialSections, financialSectionLabel, financialCalcRowsFor, type FinancialRowPart, FINANCIAL_YEARS,
   financialMetricKey, financialPeriods, formatFinancial, parseFinancialInput,
-  FINANCIAL_CALC_ROWS, computeTtmSum, computeYtdSum, YTD_CALC_TITLE, deriveQuarterValue, linkedSourceLabel, readLinkedSource, type FinancialRowDef,
+  FINANCIAL_CALC_ROWS, computeTtmSum, computeYtdSum, YTD_CALC_TITLE, deriveQuarterValue, linkedSourceLabel, liveLink, quarterRuleText, readLinkedSource, type FinancialRowDef,
 } from './financialsPlan';
 import { DEFAULT_PLAN_SCENARIO, scenarioForMetricKey, planScenarioLabel, planSaveErrorMessage, readAllPlanRows, type PlanScenario } from '@/lib/planScenario';
 
@@ -143,7 +143,7 @@ export const FinancialsPlanGrid = forwardRef<FinancialsPlanGridHandle, { canEdit
       const next = { ...v };
       lines.forEach((line, i) => line.split('\t').forEach((cell, j) => {
         const t = rowsFlat[r + i]; const p = periods[c + j];
-        if (t && p && !t.row.source && !t.row.linked && !(mode === 'quarterly' && t.row.quarterly)) next[cellId(t.seg, t.row.key, p.key)] = cell.trim();
+        if (t && p && !t.row.source && !liveLink(t.row) && !(mode === 'quarterly' && t.row.quarterly)) next[cellId(t.seg, t.row.key, p.key)] = cell.trim();
       }));
       return next;
     });
@@ -190,12 +190,13 @@ export const FinancialsPlanGrid = forwardRef<FinancialsPlanGridHandle, { canEdit
                   </tr>
                   {expanded.has(seg.key) && gridRows(seg.key, part).map((row, ri) => {
                     const r = sections.slice(0, si).reduce((n, x) => n + gridRows(x.key, part).length, 0) + ri;
+                    const locked = liveLink(row);
                     return (
                       <tr key={row.key} className={cn('hover:bg-muted/20', row.source && 'sheet-ttm-row', row.key === FINANCIAL_CALC_ROWS[0].key && 'sheet-ttm-start')}>
                         <td className={SHEET_TITLE_TD}>
                           <span title={row.calc === 'ytd' ? YTD_CALC_TITLE : undefined} className={row.format === 'percent' ? 'pl-3 text-muted-foreground' : 'font-medium'}>{row.label}</span>
-                          {row.linked && (
-                            <span title={`${linkedSourceLabel(row.linked)}. Read-only: this row will fill in from the liquidity chart once it is connected.`} className="block text-[10px] font-normal leading-tight text-muted-foreground">{linkedSourceLabel(row.linked)}</span>
+                          {locked && (
+                            <span title={`${linkedSourceLabel(locked)}. Read-only.`} className="block text-[10px] font-normal leading-tight text-muted-foreground">{linkedSourceLabel(locked)}</span>
                           )}
                         </td>
                         {periods.map((p, c) => {
@@ -205,11 +206,10 @@ export const FinancialsPlanGrid = forwardRef<FinancialsPlanGridHandle, { canEdit
                           let calc: { value: number | null; title: string } | null = null;
                           if (row.source && row.calc === 'ytd') calc = { value: computeYtdSum(num(row.source), p.key), title: YTD_CALC_TITLE };
                           else if (row.source) calc = { value: computeTtmSum(num(row.source), p.key), title: 'Calculated: sum of trailing 12 months' };
-                          else if (row.linked) {
-                            // No source is wired yet, so every cell is blank; a quarter will show its last month.
-                            const link = row.linked; const src = (pk: string) => readLinkedSource(link, { scenario, segment: seg.key, period: pk });
-                            calc = { value: mode === 'quarterly' ? deriveQuarterValue(row.quarterly ?? 'last-month', src, p.key) : src(p.key), title: linkedSourceLabel(row.linked) };
-                          } else if (mode === 'quarterly' && row.quarterly) calc = { value: deriveQuarterValue(row.quarterly, num(row.key), p.key), title: 'Calculated: sum of the 3 months in the quarter' };
+                          else if (locked) {
+                            const src = (pk: string) => readLinkedSource(locked, { scenario, segment: seg.key, period: pk });
+                            calc = { value: mode === 'quarterly' ? deriveQuarterValue(row.quarterly ?? 'last-month', src, p.key) : src(p.key), title: linkedSourceLabel(locked) };
+                          } else if (mode === 'quarterly' && row.quarterly) calc = { value: deriveQuarterValue(row.quarterly, num(row.key), p.key), title: `Calculated: ${quarterRuleText(row.quarterly)}` };
                           if (calc) {
                             const shown = calc.value == null ? '—' : formatFinancial(calc.value, row.format);
                             return (

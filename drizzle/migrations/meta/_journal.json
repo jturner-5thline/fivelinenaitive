@@ -1065,6 +1065,13 @@
       "when": 1798485952762,
       "tag": "0151_mcp_update_deal_status",
       "breakpoints": true
+    },
+    {
+      "idx": 152,
+      "version": "7",
+      "when": 1798576475952,
+      "tag": "0152_master_plan_cash_balance_rows",
+      "breakpoints": true
     }
   ]
 }

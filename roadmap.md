@@ -1,5 +1,9 @@
 # Roadmap
 
+## Master Plan cash balance and channel revenue rows
+- [x] Adjusted Free Cash Balance (Consolidated), editable Ending Cash Balance, Channel Revenue (net of partner share) with YTD; screen, connector (0.14.2), save rules live (0152). 543 plan/connector tests, 11 throwaway-database checks and preview at 1280x1800 with saves intercepted pass; saved figures unchanged. No real save or live connector call made.
+- [ ] Publish and refresh the Claude connector — James will check the preview and publish.
+
 ## Debt Advisory first-ever closing
 - [x] Shared lifetime first closing for Deals Closed, Dollars Funded, averages, trends, report values and connector; all history paginated and synthetic dates only for missing history. No stored data changes.
 - [x] Read-only Jan 2025–Dec 2026 comparison and signed-in desktop YTD count/date drilldown verified.

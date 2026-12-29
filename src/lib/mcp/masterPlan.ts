@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import { masterPlanQuarterlyRule, ytdRowFor, VISIBLE_ENTRIES, ENTITY_TAB, ENTITY_TAB_KEYS, ENTITY_TAB_LABELS } from '@/components/metrics/dashboards/plans/masterPlanTabs';
-import { FINANCIAL_YEARS, FINANCIAL_SEGMENTS, financialRowsFor, financialMetricKey, financialPeriods, financialSections, financialSectionLabel, financialCalcRowsFor, YTD_ROW_PREFIX, YTD_CALC_DESCRIPTION, computeTtmSum, computeYtdSum, deriveQuarterValue, linkedSourceLabel, readLinkedSource, LIQUIDITY_CHART_LINK, type FinancialRowDef, type QuarterRule } from '@/components/metrics/dashboards/plans/financialsPlan';
+import { FINANCIAL_YEARS, FINANCIAL_SEGMENTS, financialRowsFor, financialMetricKey, financialPeriods, financialSections, financialSectionLabel, financialCalcRowsFor, YTD_ROW_PREFIX, YTD_CALC_DESCRIPTION, computeTtmSum, computeYtdSum, deriveQuarterValue, linkedSourceLabel, liveLink, quarterRuleText, readLinkedSource, LIQUIDITY_CHART_LINK, type FinancialRowDef, type QuarterRule } from '@/components/metrics/dashboards/plans/financialsPlan';
 import { buildPlanMetricKey } from '@/components/metrics/dashboards/plans/plannableWidgetsRegistry';
 import { HEADCOUNT_COMPANY_ID, HEADCOUNT_UNITS, headcountMonthlyTotal, headcountSummary } from '@/lib/monthlyHeadcount';
 import { DEFAULT_PLAN_SCENARIO, isScenarioMetricKey, isSharedAcrossScenarios, scenarioForMetricKey, type PlanScenario } from '@/lib/planScenario';
@@ -20,9 +20,10 @@ export function masterPlanCatalog() {
   const finRow = (seg: string, r: FinancialRowDef): CatalogRow => {
     const metric_key = financialMetricKey(seg, r.key);
     const base = { key: r.key, label: r.label, format: r.format, metric_key, linked_dashboards: [] as string[] };
-    // Linked rows are never entered: no stored keys, read-only, blank until their source is wired.
-    if (r.linked) return { ...base, metric_keys: [], editable: false, derived: true, source_metric_key: r.linked.sourceMetricKey, quarterly_rule: r.quarterly ?? 'last-month', linked_source: { label: r.linked.label, status: r.linked.status, source_metric_key: r.linked.sourceMetricKey }, calculation: `${linkedSourceLabel(r.linked)}. Read-only; quarterly = the last month of the quarter, not a sum` };
-    if (r.quarterly) return { ...base, metric_keys: [metric_key], editable: true, quarterly_rule: r.quarterly, calculation: 'Monthly cells are entered; quarterly cells are read-only = sum of the 3 months in the quarter' };
+    // Rows with a live linked source are never entered: no stored keys, read-only.
+    const link = liveLink(r);
+    if (link) return { ...base, metric_keys: [], editable: false, derived: true, source_metric_key: link.sourceMetricKey, quarterly_rule: r.quarterly ?? 'last-month', linked_source: { label: link.label, status: link.status, source_metric_key: link.sourceMetricKey }, calculation: `${linkedSourceLabel(link)}. Read-only; quarterly = ${quarterRuleText(r.quarterly ?? 'last-month')}` };
+    if (r.quarterly) return { ...base, metric_keys: [metric_key], editable: true, quarterly_rule: r.quarterly, calculation: `Monthly cells are entered; quarterly cells are read-only = ${quarterRuleText(r.quarterly)}` };
     return { ...base, metric_keys: [metric_key], editable: true };
   };
   // Calculated YTD and TTM sums: read-only, never stored, rejected by writes. Each YTD row sits before its TTM pair.
@@ -53,7 +54,7 @@ export function normalizeTargetUpdates(updates: Array<{ metric_key: string; peri
     // Shared rows accept a write from any scenario: it updates the one stored value.
     if (scenario !== DEFAULT_PLAN_SCENARIO && !isScenarioMetricKey(row.metric_key) && !isSharedAcrossScenarios(row.metric_key)) throw new Error(`${u.metric_key} is on a single-plan tab: Reach applies only to Financials and Sales Dashboard rows`);
     if (row.metric_key === 'plan:consolidated-debt-pipeline:sales-calls' && u.value != null && !Number.isInteger(u.value)) throw new Error('Sales calls must be a whole number');
-    if (row.quarterly_rule && u.period.includes('Q')) throw new Error(`${u.metric_key} is entered monthly; its quarterly value is calculated from the 3 months`);
+    if (row.quarterly_rule && u.period.includes('Q')) throw new Error(`${u.metric_key} is entered monthly; its quarterly value is calculated: ${quarterRuleText(row.quarterly_rule)}`);
     for (const key of row.metric_keys) {
       // Operating/Reach never spill into a linked row on a single-plan tab.
       if (scenario !== DEFAULT_PLAN_SCENARIO && !isScenarioMetricKey(key) && !isSharedAcrossScenarios(key)) continue;

@@ -16,7 +16,8 @@ describe('Master Plan KPI rows', () => {
     expect(l).toContain('Terms Issued $');
     expect(l).not.toContain('Clients Receiving Terms');
     for (const gone of ['Total Revenue', 'Total Revenue Opportunity', 'NDA Sent', 'Closed-Won Fees']) expect(l).not.toContain(gone);
-    expect(l).toHaveLength(36);
+    expect(l).toHaveLength(37);
+    expect(l[l.indexOf('Fee Revenue') + 1]).toBe('Channel Revenue (net of partner share)');
   });
   it('FinServ shows only the four listed metrics', () => {
     expect(labels('finserv-financial-metrics')).toEqual(['Active Clients', 'New Clients', 'MRR', 'Revenue Run Rate']);
@@ -25,8 +26,8 @@ describe('Master Plan KPI rows', () => {
 
 describe('Sales Dashboard YTD rows', () => {
   const ytd = (k: string) => VISIBLE_ENTRIES.find(([d]) => d === k)![1].widgets.flatMap((w) => { const y = ytdRowFor(k, w); return y ? [y.label] : []; });
-  it('exist only for the 12 Debt Advisory flow rows and FinServ New Clients', () => {
-    expect(ytd('consolidated-debt-pipeline')).toEqual(['Deals on Board', 'Dollars on Board', 'Proposals Issued #', 'Dollars Proposed', 'Deals Signed', 'Dollars Signed', 'Terms Signed', 'Deals Closed', 'Dollars Funded', 'Retainer Revenue', 'Consulting / Milestone Revenue', 'Fee Revenue'].map((l) => `YTD ${l}`));
+  it('exist only for the 13 Debt Advisory flow rows and FinServ New Clients', () => {
+    expect(ytd('consolidated-debt-pipeline')).toEqual(['Deals on Board', 'Dollars on Board', 'Proposals Issued #', 'Dollars Proposed', 'Deals Signed', 'Dollars Signed', 'Terms Signed', 'Deals Closed', 'Dollars Funded', 'Retainer Revenue', 'Consulting / Milestone Revenue', 'Fee Revenue', 'Channel Revenue (net of partner share)'].map((l) => `YTD ${l}`));
     expect(ytd('finserv-financial-metrics')).toEqual(['YTD New Clients']);
     expect(ytdRowFor('consolidated-debt-pipeline', { key: 'deals-signed', label: 'Deals Signed' })?.key).toBe('ytd-sum-deals-signed');
   });

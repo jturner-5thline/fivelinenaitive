@@ -25,6 +25,7 @@ export const MASTER_PLAN_ROW_OVERRIDES: Partial<Record<PlannableDashboardKey, [k
     ['retainer-revenue', 'Retainer Revenue'],
     ['consulting-milestone-revenue', 'Consulting / Milestone Revenue'],
     ['fee-revenue', 'Fee Revenue'],
+    ['channel-revenue', 'Channel Revenue (net of partner share)'],
     ['conv-days-onboard-proposal', 'Conversion Timing - On-Board to Proposal (months)'],
     ['conv-days-proposal-engage', 'Conversion Timing - Proposal to Engage (months)'],
     ['conv-days-engage-terms-issued', 'Conversion Timing - Engage to Terms Issued (months)'],
@@ -59,7 +60,7 @@ export const MASTER_PLAN_ROW_OVERRIDES: Partial<Record<PlannableDashboardKey, [k
  * Flow rows only: point-in-time, pending, rate and timing rows have no year-to-date sum.
  */
 export const MASTER_PLAN_YTD_SOURCES: Partial<Record<PlannableDashboardKey, string[]>> = {
-  'consolidated-debt-pipeline': ['deals-on-board', 'deals-on-board-value', 'proposals-issued', 'dollars-proposed', 'deals-signed', 'dollars-signed', 'terms-signed', 'deals-closed', 'dollars-funded', 'retainer-revenue', 'consulting-milestone-revenue', 'fee-revenue'],
+  'consolidated-debt-pipeline': ['deals-on-board', 'deals-on-board-value', 'proposals-issued', 'dollars-proposed', 'deals-signed', 'dollars-signed', 'terms-signed', 'deals-closed', 'dollars-funded', 'retainer-revenue', 'consulting-milestone-revenue', 'fee-revenue', 'channel-revenue'],
   'finserv-financial-metrics': ['new-clients'],
 };
 /** The YTD row that follows a Sales Dashboard row, or null when the row has none. Never stored. */
@@ -89,8 +90,11 @@ function applyOverrides(k: PlannableDashboardKey) {
       .map((w) => (MASTER_PLAN_LABEL_FIXES[w.key] ? { ...w, label: MASTER_PLAN_LABEL_FIXES[w.key] } : w)) };
   }
   const byKey = new Map<string, PlannableWidget>(def.widgets.map((w) => [w.key, w] as const));
-  // Only the Master Plan has this row; it must not appear on the live dashboard.
-  if (k === 'consolidated-debt-pipeline') byKey.set('sales-calls', { key: 'sales-calls', label: 'Sales calls', format: 'number' });
+  // Only the Master Plan has these rows; they must not appear on the live dashboard.
+  if (k === 'consolidated-debt-pipeline') {
+    byKey.set('sales-calls', { key: 'sales-calls', label: 'Sales calls', format: 'number' });
+    byKey.set('channel-revenue', { key: 'channel-revenue', label: 'Channel Revenue (net of partner share)', format: 'currency' });
+  }
   const widgets: PlannableWidget[] = rows.flatMap(([key, label]) => {
     const w = byKey.get(key);
     if (!w) return [];

@@ -27,7 +27,7 @@ import { financialRowsFor } from './financialsPlan';
 describe('financial rows per segment', () => {
   it('includes Tech and TTM per-head rows', () => {
     expect(financialRowsFor('tech').map((r) => r.label)).toContain('TTM Operating Cashflow/Head');
-    expect(financialRowsFor('consolidated')[9].label).toBe('TTM Avg Headcount');
+    expect(financialRowsFor('consolidated')[10].label).toBe('TTM Avg Headcount');
     expect(financialRowsFor('debt').some((r) => r.key === 'ttm-avg-headcount')).toBe(false);
   });
 });
@@ -47,12 +47,12 @@ describe('calculated TTM sums', () => {
   });
 });
 
-import { FINANCIAL_SEGMENTS, deriveQuarterValue, quarterMonths, linkedSourceLabel, FINANCIAL_TTM_SUM_ROWS, FINANCIAL_TTM_ROWS } from './financialsPlan';
+import { FINANCIAL_SEGMENTS, deriveQuarterValue, quarterMonths, liveLink, FINANCIAL_TTM_SUM_ROWS, FINANCIAL_TTM_ROWS } from './financialsPlan';
 describe('Cashflow from Ops and Ending Cash Balance rows', () => {
   it('sit directly after Margin % in every section, in order', () => {
     for (const s of FINANCIAL_SEGMENTS) {
       const keys = financialRowsFor(s.key, 'base').map((r) => r.key);
-      expect(keys.slice(keys.indexOf('margin-pct'))).toEqual(['margin-pct', 'cashflow-from-ops', 'ending-cash-balance']);
+      expect(keys.slice(keys.indexOf('margin-pct'))).toEqual(['margin-pct', 'cashflow-from-ops', 'ending-cash-balance', ...(s.key === 'consolidated' ? ['adjusted-free-cash-balance'] : [])]);
     }
     expect(financialMetricKey('tech', 'cashflow-from-ops')).toBe('plan:financials:tech:cashflow-from-ops');
   });
@@ -70,10 +70,17 @@ describe('Cashflow from Ops and Ending Cash Balance rows', () => {
     expect(deriveQuarterValue('last-month', (m) => v[m], '2027-Q4')).toBe(30);
     expect(deriveQuarterValue('last-month', (m) => (m === '2027-12' ? null : 5), '2027-Q4')).toBeNull();
   });
-  it('Ending Cash Balance is linked with no source yet', () => {
+  it('Ending Cash Balance is entered by hand until the Liquidity chart is connected', () => {
     const row = financialRowsFor('debt', 'base').find((r) => r.key === 'ending-cash-balance')!;
     expect(row.linked?.sourceMetricKey).toBeNull();
-    expect(linkedSourceLabel(row.linked!)).toBe('Linked: Liquidity chart (coming soon)');
+    expect(liveLink(row)).toBeUndefined();
+    expect(liveLink({ linked: { ...row.linked!, status: 'live', sourceMetricKey: 'liquidity' } })).toBeDefined();
+  });
+  it('Adjusted Free Cash Balance is Consolidated only, quarter = last month, no YTD or TTM', () => {
+    const row = financialRowsFor('consolidated', 'base').at(-1)!;
+    expect(row).toMatchObject({ key: 'adjusted-free-cash-balance', label: 'Adjusted Free Cash Balance', format: 'currency', quarterly: 'last-month' });
+    expect([...FINANCIAL_TTM_SUM_ROWS, ...FINANCIAL_YTD_SUM_ROWS].some((r) => r.source === row.key)).toBe(false);
+    for (const s of ['finserv', 'debt', 'tech', 'firm']) expect(financialRowsFor(s).some((r) => r.key === row.key)).toBe(false);
   });
 });
 

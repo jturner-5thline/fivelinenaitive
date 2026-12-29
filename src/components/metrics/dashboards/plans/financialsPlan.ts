@@ -18,7 +18,7 @@ export const FINANCIAL_SEGMENTS = [
 export type QuarterRule = 'sum-months' | 'last-month';
 /** A read-only row fed by another naitive source. sourceMetricKey stays null until the source exists. */
 export interface LinkedSource { label: string; status: 'coming_soon' | 'live'; sourceMetricKey: string | null }
-export interface FinancialRowDef { key: string; label: string; format: FinancialFormat; quarterly?: QuarterRule; linked?: LinkedSource }
+export interface FinancialRowDef { key: string; label: string; format: FinancialFormat; quarterly?: QuarterRule; linked?: LinkedSource; onlyIn?: string }
 export const LIQUIDITY_CHART_LINK: LinkedSource = { label: 'Liquidity chart', status: 'coming_soon', sourceMetricKey: null };
 /**
  * Value of a linked row for one scenario, segment and month. Every scenario is blank until the
@@ -29,6 +29,10 @@ export function readLinkedSource(link: LinkedSource, _ctx: LinkedSourceContext):
   if (!link.sourceMetricKey || link.status !== 'live') return null;
   return null;
 }
+/** A linked row is locked only once its source is live; until then it is entered like any other row. */
+export const liveLink = (row: { linked?: LinkedSource }) => (row.linked?.status === 'live' ? row.linked : undefined);
+/** How a derived quarter is calculated, for tooltips and the connector. */
+export const quarterRuleText = (rule: QuarterRule) => (rule === 'last-month' ? 'the last month of the quarter, not a sum' : 'sum of the 3 months in the quarter');
 export const linkedSourceLabel = (l: LinkedSource) => `Linked: ${l.label}${l.status === 'coming_soon' ? ' (coming soon)' : ''}`;
 
 export const FINANCIAL_ROWS: FinancialRowDef[] = [
@@ -41,8 +45,9 @@ export const FINANCIAL_ROWS: FinancialRowDef[] = [
   { key: 'margin-pct', label: 'Margin %', format: 'percent' },
   // Manual in every section (Consolidated is not a roll-up); quarters are the sum of their months.
   { key: 'cashflow-from-ops', label: 'Cashflow from Ops', format: 'currency', quarterly: 'sum-months' },
-  // Never entered: will read from the liquidity chart; a quarter shows its last month.
+  // Entered monthly until the liquidity chart is connected; a quarter shows its last month.
   { key: 'ending-cash-balance', label: 'Ending Cash Balance', format: 'currency', quarterly: 'last-month', linked: LIQUIDITY_CHART_LINK },
+  { key: 'adjusted-free-cash-balance', label: 'Adjusted Free Cash Balance', format: 'currency', quarterly: 'last-month', onlyIn: 'consolidated' },
 ];
 
 /**
@@ -158,7 +163,7 @@ export const financialCalcRowsFor = (segment: string): FinancialCalcRow[] => (se
  *  'base' = P&L rows (Financials tab), 'ttm' = TTM rows (KPIs & Metrics tab); storage keys are the same either way. */
 export function financialRowsFor(segment: string, part: FinancialRowPart = 'all'): FinancialRowDef[] {
   if (segment === FINANCIAL_FIRM_SECTION.key) return part === 'ttm' ? [] : FINANCIAL_FIRM_ROWS;
-  const base = FINANCIAL_ROWS.map((r) =>
+  const base = FINANCIAL_ROWS.filter((r) => !r.onlyIn || r.onlyIn === segment).map((r) =>
     r.key === 'total-firm-expenses' && segment !== 'consolidated' ? { ...r, label: 'Total Unit Expenses (COGS+OP)' } : r,
   );
   const ttm = segment === 'consolidated'
