@@ -2,6 +2,7 @@ import { z } from 'zod';
 import { masterPlanQuarterlyRule, ytdRowFor, VISIBLE_ENTRIES, ENTITY_TAB, ENTITY_TAB_KEYS, ENTITY_TAB_LABELS } from '@/components/metrics/dashboards/plans/masterPlanTabs';
 import { FINANCIAL_YEARS, FINANCIAL_SEGMENTS, financialRowsFor, financialMetricKey, financialPeriods, financialSections, financialSectionLabel, financialCalcRowsFor, YTD_ROW_PREFIX, YTD_CALC_DESCRIPTION, computeTtmSum, computeYtdSum, deriveQuarterValue, linkedSourceLabel, liveLink, quarterRuleText, readLinkedSource, LIQUIDITY_CHART_LINK, type FinancialRowDef, type QuarterRule } from '@/components/metrics/dashboards/plans/financialsPlan';
 import { buildPlanMetricKey } from '@/components/metrics/dashboards/plans/plannableWidgetsRegistry';
+import { BRAND_ROWS, BRAND_TAB, BRAND_TAB_LABEL, brandCell, brandMetricKey, brandPeriods, brandRollupText, brandRowFor, brandValueError, isBrandMetricKey, periodCadence, type BrandFormat, type BrandRollup, type Cadence } from '@/components/metrics/dashboards/plans/brandAwarenessPlan';
 import { HEADCOUNT_COMPANY_ID, HEADCOUNT_UNITS, headcountMonthlyTotal, headcountSummary } from '@/lib/monthlyHeadcount';
 import { DEFAULT_PLAN_SCENARIO, isScenarioMetricKey, isSharedAcrossScenarios, scenarioForMetricKey, type PlanScenario } from '@/lib/planScenario';
 import type { supabaseForUser } from './supabase';
@@ -11,12 +12,15 @@ export const SCENARIO_TAB_KEYS = ['financials', 'sales-dashboard'];
 
 export { HEADCOUNT_COMPANY_ID };
 const planYears = `(${FINANCIAL_YEARS.join('|')})`;
-export const planPeriod = z.string().regex(new RegExp(`^${planYears}-(0[1-9]|1[0-2]|Q[1-4])$`));
+/** Month or quarter on every tab; half-year (YYYY-Hn) and year (YYYY) only on Brand Awareness rows. */
+export const planPeriod = z.string().regex(new RegExp(`^${planYears}(-(0[1-9]|1[0-2]|Q[1-4]|H[12]))?$`));
+export const PLAN_PERIOD_TYPES = ['monthly', 'quarterly', 'semiannual', 'annual', 'both'] as const;
+export type PlanPeriodType = (typeof PLAN_PERIOD_TYPES)[number];
 export const headcountMonth = z.string().regex(new RegExp(`^${planYears}-(0[1-9]|1[0-2])$`));
 export const headcountValue = z.number().finite().min(0).max(9999.99).refine(n => Math.abs(n * 100 - Math.round(n * 100)) < 1e-7, 'Use at most two decimal places').nullable();
 
 export function masterPlanCatalog() {
-  type CatalogRow = { key: string; label: string; format: string; unit?: string; metric_key: string; metric_keys: string[]; linked_dashboards: string[]; editable: boolean; derived?: true; source_metric_key?: string | null; calculation?: string; quarterly_rule?: QuarterRule; linked_source?: { label: string; status: string; source_metric_key: string | null } };
+  type CatalogRow = { key: string; label: string; format: string; unit?: string; metric_key: string; metric_keys: string[]; linked_dashboards: string[]; editable: boolean; derived?: true; source_metric_key?: string | null; calculation?: string; quarterly_rule?: QuarterRule; linked_source?: { label: string; status: string; source_metric_key: string | null }; cadence?: Cadence; rollup?: BrandRollup };
   const finRow = (seg: string, r: FinancialRowDef): CatalogRow => {
     const metric_key = financialMetricKey(seg, r.key);
     const base = { key: r.key, label: r.label, format: r.format, metric_key, linked_dashboards: [] as string[] };
@@ -38,7 +42,10 @@ export function masterPlanCatalog() {
     const ytdRows: CatalogRow[] = ytd ? [{ key: ytd.key, label: ytd.label, format: w.format as string, metric_key: buildPlanMetricKey(dk, ytd.key), metric_keys: [], linked_dashboards: [], editable: false, derived: true, source_metric_key: buildPlanMetricKey(dk, w.key), calculation: YTD_CALC_DESCRIPTION }] : [];
     return [<CatalogRow>{ ...(quarterly_rule ? { quarterly_rule, calculation: 'Monthly cells are entered; quarterly cells are read-only = sum of the 3 months in the quarter' } : {}), key: w.key, label: w.label, format: w.format as string, ...(w.unit ? { unit: w.unit } : {}), metric_key: buildPlanMetricKey(dk, w.key), metric_keys: linked.map(([k]) => buildPlanMetricKey(k, w.key)), linked_dashboards: linked.length > 1 ? linked.map(([, d]) => d.label) : [], editable: true }, ...ytdRows];
   }) }));
-  return [financials, { key: ENTITY_TAB, label: 'KPIs & Metrics', sections: kpiRows }, { key: 'sales-dashboard', label: 'Sales Dashboard', sections: sections.filter(s => ENTITY_TAB_KEYS.includes(s.key)) }, ...sections.filter(s => !ENTITY_TAB_KEYS.includes(s.key)).map(s => ({ key: s.key, label: VISIBLE_ENTRIES.find(([k]) => k === s.key)?.[1].label ?? s.label, sections: [s] }))];
+  // Single plan; each row's cadence is a saved setting (the default is shown here).
+  const brandRows: CatalogRow[] = BRAND_ROWS.map(r => ({ key: r.key, label: r.label, format: r.format, metric_key: brandMetricKey(r.key), metric_keys: [brandMetricKey(r.key)], linked_dashboards: [], editable: true, cadence: r.defaultCadence, rollup: r.rollup, calculation: `Entered only in periods matching the cadence; longer periods: ${brandRollupText(r)}` }));
+  const brand = { key: BRAND_TAB, label: BRAND_TAB_LABEL, sections: [{ key: BRAND_TAB, label: BRAND_TAB_LABEL, rows: brandRows }] };
+  return [financials, { key: ENTITY_TAB, label: 'KPIs & Metrics', sections: kpiRows }, { key: 'sales-dashboard', label: 'Sales Dashboard', sections: sections.filter(s => ENTITY_TAB_KEYS.includes(s.key)) }, ...sections.filter(s => !ENTITY_TAB_KEYS.includes(s.key)).map(s => ({ key: s.key, label: VISIBLE_ENTRIES.find(([k]) => k === s.key)?.[1].label ?? s.label, sections: [s] })), brand];
 }
 
 export function normalizeTargetUpdates(updates: Array<{ metric_key: string; period: string; value: number | null }>, scenario: PlanScenario = DEFAULT_PLAN_SCENARIO) {
@@ -51,6 +58,10 @@ export function normalizeTargetUpdates(updates: Array<{ metric_key: string; peri
     if (!row) throw new Error(`Unknown Master Plan metric: ${u.metric_key}`);
     if (row.linked_source) throw new Error(`${u.metric_key} is a linked read-only row (${row.linked_source.label}) and cannot be written`);
     if (!row.editable) throw new Error(`${u.metric_key} is a calculated row and cannot be written`);
+    const brandRow = brandRowFor(u.metric_key);
+    // The database also checks that the period matches the row's saved cadence.
+    if (brandRow && u.value != null) { const problem = brandValueError(brandRow, u.value); if (problem) throw new Error(`${u.metric_key}: ${problem}`); }
+    if (!brandRow && !['monthly', 'quarterly'].includes(periodCadence(u.period) ?? '')) throw new Error(`${u.metric_key}: half-year and year periods apply only to Brand Awareness rows`);
     // Shared rows accept a write from any scenario: it updates the one stored value.
     if (scenario !== DEFAULT_PLAN_SCENARIO && !isScenarioMetricKey(row.metric_key) && !isSharedAcrossScenarios(row.metric_key)) throw new Error(`${u.metric_key} is on a single-plan tab: Reach applies only to Financials and Sales Dashboard rows`);
     if (row.metric_key === 'plan:consolidated-debt-pipeline:sales-calls' && u.value != null && !Number.isInteger(u.value)) throw new Error('Sales calls must be a whole number');
@@ -62,7 +73,7 @@ export function normalizeTargetUpdates(updates: Array<{ metric_key: string; peri
       const prev = result.get(id);
       if (prev && prev.value !== u.value) throw new Error(`Conflicting values for linked metric ${key} ${u.period}`);
       const tab = VISIBLE_ENTRIES.find(([k]) => key.startsWith(`plan:${k}:`));
-      const label = tab ? `${tab[1].label} · ${tab[1].widgets.find(w => key === buildPlanMetricKey(tab[0], w.key))?.label}` : (() => {
+      const label = brandRow ? `${BRAND_TAB_LABEL} · ${brandRow.label}` : tab ? `${tab[1].label} · ${tab[1].widgets.find(w => key === buildPlanMetricKey(tab[0], w.key))?.label}` : (() => {
         const [, , segment, metric] = key.split(':');
         return `Financials · ${financialSectionLabel(segment)} · ${financialRowsFor(segment).find(r => r.key === metric)?.label}`;
       })();
@@ -71,6 +82,18 @@ export function normalizeTargetUpdates(updates: Array<{ metric_key: string; peri
   }
   if (result.size > 2000) throw new Error('Batch exceeds 2,000 cells after linked metric expansion');
   return [...result.values()];
+}
+
+/** Cadence changes for Brand Awareness rows, sent to the save RPC ahead of any values in the same batch. */
+export function normalizeCadenceChanges(changes: Array<{ metric_key: string; cadence: Cadence }>, scenario: PlanScenario = DEFAULT_PLAN_SCENARIO) {
+  const seen = new Set<string>();
+  return changes.map(c => {
+    if (!brandRowFor(c.metric_key)) throw new Error(`Cadence applies only to Brand Awareness rows: ${c.metric_key}`);
+    if (scenario !== DEFAULT_PLAN_SCENARIO) throw new Error('Brand Awareness has a single plan: Reach applies only to Financials and Sales Dashboard rows');
+    if (seen.has(c.metric_key)) throw new Error(`Cadence given twice for ${c.metric_key}`);
+    seen.add(c.metric_key);
+    return { metric_key: c.metric_key, cadence: c.cadence };
+  });
 }
 
 export async function assertMasterPlanAccess(sb: ReturnType<typeof supabaseForUser>, write = false) {
@@ -84,12 +107,14 @@ export async function assertMasterPlanAccess(sb: ReturnType<typeof supabaseForUs
 
 export type PlanTarget = { metric_key: string; period_month: string; target_value: number | null; updated_at?: string; scenario?: string | null };
 export type HeadcountRecord = { realm_id: string; month: string; headcount: number | null };
-export function buildMasterPlan(targets: PlanTarget[], headcount: HeadcountRecord[], year: number | undefined, periodType: 'monthly' | 'quarterly' | 'both', tab?: string, scenario: PlanScenario = DEFAULT_PLAN_SCENARIO) {
+export function buildMasterPlan(targets: PlanTarget[], headcount: HeadcountRecord[], year: number | undefined, periodType: PlanPeriodType, tab?: string, scenario: PlanScenario = DEFAULT_PLAN_SCENARIO, cadences: Partial<Record<string, Cadence>> = {}) {
   const years = year ? [year] : [...FINANCIAL_YEARS];
-  const periods = years.flatMap(y => (periodType === 'both' ? ['monthly', 'quarterly'] as const : [periodType]).flatMap(m => financialPeriods(y, m).map(p => ({ ...p, period_type: m }))));
+  // Half-year and year periods exist only on Brand Awareness.
+  const basicTypes: Array<'monthly' | 'quarterly'> = periodType === 'both' ? ['monthly', 'quarterly'] : periodType === 'monthly' || periodType === 'quarterly' ? [periodType] : [];
+  const periods = years.flatMap(y => basicTypes.flatMap(m => financialPeriods(y, m).map(p => ({ ...p, period_type: m }))));
   // Scenario rows read the requested scenario; every other row reads Operating. Nothing crosses scenarios.
   const saved = new Map(targets.filter(t => (t.scenario ?? DEFAULT_PLAN_SCENARIO) === scenarioForMetricKey(t.metric_key, scenario)).map(t => [`${t.metric_key}|${t.period_month}`, t]));
-  const tabs = masterPlanCatalog().map(t => ({ ...t, has_scenarios: SCENARIO_TAB_KEYS.includes(t.key), scenario: SCENARIO_TAB_KEYS.includes(t.key) ? scenario : DEFAULT_PLAN_SCENARIO, columns: periods, sections: t.sections.map(s => ({ ...s, rows: s.rows.map(r => ({ ...r, cells: periods.map(p => {
+  const tabs = masterPlanCatalog().filter(t => t.key !== BRAND_TAB).map(t => ({ ...t, has_scenarios: SCENARIO_TAB_KEYS.includes(t.key), scenario: SCENARIO_TAB_KEYS.includes(t.key) ? scenario : DEFAULT_PLAN_SCENARIO, columns: periods, sections: t.sections.map(s => ({ ...s, rows: s.rows.map(r => ({ ...r, cells: periods.map(p => {
     const monthly = (key: string | null | undefined) => (k: string) => (key ? saved.get(`${key}|${k}`)?.target_value ?? null : null);
     const quarter = p.period_type === 'quarterly';
     // Linked rows read their source per scenario (blank in every scenario until the source is connected).
@@ -111,8 +136,22 @@ export function buildMasterPlan(targets: PlanTarget[], headcount: HeadcountRecor
     const average = (months: string[]) => headcountSummary(months.map(m => { const v = value(m); return v === null ? '' : String(v); })).average;
     return { ...r, format: 'headcount', cells: periods.map(p => ({ period: p.key, value: p.period_type === 'monthly' ? value(p.key) : average([1, 2, 3].map(i => `${p.key.slice(0, 4)}-${String((Number(p.key.at(-1)) - 1) * 3 + i).padStart(2, '0')}`)), editable: r.editable && p.period_type === 'monthly', derived: !r.editable || p.period_type === 'quarterly' })), annual_averages: years.map(y => ({ year: y, value: average(financialPeriods(y, 'monthly').map(p => p.key)) })) };
   });
-  const allTabs = [tabs[0], tabs[1], { key: 'headcount', label: 'Headcount', has_scenarios: false, scenario: DEFAULT_PLAN_SCENARIO, columns: periods, sections: [{ key: 'units', label: 'Unit', rows: hcRows }] }, ...tabs.slice(2)];
+  // Brand Awareness: every period type, each row entered at its saved cadence; longer periods follow its rollup.
+  const brandColumns = years.flatMap(y => brandPeriods(y)).filter(p => periodType === 'both' || p.period_type === periodType);
+  const brandCatalog = masterPlanCatalog().find(t => t.key === BRAND_TAB)!;
+  const brandTab = { ...brandCatalog, has_scenarios: false, scenario: DEFAULT_PLAN_SCENARIO, columns: brandColumns, sections: brandCatalog.sections.map(s => ({ ...s, rows: s.rows.map(r => {
+    const def = brandRowFor(r.metric_key)!;
+    const cadence = cadences[r.metric_key] ?? def.defaultCadence;
+    return { ...r, cadence, cells: brandColumns.map(p => {
+      const cell = brandCell(def, cadence, p.key, k => saved.get(`${r.metric_key}|${k}`)?.target_value);
+      const entered = cell.kind === 'entry' ? saved.get(`${r.metric_key}|${p.key}`) : undefined;
+      return { period: p.key, value: cell.value, updated_at: entered?.updated_at ?? null, editable: cell.kind === 'entry', derived: cell.kind === 'rollup', applicable: cell.kind !== 'none', linked_value_conflict: false, stored_values: entered ? [{ metric_key: r.metric_key, value: entered.target_value }] : [] };
+    }) };
+  }) })) };
+  const basicTabs = [tabs[0], tabs[1], { key: 'headcount', label: 'Headcount', has_scenarios: false, scenario: DEFAULT_PLAN_SCENARIO, columns: periods, sections: [{ key: 'units', label: 'Unit', rows: hcRows }] }, ...tabs.slice(2)];
   const selectedTab = tab === 'kpis' ? ENTITY_TAB : tab;
+  if (!basicTypes.length && selectedTab && selectedTab !== 'all' && selectedTab !== BRAND_TAB) throw new Error('Semiannual and annual periods apply only to the brand-awareness tab');
+  const allTabs = basicTypes.length ? [...basicTabs, brandTab] : [brandTab];
   if (selectedTab && selectedTab !== 'all' && !allTabs.some(t => t.key === selectedTab)) throw new Error('Unknown Master Plan tab');
   return { company_id: HEADCOUNT_COMPANY_ID, scenario, scenario_tabs: SCENARIO_TAB_KEYS, years, period_type: periodType, row_titles_editable: false, tabs: allTabs.filter(t => !selectedTab || selectedTab === 'all' || t.key === selectedTab) };
 }

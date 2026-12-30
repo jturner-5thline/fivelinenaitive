@@ -24,8 +24,8 @@ beforeEach(() => {
   vi.mocked(supabaseForUser).mockReturnValue(client());
 });
 describe('Master Plan catalog and calculations', () => {
-  it('covers all five current tabs, without an All or hidden dashboard tab', () => {
-    expect(buildMasterPlan([], [], undefined, 'both').tabs.map(t => t.key)).toEqual(['financials', 'entity-metrics', 'headcount', 'sales-dashboard', 'sales-bd-roi']);
+  it('covers all six current tabs, without an All or hidden dashboard tab', () => {
+    expect(buildMasterPlan([], [], undefined, 'both').tabs.map(t => t.key)).toEqual(['financials', 'entity-metrics', 'headcount', 'sales-dashboard', 'sales-bd-roi', 'brand-awareness']);
     expect(masterPlanCatalog()[0].sections.flatMap(s => s.rows).filter(r => r.editable)).toHaveLength(41);
   });
   it('puts TTM rows on KPIs & Metrics by segment and Debt Advisory/FinServ on Sales Dashboard', () => {
@@ -100,11 +100,11 @@ describe('Master Plan tool safety', () => {
     expect(targetTool.inputSchema.confirm.parse(undefined)).toBe(false);
   });
   it('requires explicit confirmation before a real write', async () => {
-    expect(await targetTool.handler({ updates: [target], dry_run: false, confirm: false, change_reason: undefined, scenario: 'operating' }, ctx)).toMatchObject({ isError: true });
+    expect(await targetTool.handler({ updates: [target], dry_run: false, confirm: false, cadence_changes: undefined, change_reason: undefined, scenario: 'operating' }, ctx)).toMatchObject({ isError: true });
     expect(rpc).not.toHaveBeenCalled();
   });
   it('forwards canonical labels, dates and nulls into one atomic RPC', async () => {
-    await targetTool.handler({ updates: [{ ...target, value: null }], dry_run: true, confirm: false, change_reason: 'Preview', scenario: 'operating' }, ctx);
+    await targetTool.handler({ updates: [{ ...target, value: null }], dry_run: true, confirm: false, cadence_changes: undefined, change_reason: 'Preview', scenario: 'operating' }, ctx);
     expect(rpc).toHaveBeenCalledWith('mcp_write_master_plan', { p_kind: 'targets', p_updates: [{ ...target, value: null, metric_label: 'Financials · FinServ · Revenue' }], p_dry_run: true, p_confirm: false, p_reason: 'Preview', p_scenario: 'operating' });
   });
   it('rejects anonymous calls before any client or data access', async () => {
@@ -124,7 +124,7 @@ describe('Master Plan tool safety', () => {
   });
   it('does not conceal database failures', async () => {
     rpc.mockResolvedValueOnce({ data: null, error: { message: 'Audit insert denied' } });
-    expect(await targetTool.handler({ updates: [target], dry_run: false, confirm: true, change_reason: undefined, scenario: 'operating' }, ctx)).toEqual({ isError: true, message: 'Audit insert denied' });
+    expect(await targetTool.handler({ updates: [target], dry_run: false, confirm: true, cadence_changes: undefined, change_reason: undefined, scenario: 'operating' }, ctx)).toEqual({ isError: true, message: 'Audit insert denied' });
   });
   it('preserves monthly headcount null clears and rejects duplicate cells', async () => {
     const input = { updates: [{ realm_id: HEADCOUNT_UNITS[0].realmId, month: '2027-02', value: null }], dry_run: true, confirm: false, change_reason: undefined };
@@ -261,7 +261,7 @@ describe('plan scenarios', () => {
     for (const sc of ['operating', 'reach'] as const) {
       const plan = buildMasterPlan(saved, [], 2027, 'both', undefined, sc);
       expect(cell(plan, 'entity-metrics', 'ttm-revenue-per-head', '2027-01')).toBe(42);
-      expect(plan.tabs.map(t => [t.key, t.has_scenarios, t.scenario])).toEqual([['financials', true, sc], ['entity-metrics', false, 'operating'], ['headcount', false, 'operating'], ['sales-dashboard', true, sc], ['sales-bd-roi', false, 'operating']]);
+      expect(plan.tabs.map(t => [t.key, t.has_scenarios, t.scenario])).toEqual([['financials', true, sc], ['entity-metrics', false, 'operating'], ['headcount', false, 'operating'], ['sales-dashboard', true, sc], ['sales-bd-roi', false, 'operating'], ['brand-awareness', false, 'operating']]);
       const ecb = plan.tabs[0].sections[1].rows.find(r => r.key === 'ending-cash-balance')!;
       expect(ecb.editable).toBe(true);
       expect(ecb.cells.every(c => c.value === null)).toBe(true);
@@ -273,9 +273,9 @@ describe('plan scenarios', () => {
     expect(() => normalizeTargetUpdates([{ metric_key: perHead, period: '2027-01', value: 2 }], 'reach')).toThrow('single-plan tab');
     expect(() => normalizeTargetUpdates([{ metric_key: 'plan:sales-bd-roi:ttm-cost', period: '2027-01', value: 2 }], 'reach')).toThrow('single-plan tab');
     expect(normalizeTargetUpdates([{ metric_key: perHead, period: '2027-01', value: 2 }])).toHaveLength(1);
-    expect(await targetTool.handler({ updates: [{ metric_key: perHead, period: '2027-01', value: 2 }], dry_run: true, confirm: false, change_reason: undefined, scenario: 'reach' }, ctx)).toMatchObject({ isError: true });
+    expect(await targetTool.handler({ updates: [{ metric_key: perHead, period: '2027-01', value: 2 }], dry_run: true, confirm: false, cadence_changes: undefined, change_reason: undefined, scenario: 'reach' }, ctx)).toMatchObject({ isError: true });
     expect(rpc).not.toHaveBeenCalled();
-    await targetTool.handler({ updates: [target], dry_run: true, confirm: false, change_reason: undefined, scenario: 'reach' }, ctx);
+    await targetTool.handler({ updates: [target], dry_run: true, confirm: false, cadence_changes: undefined, change_reason: undefined, scenario: 'reach' }, ctx);
     expect(rpc).toHaveBeenCalledWith('mcp_write_master_plan', expect.objectContaining({ p_scenario: 'reach', p_kind: 'targets' }));
   });
   it('defaults the scenario to Operating on both tools', () => {
@@ -443,7 +443,7 @@ describe('Master Plan Sales calls', () => {
     }
   });
   it('sends the new key through the existing write tool with the requested scenario', async () => {
-    await targetTool.handler({ updates: [{ metric_key: key, period: '2027-01', value: 8 }], scenario: 'reach', dry_run: true, confirm: false, change_reason: undefined }, ctx);
+    await targetTool.handler({ updates: [{ metric_key: key, period: '2027-01', value: 8 }], scenario: 'reach', dry_run: true, confirm: false, cadence_changes: undefined, change_reason: undefined }, ctx);
     expect(rpc).toHaveBeenCalledWith('mcp_write_master_plan', expect.objectContaining({ p_scenario: 'reach', p_updates: [expect.objectContaining({ metric_key: key, value: 8 })] }));
   });
 });

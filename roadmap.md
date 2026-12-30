@@ -1,5 +1,9 @@
 # Roadmap
 
+## Master Plan Brand Awareness tab
+- [x] Single-plan tab with 14 rows, editable cadence, rollups; connector read/write (0.15.0); cadence table and save rules live (0153). Tests, throwaway-database checks and preview at 1280x1800 and 390x844 with saves blocked pass; no targets written.
+- [ ] Publish and refresh the Claude connector — James will publish.
+
 ## Master Plan cash balance and channel revenue rows
 - [x] Adjusted Free Cash Balance (Consolidated), editable Ending Cash Balance, Channel Revenue (net of partner share) with YTD; screen, connector (0.14.2), save rules live (0152). 543 plan/connector tests, 11 throwaway-database checks and preview at 1280x1800 with saves intercepted pass; saved figures unchanged. No real save or live connector call made.
 - [ ] Publish and refresh the Claude connector — James will check the preview and publish.

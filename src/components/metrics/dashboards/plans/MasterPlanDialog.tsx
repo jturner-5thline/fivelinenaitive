@@ -33,6 +33,8 @@ import { PlanScenarioToggle, PlanScenarioBadge } from './PlanScenarioToggle';
 import { DEFAULT_PLAN_SCENARIO, planScenarioLabel, planSaveErrorMessage, readAllPlanRows, type PlanScenario } from '@/lib/planScenario';
 import { FinancialsPlanGrid, type FinancialsPlanGridHandle } from './FinancialsPlanGrid';
 import { HeadcountGrid, type HeadcountGridHandle } from '@/components/insights/HeadcountGrid';
+import { BrandAwarenessPlanGrid, type BrandAwarenessPlanGridHandle } from './BrandAwarenessPlanGrid';
+import { BRAND_TAB, BRAND_TAB_LABEL } from './brandAwarenessPlan';
 import { HEADCOUNT_COMPANY_ID } from '@/lib/monthlyHeadcount';
 import { masterPlanQuarterlyRule, ytdRowFor, VISIBLE_ENTRIES, ENTITY_TAB, ENTITY_TAB_KEYS, ENTITY_TAB_LABELS, ENTITY_TAB_TITLE, KPI_TTM_TAB } from './masterPlanTabs';
 import { useQueryClient } from '@tanstack/react-query';
@@ -327,6 +329,7 @@ export function MasterPlanDialog({ open, onOpenChange, initialTab }: Props) {
   // Capped so long editing sessions don't grow unbounded.
   const headcountRef = useRef<HeadcountGridHandle>(null);
   const financialsRef = useRef<FinancialsPlanGridHandle>(null);
+  const brandRef = useRef<BrandAwarenessPlanGridHandle>(null);
   const [undoStack, setUndoStack] = useState<Record<string, string>[]>([]);
   const UNDO_CAP = 100;
   // Wrapper around setValues that snapshots the pre-edit state so Undo can
@@ -657,11 +660,14 @@ export function MasterPlanDialog({ open, onOpenChange, initialTab }: Props) {
   /** True when the current Financials/Headcount tab holds edits that would be lost on unmount. */
   function confirmDiscardSubgrid(): boolean {
     const dirty = (activeTab === 'financials' || activeTab === KPI_TTM_TAB) ? financialsRef.current?.isDirty()
-      : activeTab === 'headcount' ? headcountRef.current?.isDirty() : false;
+      : activeTab === 'headcount' ? headcountRef.current?.isDirty()
+      : activeTab === BRAND_TAB ? brandRef.current?.isDirty() : false;
     return !dirty || window.confirm('You have unsaved changes on this tab. Discard them?');
   }
   /** Changing year/view discards unsaved edits on the active tab, so confirm first. */
   function confirmDiscardPeriod(): boolean {
+    // Brand Awareness loads every year at once, so switching year keeps unsaved entries.
+    if (activeTab === BRAND_TAB) return true;
     if ((activeTab === 'financials' || activeTab === KPI_TTM_TAB) || activeTab === 'headcount') return confirmDiscardSubgrid();
     return dirtyCount === 0 || window.confirm('Discard unsaved changes?');
   }
@@ -671,6 +677,7 @@ export function MasterPlanDialog({ open, onOpenChange, initialTab }: Props) {
     const out: string[] = [];
     if ((activeTab === 'financials' || activeTab === KPI_TTM_TAB) && financialsRef.current?.isDirty()) out.push(activeTab === 'financials' ? `Financials (${planScenarioLabel(finScenario)}): unsaved figure edits` : 'Financials: unsaved figure edits');
     if (activeTab === 'headcount' && headcountRef.current?.isDirty()) out.push('Headcount: unsaved FTE edits');
+    if (activeTab === BRAND_TAB && brandRef.current?.isDirty()) out.push(`${BRAND_TAB_LABEL}: unsaved edits`);
     const labelByKey = new Map(periods.map((p) => [p.key, p.label] as const));
     const seen = new Set<string>();
     for (const k of new Set([...Object.keys(values), ...Object.keys(initialValues)])) {
@@ -690,6 +697,7 @@ export function MasterPlanDialog({ open, onOpenChange, initialTab }: Props) {
   async function saveAndExit() {
     if ((activeTab === 'financials' || activeTab === KPI_TTM_TAB) && financialsRef.current?.isDirty() && !(await financialsRef.current.save())) return;
     if (activeTab === 'headcount' && headcountRef.current?.isDirty() && !(await headcountRef.current.save())) return;
+    if (activeTab === BRAND_TAB && brandRef.current?.isDirty() && !(await brandRef.current.save())) return;
     if (dirtyCount > 0) {
       if (hasErrors) { toast.error(`Fix ${errorCount} invalid ${errorCount === 1 ? 'cell' : 'cells'} before saving`); return; }
       if (!(await handleSaveInternal({ silent: false, keepOpen: true }))) return;
@@ -712,7 +720,7 @@ export function MasterPlanDialog({ open, onOpenChange, initialTab }: Props) {
 
   /** "Save master plan" saves every pending edit in the pop-up (active grid + KPI targets), then closes. */
   async function handleSave() {
-    if (dirtyCount === 0 && !((activeTab === 'financials' || activeTab === KPI_TTM_TAB) && financialsRef.current?.isDirty()) && !(activeTab === 'headcount' && headcountRef.current?.isDirty())) {
+    if (dirtyCount === 0 && !((activeTab === 'financials' || activeTab === KPI_TTM_TAB) && financialsRef.current?.isDirty()) && !(activeTab === 'headcount' && headcountRef.current?.isDirty()) && !(activeTab === BRAND_TAB && brandRef.current?.isDirty())) {
       onOpenChange(false); return;
     }
     return saveAndExit();
@@ -952,9 +960,9 @@ export function MasterPlanDialog({ open, onOpenChange, initialTab }: Props) {
               <Undo2 className="h-3.5 w-3.5 mr-1.5" />
               Undo{undoStack.length > 0 ? ` (${undoStack.length})` : ''}
             </Button>
-            <Button size="sm" className="h-8" onClick={handleSave} disabled={activeTab === 'headcount' || (activeTab === 'financials' || activeTab === KPI_TTM_TAB) ? saving : (saving || loading || hasErrors)}>
+            <Button size="sm" className="h-8" onClick={handleSave} disabled={activeTab === 'headcount' || activeTab === BRAND_TAB || (activeTab === 'financials' || activeTab === KPI_TTM_TAB) ? saving : (saving || loading || hasErrors)}>
             {saving && <Loader2 className="h-4 w-4 mr-2 animate-spin" />}
-            {hasErrors && activeTab !== 'headcount' ? `Fix ${errorCount} error${errorCount === 1 ? '' : 's'} to save` : 'Save'}
+            {hasErrors && activeTab !== 'headcount' && activeTab !== BRAND_TAB ? `Fix ${errorCount} error${errorCount === 1 ? '' : 's'} to save` : 'Save'}
           </Button>
             <div
               className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-[11px] font-medium ${statusToneClass[saveStatus.tone]}`}
@@ -1020,18 +1028,23 @@ export function MasterPlanDialog({ open, onOpenChange, initialTab }: Props) {
                 {def.label}
               </TabsTrigger>
             ))}
+            {company?.id === HEADCOUNT_COMPANY_ID && (
+              <TabsTrigger value={BRAND_TAB} id={`master-plan-tab-${BRAND_TAB}`} className="h-8 px-3 rounded-md text-xs font-medium text-muted-foreground border border-transparent transition-all hover:text-foreground hover:bg-muted/40 data-[state=active]:bg-primary data-[state=active]:text-primary-foreground data-[state=active]:border-primary data-[state=active]:shadow-sm data-[state=active]:shadow-primary/20">
+                {BRAND_TAB_LABEL}
+              </TabsTrigger>
+            )}
           </TabsList>
         </Tabs>
           <div className="ml-auto min-w-0 max-w-full flex flex-wrap items-center justify-end gap-2">
             {activeTab === 'financials' && <PlanScenarioToggle label="Financials plan scenario" value={finScenario} onChange={changeFinScenario} />}
             {activeTab === ENTITY_TAB && <PlanScenarioToggle label={`${ENTITY_TAB_TITLE} plan scenario`} value={salesScenario} onChange={changeSalesScenario} />}
-            <PlanPeriodToggles year={year} mode={mode} onYear={(y) => { if (confirmDiscardPeriod()) setYear(y); }} onMode={(m) => { if (confirmDiscardPeriod()) setMode(m); }} />
+            <PlanPeriodToggles yearsOnly={activeTab === BRAND_TAB} year={year} mode={mode} onYear={(y) => { if (confirmDiscardPeriod()) setYear(y); }} onMode={(m) => { if (confirmDiscardPeriod()) setMode(m); }} />
           </div>
         </div>
 
         {/* Screen-reader announcement of the active tab change. */}
         <div className="sr-only" role="status" aria-live="polite">
-          {`Showing ${activeTab === ENTITY_TAB ? ENTITY_TAB_TITLE : activeTab === KPI_TTM_TAB ? 'KPIs and Metrics' : PLANNABLE_DASHBOARDS[activeTab as PlannableDashboardKey]?.label ?? activeTab}`}
+          {`Showing ${activeTab === BRAND_TAB ? BRAND_TAB_LABEL : activeTab === ENTITY_TAB ? ENTITY_TAB_TITLE : activeTab === KPI_TTM_TAB ? 'KPIs and Metrics' : PLANNABLE_DASHBOARDS[activeTab as PlannableDashboardKey]?.label ?? activeTab}`}
         </div>
 
         {activeTab === 'financials' ? (
@@ -1040,6 +1053,8 @@ export function MasterPlanDialog({ open, onOpenChange, initialTab }: Props) {
           <div className="flex-1 min-h-0 flex flex-col"><FinancialsPlanGrid key="ttm" ref={financialsRef} canEdit year={year} mode={mode} part="ttm" /></div>
         ) : activeTab === 'headcount' ? (
           <div className="flex-1 min-h-0 flex flex-col"><HeadcountGrid ref={headcountRef} year={year} mode={mode} /></div>
+        ) : activeTab === BRAND_TAB ? (
+          <div className="flex-1 min-h-0 flex flex-col"><BrandAwarenessPlanGrid ref={brandRef} canEdit year={year} /></div>
         ) : loading ? (
           <div className="flex-1 min-h-0 flex items-center justify-center text-muted-foreground">
             <Loader2 className="h-5 w-5 animate-spin" />

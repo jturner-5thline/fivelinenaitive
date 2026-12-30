@@ -21839,6 +21839,39 @@ export type Database = {
         }
         Relationships: []
       }
+      master_plan_row_settings: {
+        Row: {
+          cadence: string
+          company_id: string
+          metric_key: string
+          updated_at: string
+          updated_by: string | null
+        }
+        ComputedFields: never
+        Insert: {
+          cadence: string
+          company_id: string
+          metric_key: string
+          updated_at?: string
+          updated_by?: string | null
+        }
+        Update: {
+          cadence?: string
+          company_id?: string
+          metric_key?: string
+          updated_at?: string
+          updated_by?: string | null
+        }
+        Relationships: [
+          {
+            foreignKeyName: "master_plan_row_settings_company_id_fkey"
+            columns: ["company_id"]
+            isOneToOne: false
+            referencedRelation: "companies"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       mat_view_refresh_log: {
         Row: {
           duration_ms: number | null
@@ -34300,6 +34333,7 @@ export type Database = {
         }
         Returns: undefined
       }
+      master_plan_period_cadence: { Args: { p: string }; Returns: string }
       match_admin_agent_knowledge: {
         Args: {
           p_agent_key: string

@@ -26,6 +26,8 @@ export function useInsightsTargets() {
         .select('*')
         // Targets outside the Master Plan pop-up always mean the Operating plan.
         .eq('scenario', 'operating')
+        // Brand Awareness lives only in the Master Plan; leaving it out keeps it from crowding existing targets out of this list.
+        .not('metric_key', 'like', 'plan:brand-awareness:%')
         .order('updated_at', { ascending: false });
       if (error) throw error;
       return (data || []) as unknown as MetricTarget[];

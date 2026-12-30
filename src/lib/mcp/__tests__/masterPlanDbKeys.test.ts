@@ -7,7 +7,8 @@ function latestRpcKeyCheck(): (k: string) => boolean {
   const dir = 'drizzle/migrations';
   const file = readdirSync(dir).filter(f => f.endsWith('.sql')).sort().reverse()
     .map(f => readFileSync(`${dir}/${f}`, 'utf8')).find(s => s.includes('FUNCTION public.mcp_write_master_plan'))!;
-  const line = file.split('\n').find(l => l.includes("'Invalid Master Plan metric key'"))!;
+  // The key allowlist is the line with the patterns; other lines reuse the message for unknown rows.
+  const line = file.split('\n').find(l => l.includes('k !~') && l.includes("'Invalid Master Plan metric key'"))!;
   const regexes = [...line.matchAll(/k !~ '([^']+)'/g)].map(m => new RegExp(m[1]));
   const exact = [...line.matchAll(/k <> '([^']+)'/g)].map(m => m[1]);
   return k => regexes.some(r => r.test(k)) || exact.includes(k);
@@ -21,5 +22,6 @@ describe('Master Plan save validation matches get_master_plan', () => {
     expect(keys.filter(k => k.includes('-per-head'))).toHaveLength(16);
     expect(keys.filter(k => !ok(k))).toEqual([]);
     expect(ok('plan:financials:tech:made-up')).toBe(false);
+    expect(keys.filter(k => k.startsWith('plan:brand-awareness:'))).toHaveLength(14);
   });
 });
