@@ -26,7 +26,7 @@ beforeEach(() => {
 describe('Master Plan catalog and calculations', () => {
   it('covers all six current tabs, without an All or hidden dashboard tab', () => {
     expect(buildMasterPlan([], [], undefined, 'both').tabs.map(t => t.key)).toEqual(['financials', 'entity-metrics', 'headcount', 'sales-dashboard', 'sales-bd-roi', 'brand-awareness']);
-    expect(masterPlanCatalog()[0].sections.flatMap(s => s.rows).filter(r => r.editable)).toHaveLength(41);
+    expect(masterPlanCatalog()[0].sections.flatMap(s => s.rows).filter(r => r.editable)).toHaveLength(68); // 41 before the Debt Schedule's 27 entered rows
   });
   it('puts TTM rows on KPIs & Metrics by segment and Debt Advisory/FinServ on Sales Dashboard', () => {
     const cat = masterPlanCatalog();
@@ -294,7 +294,7 @@ describe('calculated YTD rows', () => {
   const row = (plan: ReturnType<typeof buildMasterPlan>, tab: string, section: string, key: string) => plan.tabs.find(x => x.key === tab)!.sections.find(s => s.key === section)!.rows.find(r => r.key === key)!;
   const val = (plan: ReturnType<typeof buildMasterPlan>, tab: string, section: string, key: string, period: string) => row(plan, tab, section, key).cells.find(c => c.period === period)!.value;
   it('pairs each Financials YTD row directly before its TTM row, with YTD Cashflow from Ops last, in all four sections', () => {
-    for (const s of masterPlanCatalog()[0].sections.filter(x => x.key !== 'firm')) {
+    for (const s of masterPlanCatalog()[0].sections.filter(x => !['firm', 'debt-schedule'].includes(x.key))) {
       const calc = s.rows.filter(r => r.derived && !r.linked_source);
       expect(calc.map(r => r.label)).toEqual(['YTD Revenue', 'TTM Revenue', 'YTD Gross Margin', 'TTM Gross Margin', 'YTD Operating Expenses', 'TTM Operating Expenses', 'YTD Total Expenses', 'TTM Total Expenses', 'YTD Net Operating Income', 'TTM Net Operating Income', 'YTD Cashflow from Ops']);
       expect(s.rows.at(-1)!.key).toBe('ytd-sum-cashflow-from-ops');
@@ -357,21 +357,22 @@ describe('OPEX & Partner Comp (firm-level section, same in all scenarios)', () =
   const firm = (scenario: Sc) => fin(scenario).sections.find(s => s.key === 'firm')!;
   const cell = (scenario: Sc, k: string, period: string) => firm(scenario).rows.find(r => r.key === k)!.cells.find(c => c.period === period)!;
 
-  it('is the last Financials section, after Tech, with the four rows in order, the note, and no YTD or TTM rows', () => {
+  it('follows Tech, with the four rows in order, which rows are shared, and no YTD or TTM rows', () => {
     const sections = masterPlanCatalog()[0].sections;
-    expect(sections.map(s => s.label)).toEqual(['Consolidated / Parent', 'FinServ', 'Debt Services', 'Tech', 'OPEX & Partner Comp']);
-    const last = sections.at(-1)!;
-    expect(last).toMatchObject({ note: 'Same in all scenarios.', shared_across_scenarios: true });
+    expect(sections.map(s => s.label)).toEqual(['Consolidated / Parent', 'FinServ', 'Debt Services', 'Tech', 'OPEX & Partner Comp', 'Debt Schedule']);
+    const last = sections.find(s => s.key === 'firm')!;
+    expect(last).toMatchObject({ note: 'OPEX: Core, OPEX: Discretionary and Partner Comp are the same in all scenarios; Debt Service is by plan.' });
+    expect(last.rows.map(r => r.shared_across_scenarios)).toEqual([true, true, false, true]);
     expect(last.rows.map(r => [r.label, r.metric_key])).toEqual([['OPEX: Core', core], ['OPEX: Discretionary', disc], ['Debt Service', debt], ['Partner Comp', comp]]);
     expect(last.rows.every(r => r.editable && !r.derived && r.format === 'currency' && r.quarterly_rule === 'sum-months')).toBe(true);
   });
   it('does not add the rows to any unit section or to KPIs & Metrics', () => {
     const [financials, kpis] = masterPlanCatalog();
-    for (const s of financials.sections.filter(x => x.key !== 'firm')) expect(s.rows.some(r => /opex-core|opex-discretionary|debt-service|partner-comp/.test(r.key))).toBe(false);
+    for (const s of financials.sections.filter(x => !['firm', 'debt-schedule'].includes(x.key))) expect(s.rows.some(r => /opex-core|opex-discretionary|debt-service|partner-comp/.test(r.key))).toBe(false);
     expect(kpis.sections.map(s => s.key)).toEqual(['consolidated', 'finserv', 'debt', 'tech']);
   });
   it('leaves every existing Financials row key and title unchanged', () => {
-    for (const s of masterPlanCatalog()[0].sections.filter(x => x.key !== 'firm')) {
+    for (const s of masterPlanCatalog()[0].sections.filter(x => !['firm', 'debt-schedule'].includes(x.key))) {
       expect(s.rows.slice(0, 9).map(r => r.key)).toEqual(['revenue', 'gross-margin', 'gross-margin-pct', 'total-opex', 'total-firm-expenses', 'net-operating-income', 'margin-pct', 'cashflow-from-ops', 'ending-cash-balance']); // the first nine keep their places
       expect(s.rows[3].label).toBe('Total Operating Expenses');
     }
@@ -389,7 +390,7 @@ describe('OPEX & Partner Comp (firm-level section, same in all scenarios)', () =
     expect(at('cashflow-from-ops', '2027-Q1')).toBeNull();
     expect(at('ytd-sum-total-opex', '2027-03')).toBe(7000);
   });
-  it('returns identical values whichever scenario is requested, while unit rows stay per scenario', () => {
+  it('returns identical shared values whichever scenario is requested, while unit rows stay per scenario', () => {
     const values = (sc: Sc) => firm(sc).rows.map(r => r.cells.map(c => c.value));
     expect(values('reach')).toEqual(values('operating'));
     expect(cell('reach', 'opex-core', '2027-01').value).toBe(100);
@@ -400,7 +401,7 @@ describe('OPEX & Partner Comp (firm-level section, same in all scenarios)', () =
   it('accepts monthly writes to all four keys under any scenario and refuses quarterly, calculated and misplaced keys', () => {
     for (const sc of ['operating', 'reach'] as const)
       expect(normalizeTargetUpdates([{ metric_key: debt, period: '2027-01', value: 5 }, { metric_key: disc, period: '2027-02', value: null }, { metric_key: core, period: '2027-03', value: 1 }, { metric_key: comp, period: '2027-04', value: 2 }], sc)).toEqual([
-        { metric_key: debt, metric_label: 'Financials · OPEX & Partner Comp · Debt Service', period: '2027-01', value: 5 },
+        { metric_key: `${debt}-override`, metric_label: 'Financials · OPEX & Partner Comp · Debt Service override', period: '2027-01', value: 5 },
         { metric_key: disc, metric_label: 'Financials · OPEX & Partner Comp · OPEX: Discretionary', period: '2027-02', value: null },
         { metric_key: core, metric_label: 'Financials · OPEX & Partner Comp · OPEX: Core', period: '2027-03', value: 1 },
         { metric_key: comp, metric_label: 'Financials · OPEX & Partner Comp · Partner Comp', period: '2027-04', value: 2 }]);

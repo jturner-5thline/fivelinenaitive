@@ -28,6 +28,9 @@ export function useInsightsTargets() {
         .eq('scenario', 'operating')
         // Brand Awareness lives only in the Master Plan; leaving it out keeps it from crowding existing targets out of this list.
         .not('metric_key', 'like', 'plan:brand-awareness:%')
+        // Likewise the Debt Schedule and Debt Service overrides, which no dashboard target reads.
+        .not('metric_key', 'like', 'plan:financials:debt-schedule:%')
+        .not('metric_key', 'eq', 'plan:financials:firm:debt-service-override')
         .order('updated_at', { ascending: false });
       if (error) throw error;
       return (data || []) as unknown as MetricTarget[];

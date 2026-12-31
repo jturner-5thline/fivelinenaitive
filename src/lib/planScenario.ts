@@ -20,10 +20,17 @@ export const SALES_SCENARIO_DASHBOARDS = ['finserv-financial-metrics', 'consolid
 
 /** Financials section whose rows hold one value shown in every scenario (stored as the Operating row). */
 export const SHARED_FINANCIALS_SECTION = 'firm';
+/**
+ * Debt Service is calculated per plan. DEBT_SERVICE_KEY holds the previously saved shared value (the
+ * fallback); a manual override is stored per scenario under DEBT_SERVICE_OVERRIDE_KEY.
+ */
+export const DEBT_SERVICE_KEY = `plan:financials:${SHARED_FINANCIALS_SECTION}:debt-service`;
+export const DEBT_SERVICE_OVERRIDE_KEY = `${DEBT_SERVICE_KEY}-override`;
 /** True for rows on a scenario tab that are the same in all scenarios: any scenario view reads and writes the one shared value. */
-export const isSharedAcrossScenarios = (metricKey: string) => metricKey.startsWith(`plan:financials:${SHARED_FINANCIALS_SECTION}:`);
+export const isSharedAcrossScenarios = (metricKey: string) => metricKey.startsWith(`plan:financials:${SHARED_FINANCIALS_SECTION}:`) && metricKey !== DEBT_SERVICE_OVERRIDE_KEY;
 /** True when a plan metric key may hold Operating / Reach values (mirrors the database rule). */
 export function isScenarioMetricKey(metricKey: string): boolean {
+  if (metricKey === DEBT_SERVICE_OVERRIDE_KEY) return true;
   const [ns, tab, section, row] = metricKey.split(':');
   if (ns !== 'plan') return false;
   if (tab === 'financials') return !!row && !row.startsWith('ttm-') && section !== SHARED_FINANCIALS_SECTION;

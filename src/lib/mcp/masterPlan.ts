@@ -1,10 +1,11 @@
 import { z } from 'zod';
 import { masterPlanQuarterlyRule, ytdRowFor, VISIBLE_ENTRIES, ENTITY_TAB, ENTITY_TAB_KEYS, ENTITY_TAB_LABELS } from '@/components/metrics/dashboards/plans/masterPlanTabs';
-import { FINANCIAL_YEARS, FINANCIAL_SEGMENTS, financialRowsFor, financialMetricKey, financialPeriods, financialSections, financialSectionLabel, financialCalcRowsFor, YTD_ROW_PREFIX, YTD_CALC_DESCRIPTION, computeTtmSum, computeYtdSum, deriveQuarterValue, linkedSourceLabel, liveLink, quarterRuleText, readLinkedSource, LIQUIDITY_CHART_LINK, type FinancialRowDef, type QuarterRule } from '@/components/metrics/dashboards/plans/financialsPlan';
+import { FINANCIAL_YEARS, FINANCIAL_SEGMENTS, financialRowsFor, financialMetricKey, financialPeriods, financialSections, financialCalcRowsFor, FINANCIAL_FIRM_SECTION, YTD_ROW_PREFIX, YTD_CALC_DESCRIPTION, computeTtmSum, computeYtdSum, deriveQuarterValue, linkedSourceLabel, liveLink, quarterRuleText, readLinkedSource, LIQUIDITY_CHART_LINK, type FinancialRowDef, type QuarterRule } from '@/components/metrics/dashboards/plans/financialsPlan';
+import { DEBT_ROWS, DEBT_SCHEDULE_SECTION, DEBT_SERVICE_CALC_TEXT, NON_NEGATIVE_MESSAGE, calculatedDebtService, debtCalcText, debtMetricKey, debtPeriodValue, debtQuarterRule, financialsCellLabel, isNonNegativePlanKey, resolveDebtService, DEBT_GROUPS, type DebtGet } from '@/components/metrics/dashboards/plans/debtSchedule';
 import { buildPlanMetricKey } from '@/components/metrics/dashboards/plans/plannableWidgetsRegistry';
 import { BRAND_ROWS, BRAND_TAB, BRAND_TAB_LABEL, brandCell, brandMetricKey, brandPeriods, brandRollupText, brandRowFor, brandValueError, isBrandMetricKey, periodCadence, type BrandFormat, type BrandRollup, type Cadence } from '@/components/metrics/dashboards/plans/brandAwarenessPlan';
 import { HEADCOUNT_COMPANY_ID, HEADCOUNT_UNITS, headcountMonthlyTotal, headcountSummary } from '@/lib/monthlyHeadcount';
-import { DEFAULT_PLAN_SCENARIO, isScenarioMetricKey, isSharedAcrossScenarios, scenarioForMetricKey, type PlanScenario } from '@/lib/planScenario';
+import { DEFAULT_PLAN_SCENARIO, DEBT_SERVICE_KEY, DEBT_SERVICE_OVERRIDE_KEY, isScenarioMetricKey, isSharedAcrossScenarios, scenarioForMetricKey, type PlanScenario } from '@/lib/planScenario';
 import type { supabaseForUser } from './supabase';
 
 /** Master Plan tabs that hold a value per scenario; every other tab is Operating only. */
@@ -20,7 +21,7 @@ export const headcountMonth = z.string().regex(new RegExp(`^${planYears}-(0[1-9]
 export const headcountValue = z.number().finite().min(0).max(9999.99).refine(n => Math.abs(n * 100 - Math.round(n * 100)) < 1e-7, 'Use at most two decimal places').nullable();
 
 export function masterPlanCatalog() {
-  type CatalogRow = { key: string; label: string; format: string; unit?: string; metric_key: string; metric_keys: string[]; linked_dashboards: string[]; editable: boolean; derived?: true; source_metric_key?: string | null; calculation?: string; quarterly_rule?: QuarterRule; linked_source?: { label: string; status: string; source_metric_key: string | null }; cadence?: Cadence; rollup?: BrandRollup };
+  type CatalogRow = { key: string; label: string; format: string; unit?: string; group?: string; shared_across_scenarios?: boolean; override_metric_key?: string; metric_key: string; metric_keys: string[]; linked_dashboards: string[]; editable: boolean; derived?: true; source_metric_key?: string | null; calculation?: string; quarterly_rule?: QuarterRule; linked_source?: { label: string; status: string; source_metric_key: string | null }; cadence?: Cadence; rollup?: BrandRollup };
   const finRow = (seg: string, r: FinancialRowDef): CatalogRow => {
     const metric_key = financialMetricKey(seg, r.key);
     const base = { key: r.key, label: r.label, format: r.format, metric_key, linked_dashboards: [] as string[] };
@@ -32,7 +33,23 @@ export function masterPlanCatalog() {
   };
   // Calculated YTD and TTM sums: read-only, never stored, rejected by writes. Each YTD row sits before its TTM pair.
   const sumRows = (seg: string): CatalogRow[] => financialCalcRowsFor(seg).map(r => ({ key: r.key, label: r.label, format: r.format, metric_key: financialMetricKey(seg, r.key), metric_keys: [], linked_dashboards: [], editable: false, derived: true, source_metric_key: financialMetricKey(seg, r.source), calculation: r.calc === 'ytd' ? YTD_CALC_DESCRIPTION : 'Sum of trailing 12 months (monthly) or 4 quarters (quarterly) of the source row; 2027 onward' }));
-  const financials = { key: 'financials', label: 'Financials', sections: financialSections('base').map(s => ({ key: s.key, label: s.label, ...(s.note ? { note: s.note, shared_across_scenarios: true } : {}), rows: [...financialRowsFor(s.key, 'base').map(r => finRow(s.key, r)), ...sumRows(s.key)] })) };
+  // Debt Service is the one firm row with a value per plan: writes go to its override.
+  const firmRow = (r: FinancialRowDef): CatalogRow => {
+    const row = finRow(FINANCIAL_FIRM_SECTION.key, r);
+    if (row.metric_key !== DEBT_SERVICE_KEY) return { ...row, shared_across_scenarios: true };
+    return { ...row, shared_across_scenarios: false, metric_keys: [DEBT_SERVICE_OVERRIDE_KEY], override_metric_key: DEBT_SERVICE_OVERRIDE_KEY, calculation: `Per plan. Each month shows the manual override if set, else ${DEBT_SERVICE_CALC_TEXT} when any Debt Schedule payment is entered that month, else the previously saved shared value. Writing sets the override for the requested scenario only; null removes it. Quarter = sum of the displayed months` };
+  };
+  const financialSectionsList = financialSections('base').map(s => s.key === FINANCIAL_FIRM_SECTION.key
+    ? { key: s.key, label: s.label, note: 'OPEX: Core, OPEX: Discretionary and Partner Comp are the same in all scenarios; Debt Service is by plan.', rows: financialRowsFor(s.key, 'base').map(firmRow) }
+    : { key: s.key, label: s.label, rows: [...financialRowsFor(s.key, 'base').map(r => finRow(s.key, r)), ...sumRows(s.key)] });
+  const debtSection = { key: DEBT_SCHEDULE_SECTION.key, label: DEBT_SCHEDULE_SECTION.label, rows: DEBT_ROWS.map((r): CatalogRow => {
+    const metric_key = debtMetricKey(r.key);
+    const rule = debtQuarterRule(r);
+    const base = { key: r.key, label: r.label, format: 'currency', metric_key, linked_dashboards: [] as string[], quarterly_rule: rule, group: DEBT_GROUPS.find(g => g.rows.includes(r))?.label ?? 'Totals' };
+    if (r.sumOf) return { ...base, metric_keys: [], editable: false, derived: true, calculation: `${debtCalcText(r)}, ignoring blanks; quarterly = ${quarterRuleText(rule)}` };
+    return { ...base, metric_keys: [metric_key], editable: true, calculation: `Entered monthly, separately per plan; quarterly = ${quarterRuleText(rule)}` };
+  }) };
+  const financials = { key: 'financials', label: 'Financials', sections: [...financialSectionsList, debtSection] };
   const kpiRows = FINANCIAL_SEGMENTS.map(s => ({ key: s.key, label: s.label, rows: financialRowsFor(s.key, 'ttm').map(r => finRow(s.key, r)) }));
   const sections = VISIBLE_ENTRIES.map(([dk, def]) => ({ key: dk as string, label: ENTITY_TAB_LABELS[dk] ?? def.label, rows: def.widgets.flatMap(w => {
     const linked = VISIBLE_ENTRIES.filter(([, d]) => d.widgets.some(x => x.key === w.key));
@@ -51,6 +68,8 @@ export function masterPlanCatalog() {
 export function normalizeTargetUpdates(updates: Array<{ metric_key: string; period: string; value: number | null }>, scenario: PlanScenario = DEFAULT_PLAN_SCENARIO) {
   const rows = masterPlanCatalog().flatMap(t => t.sections.flatMap(s => s.rows));
   const byKey = new Map(rows.map(r => [r.metric_key, r]));
+  // The override key can be written directly too: it is the same cell as Debt Service.
+  byKey.set(DEBT_SERVICE_OVERRIDE_KEY, byKey.get(DEBT_SERVICE_KEY)!);
   const result = new Map<string, { metric_key: string; metric_label: string; period: string; value: number | null }>();
   for (const u of updates) {
     planPeriod.parse(u.period);
@@ -58,6 +77,7 @@ export function normalizeTargetUpdates(updates: Array<{ metric_key: string; peri
     if (!row) throw new Error(`Unknown Master Plan metric: ${u.metric_key}`);
     if (row.linked_source) throw new Error(`${u.metric_key} is a linked read-only row (${row.linked_source.label}) and cannot be written`);
     if (!row.editable) throw new Error(`${u.metric_key} is a calculated row and cannot be written`);
+    if (u.value != null && u.value < 0 && isNonNegativePlanKey(row.metric_key)) throw new Error(`${u.metric_key}: ${NON_NEGATIVE_MESSAGE}`);
     const brandRow = brandRowFor(u.metric_key);
     // The database also checks that the period matches the row's saved cadence.
     if (brandRow && u.value != null) { const problem = brandValueError(brandRow, u.value); if (problem) throw new Error(`${u.metric_key}: ${problem}`); }
@@ -75,7 +95,7 @@ export function normalizeTargetUpdates(updates: Array<{ metric_key: string; peri
       const tab = VISIBLE_ENTRIES.find(([k]) => key.startsWith(`plan:${k}:`));
       const label = brandRow ? `${BRAND_TAB_LABEL} · ${brandRow.label}` : tab ? `${tab[1].label} · ${tab[1].widgets.find(w => key === buildPlanMetricKey(tab[0], w.key))?.label}` : (() => {
         const [, , segment, metric] = key.split(':');
-        return `Financials · ${financialSectionLabel(segment)} · ${financialRowsFor(segment).find(r => r.key === metric)?.label}`;
+        return financialsCellLabel(segment, metric);
       })();
       result.set(id, { metric_key: key, metric_label: label, period: u.period, value: u.value });
     }
@@ -114,11 +134,24 @@ export function buildMasterPlan(targets: PlanTarget[], headcount: HeadcountRecor
   const periods = years.flatMap(y => basicTypes.flatMap(m => financialPeriods(y, m).map(p => ({ ...p, period_type: m }))));
   // Scenario rows read the requested scenario; every other row reads Operating. Nothing crosses scenarios.
   const saved = new Map(targets.filter(t => (t.scenario ?? DEFAULT_PLAN_SCENARIO) === scenarioForMetricKey(t.metric_key, scenario)).map(t => [`${t.metric_key}|${t.period_month}`, t]));
+  const stored = (key: string, month: string) => saved.get(`${key}|${month}`);
+  // Debt Schedule and Debt Service read only the requested plan (plus the shared saved Debt Service rows).
+  const debtGet: DebtGet = (rowKey, month) => stored(debtMetricKey(rowKey), month)?.target_value;
+  const debtService = (month: string) => resolveDebtService(stored(DEBT_SERVICE_OVERRIDE_KEY, month)?.target_value, calculatedDebtService(month, debtGet), stored(DEBT_SERVICE_KEY, month)?.target_value);
   const tabs = masterPlanCatalog().filter(t => t.key !== BRAND_TAB).map(t => ({ ...t, has_scenarios: SCENARIO_TAB_KEYS.includes(t.key), scenario: SCENARIO_TAB_KEYS.includes(t.key) ? scenario : DEFAULT_PLAN_SCENARIO, columns: periods, sections: t.sections.map(s => ({ ...s, rows: s.rows.map(r => ({ ...r, cells: periods.map(p => {
     const monthly = (key: string | null | undefined) => (k: string) => (key ? saved.get(`${key}|${k}`)?.target_value ?? null : null);
     const quarter = p.period_type === 'quarterly';
     // Linked rows read their source per scenario (blank in every scenario until the source is connected).
     const linkedMonth = (k: string) => readLinkedSource(LIQUIDITY_CHART_LINK, { scenario, segment: s.key, period: k });
+    if (s.key === DEBT_SCHEDULE_SECTION.key && r.derived) return { period: p.key, value: debtPeriodValue(r.key, p.key, debtGet), updated_at: null, editable: false, derived: true, linked_value_conflict: false, stored_values: [] };
+    if (r.metric_key === DEBT_SERVICE_KEY) {
+      if (quarter) return { period: p.key, value: deriveQuarterValue('sum-months', m => debtService(m).value, p.key), updated_at: null, editable: false, derived: true, linked_value_conflict: false, stored_values: [] };
+      const shown = debtService(p.key);
+      const override = stored(DEBT_SERVICE_OVERRIDE_KEY, p.key);
+      const shared = stored(DEBT_SERVICE_KEY, p.key);
+      const from = shown.source === 'override' ? override : shown.source === 'saved' ? shared : undefined;
+      return { period: p.key, value: shown.value, source: shown.source, calculated_value: shown.calculated, override_value: shown.override, updated_at: from?.updated_at ?? null, editable: true, derived: shown.source === 'calculated', linked_value_conflict: false, stored_values: [shared, override].filter((v): v is PlanTarget => Boolean(v)).map(v => ({ metric_key: v.metric_key, value: v.target_value })) };
+    }
     if (r.linked_source) return { period: p.key, value: quarter ? deriveQuarterValue(r.quarterly_rule ?? 'last-month', linkedMonth, p.key) : linkedMonth(p.key), updated_at: null, editable: false, derived: true, linked: true, linked_value_conflict: false, stored_values: [] };
     if (r.quarterly_rule && quarter) return { period: p.key, value: deriveQuarterValue(r.quarterly_rule, monthly(r.metric_key), p.key), updated_at: null, editable: false, derived: true, linked_value_conflict: false, stored_values: [] };
     if (r.derived && r.key.startsWith(YTD_ROW_PREFIX)) return { period: p.key, value: computeYtdSum(monthly(r.source_metric_key), p.key), updated_at: null, editable: false, derived: true, linked_value_conflict: false, stored_values: [] };

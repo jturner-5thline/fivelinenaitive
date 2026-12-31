@@ -1,5 +1,10 @@
 # Roadmap
 
+## Master Plan Debt Schedule
+- [x] Debt Schedule under OPEX & Partner Comp (per plan), Debt Service calculated with manual override, connector 0.16.0, save rules live (0154); saved Debt Service rows unchanged. Tests, throwaway-database checks and preview at 1280x1800 and 390x844 with saves intercepted pass. No real save or live Claude request made.
+- [ ] Publish and refresh the Claude connector — James will publish.
+- [ ] Older gap, not changed: any signed-in user can add plan rows under another workspace (owner-only rule on plan targets) — needs James's yes to tighten.
+
 ## Master Plan Brand Awareness tab
 - [x] Single-plan tab with 14 rows, editable cadence, rollups; connector read/write (0.15.0); cadence table and save rules live (0153). Tests, throwaway-database checks and preview at 1280x1800 and 390x844 with saves blocked pass; no targets written.
 - [ ] Publish and refresh the Claude connector — James will publish.

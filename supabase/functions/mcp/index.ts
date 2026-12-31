@@ -142,8 +142,8 @@ function reportTtmWindow(date2 = /* @__PURE__ */ new Date()) {
 function reportTtmIncome(report) {
   if (!report || typeof report !== "object") return null;
   const rows = report.Rows?.Row ?? [];
-  for (const row of rows) if (row.type === "Section" && row.group === "Income") {
-    const value = Number.parseFloat(row.Summary?.ColData?.[1]?.value ?? "0");
+  for (const row2 of rows) if (row2.type === "Section" && row2.group === "Income") {
+    const value = Number.parseFloat(row2.Summary?.ColData?.[1]?.value ?? "0");
     return Number.isFinite(value) ? value : null;
   }
   return null;
@@ -163,10 +163,10 @@ async function readReportTtm(sb, company, config, date2 = /* @__PURE__ */ new Da
   for (let offset = 0; offset < 1e5; offset += 1e3) {
     const { data, error } = await sb.from("weekly_time_entries").select("deal_id,hours,deals!inner(company,pipeline_id,company_id)").gte("week_start_date", from).lte("week_start_date", to).order("id").range(offset, offset + 999);
     if (error) throw new Error(error.message);
-    for (const row of data ?? []) {
-      const deal = Array.isArray(row.deals) ? row.deals[0] : row.deals;
+    for (const row2 of data ?? []) {
+      const deal = Array.isArray(row2.deals) ? row2.deals[0] : row2.deals;
       if (!deal || deal.company_id !== company || !ids.has(deal.pipeline_id) || !String(deal.company ?? "").trim() || isExcludedDealName(deal.company)) continue;
-      const h = Number(row.hours);
+      const h = Number(row2.hours);
       if (Number.isFinite(h) && h > 0) hours += h;
     }
     if ((data ?? []).length < 1e3) return { revenue, hours, value: revenue != null && hours > 0 ? revenue / hours : null, start: from, end: to, anchor: date2.toISOString(), missing_cache: revenue === null };
@@ -349,15 +349,15 @@ async function fetchFirstEntryRows(sb, opts) {
 }
 function computeFirstEntries(rows, collapseByCompanyName) {
   const seen = /* @__PURE__ */ new Map();
-  for (const row of rows) {
-    if (seen.has(row.deal_id)) continue;
-    const deal = row.deals;
+  for (const row2 of rows) {
+    if (seen.has(row2.deal_id)) continue;
+    const deal = row2.deals;
     if (!deal) continue;
     if (isExcludedDealName(deal.company)) continue;
-    const enteredAt = row.changed_at;
-    seen.set(row.deal_id, {
-      id: row.deal_id,
-      deal_id: row.deal_id,
+    const enteredAt = row2.changed_at;
+    seen.set(row2.deal_id, {
+      id: row2.deal_id,
+      deal_id: row2.deal_id,
       company: deal.company ?? "\u2014",
       value: Number(deal.value) || 0,
       manager: deal.manager ?? null,
@@ -540,12 +540,12 @@ async function loadFinServNewMrrAdded(sb, companyId, start, end) {
   const { data: rows, error } = await sb.from("deal_stage_history").select("deal_id, changed_at, to_stage, deals!inner(company, mrr, company_id, pipeline_id)").eq("event_type", "stage_enter").eq("pipeline_id", FINSERV_PIPELINE_ID).in("to_stage", [FINSERV_ACTIVE_CLIENT_STAGE, "Active Client"]).gte("changed_at", start).lte("changed_at", end + "T23:59:59.999Z").order("changed_at", { ascending: true });
   if (error) throw error;
   const seen = /* @__PURE__ */ new Map();
-  for (const row of rows ?? []) {
-    const deal = row.deals;
+  for (const row2 of rows ?? []) {
+    const deal = row2.deals;
     if (!deal || deal.company_id !== companyId) continue;
     if (isExcludedDealName(deal.company)) continue;
-    if (seen.has(row.deal_id)) continue;
-    seen.set(row.deal_id, { deal_id: row.deal_id, company: deal.company ?? "\u2014", mrr: Number(deal.mrr) || 0, entered_at: row.changed_at });
+    if (seen.has(row2.deal_id)) continue;
+    seen.set(row2.deal_id, { deal_id: row2.deal_id, company: deal.company ?? "\u2014", mrr: Number(deal.mrr) || 0, entered_at: row2.changed_at });
   }
   const deals = Array.from(seen.values());
   return { total: deals.reduce((s2, d) => s2 + d.mrr, 0), deals };
@@ -563,10 +563,10 @@ async function fetchRevenueByCustomer(sb, realmId, start, end) {
   const { data, error } = await sb.from("quickbooks_invoices").select("customer_name, txn_date, total_amt").eq("realm_id", realmId).gte("txn_date", start).lte("txn_date", end);
   if (error) throw error;
   const map = /* @__PURE__ */ new Map();
-  for (const row of data ?? []) {
-    const name = (row.customer_name ?? "").trim();
+  for (const row2 of data ?? []) {
+    const name = (row2.customer_name ?? "").trim();
     if (!name) continue;
-    const amt = Number(row.total_amt ?? 0);
+    const amt = Number(row2.total_amt ?? 0);
     if (!Number.isFinite(amt)) continue;
     map.set(name, (map.get(name) ?? 0) + amt);
   }
@@ -769,10 +769,10 @@ async function readSalesClients(sb, company, cfg, p) {
     for (let offset = 0; offset < 1e5; offset += 1e3) {
       const { data, error } = await sb.from("deal_stage_history").select("deal_id,changed_at,deals!inner(company,value)").eq("company_id", company).eq("pipeline_id", pipe.id).eq("to_stage", stage.id).gte("changed_at", range.start + "T00:00:00Z").lte("changed_at", range.end + "T23:59:59.999Z").order("changed_at").order("id").range(offset, offset + 999);
       if (error) throw error;
-      for (const row of data ?? []) {
-        const d = row.deals;
-        if (isExcludedDealName(d.company) || seen.has(row.deal_id)) continue;
-        seen.set(row.deal_id, { deal_id: row.deal_id, company: d.company ?? "\u2014", value: Number(d.value ?? 0), entered_at: row.changed_at });
+      for (const row2 of data ?? []) {
+        const d = row2.deals;
+        if (isExcludedDealName(d.company) || seen.has(row2.deal_id)) continue;
+        seen.set(row2.deal_id, { deal_id: row2.deal_id, company: d.company ?? "\u2014", value: Number(d.value ?? 0), entered_at: row2.changed_at });
       }
       if ((data ?? []).length < 1e3) break;
       if (offset === 99e3) throw new Error("Sales & Clients exceeds bounded read limit");
@@ -1354,11 +1354,11 @@ async function loadPipelineStageMaps(sb, pipelineIds) {
   const byPipeline = /* @__PURE__ */ new Map();
   if (ids.length === 0) return byPipeline;
   const { data } = await sb.from("deal_pipelines").select("id, name, stages").in("id", ids);
-  for (const row of data ?? []) {
+  for (const row2 of data ?? []) {
     const labels = /* @__PURE__ */ new Map();
-    const stages = Array.isArray(row.stages) ? row.stages : [];
+    const stages = Array.isArray(row2.stages) ? row2.stages : [];
     for (const s2 of stages) if (s2?.id) labels.set(s2.id, s2.label ?? s2.id);
-    byPipeline.set(row.id, { name: row.name ?? null, labels });
+    byPipeline.set(row2.id, { name: row2.name ?? null, labels });
   }
   return byPipeline;
 }
@@ -2383,15 +2383,15 @@ var log_lender_engagement_default = defineTool23({
     const l = await loadLender(sb, input.lender_id);
     if ("error" in l) return errorResult(l.error);
     const { idempotency_key, ...fields } = input;
-    const row = {};
-    for (const [k, v] of Object.entries(fields)) if (v !== void 0) row[k] = v;
+    const row2 = {};
+    for (const [k, v] of Object.entries(fields)) if (v !== void 0) row2[k] = v;
     const find = () => sb.from("lender_engagements").select("*").eq("lender_id", input.lender_id).eq("source", input.source).eq("external_ref", input.external_ref).maybeSingle();
     let { data: existing, error } = await find();
     if (error) return errorResult(error.message);
     let action = "updated";
     let saved = null;
     if (!existing) {
-      const ins = await sb.from("lender_engagements").insert(row).select("*").single();
+      const ins = await sb.from("lender_engagements").insert(row2).select("*").single();
       if (ins.error && !isUniqueViolation(ins.error)) return errorResult(ins.error.message);
       if (!ins.error) {
         action = "created";
@@ -2401,7 +2401,7 @@ var log_lender_engagement_default = defineTool23({
       }
     }
     if (!saved) {
-      const { lender_id: _l, source: _s, external_ref: _e, ...patch } = row;
+      const { lender_id: _l, source: _s, external_ref: _e, ...patch } = row2;
       const up = await sb.from("lender_engagements").update(patch).eq("id", existing.id).select("*").maybeSingle();
       if (up.error) return errorResult(up.error.message);
       if (!up.data) return errorResult("An engagement with this source/external_ref exists but only its author can update it.");
@@ -2689,8 +2689,8 @@ var add_lender_deal_history_default = defineTool28({
     if (prior) return textResult({ id: prior.target_id, created: false, replayed: true, deal: prior.after }, { id: prior.target_id, created: false });
     const l = await loadLender(sb, input.lender_id);
     if ("error" in l) return errorResult(l.error);
-    const { idempotency_key, ...row } = input;
-    const ins = await sb.from("lender_deal_history").insert({ ...row, created_by: ctx.getUserId() }).select("*").single();
+    const { idempotency_key, ...row2 } = input;
+    const ins = await sb.from("lender_deal_history").insert({ ...row2, created_by: ctx.getUserId() }).select("*").single();
     if (ins.error && !isUniqueViolation(ins.error)) return errorResult(ins.error.message);
     if (ins.error) {
       const month = input.announced_on ? input.announced_on.slice(0, 7) : "";
@@ -2817,8 +2817,8 @@ var add_lender_intro_path_default = defineTool31({
       const { data: lc } = await sb.from("lender_contacts").select("id").eq("id", input.lender_contact_id).eq("lender_id", input.lender_id).maybeSingle();
       if (!lc) return errorResult("lender_contact_id does not belong to this funding source.");
     }
-    const { idempotency_key, ...row } = input;
-    const ins = await sb.from("lender_intro_paths").insert({ ...row, created_by: ctx.getUserId() }).select("*").single();
+    const { idempotency_key, ...row2 } = input;
+    const ins = await sb.from("lender_intro_paths").insert({ ...row2, created_by: ctx.getUserId() }).select("*").single();
     if (ins.error && !isUniqueViolation(ins.error)) return errorResult(ins.error.message);
     if (ins.error) {
       let q = sb.from("lender_intro_paths").select("*").eq("lender_id", input.lender_id).eq("path_type", input.path_type);
@@ -3163,7 +3163,7 @@ var list_lender_performance_default = defineTool40({
     if (i.overall_label) q = q.eq("overall_label", i.overall_label);
     const { data, error, count } = await q.order("computed_at", { ascending: false }).order("lender_id").range(i.offset, i.offset + i.limit - 1);
     if (error) return errorResult(error.message);
-    const scores = (data ?? []).map(({ lender_name, ...row }) => ({ ...row, master_lenders: { name: lender_name ?? null } }));
+    const scores = (data ?? []).map(({ lender_name, ...row2 }) => ({ ...row2, master_lenders: { name: lender_name ?? null } }));
     return textResult({ scores, ...i.as_of ? { as_of: i.as_of } : {}, ...pageInfo(i.offset, i.limit, scores.length, count) }, { count: scores.length, total_count: count ?? null });
   }
 });
@@ -3492,10 +3492,10 @@ async function findOrCreateCompany(sb, input, opts) {
     if (error2) throw new Error(error2.message);
     return { company: data2 ?? existing, reused_existing: true, matched_on: existing.matched_on };
   }
-  const row = { created_by: opts.userId ?? null };
-  if (opts.orgId) row.org_company_id = opts.orgId;
-  for (const [k, v] of Object.entries(input)) if (v !== void 0) row[k] = v;
-  const { data, error } = await sb.from("crm_companies").insert(row).select(select).single();
+  const row2 = { created_by: opts.userId ?? null };
+  if (opts.orgId) row2.org_company_id = opts.orgId;
+  for (const [k, v] of Object.entries(input)) if (v !== void 0) row2[k] = v;
+  const { data, error } = await sb.from("crm_companies").insert(row2).select(select).single();
   if (error) throw new Error(error.message);
   return { company: data, reused_existing: false };
 }
@@ -3906,19 +3906,19 @@ function validateDealOption(field, value, list, allowNew, closest) {
 }
 var SALE_TYPE_API_FIELD = "dd_sale_type";
 var SALE_TYPE_DB_COLUMN = "dd_sale_types";
-function distressedFieldsIn(row) {
-  return [.../* @__PURE__ */ new Set([...DISTRESSED_DB_COLUMNS, SALE_TYPE_API_FIELD])].filter((c) => row[c] !== void 0);
+function distressedFieldsIn(row2) {
+  return [.../* @__PURE__ */ new Set([...DISTRESSED_DB_COLUMNS, SALE_TYPE_API_FIELD])].filter((c) => row2[c] !== void 0);
 }
-function saleTypeToStorage(row) {
-  if (row[SALE_TYPE_API_FIELD] === void 0) return;
-  row[SALE_TYPE_DB_COLUMN] = normalizeSaleTypes(row[SALE_TYPE_API_FIELD]);
-  delete row[SALE_TYPE_API_FIELD];
+function saleTypeToStorage(row2) {
+  if (row2[SALE_TYPE_API_FIELD] === void 0) return;
+  row2[SALE_TYPE_DB_COLUMN] = normalizeSaleTypes(row2[SALE_TYPE_API_FIELD]);
+  delete row2[SALE_TYPE_API_FIELD];
 }
-function presentDealRow(row) {
-  if (!row || typeof row !== "object") return row;
-  let out = row;
-  if (SALE_TYPE_DB_COLUMN in row || SALE_TYPE_API_FIELD in row) {
-    const { [SALE_TYPE_DB_COLUMN]: list, ...rest } = row;
+function presentDealRow(row2) {
+  if (!row2 || typeof row2 !== "object") return row2;
+  let out = row2;
+  if (SALE_TYPE_DB_COLUMN in row2 || SALE_TYPE_API_FIELD in row2) {
+    const { [SALE_TYPE_DB_COLUMN]: list, ...rest } = row2;
     out = { ...rest, [SALE_TYPE_API_FIELD]: normalizeSaleTypes(list ?? rest[SALE_TYPE_API_FIELD]) };
   }
   if (out.deal_class === "distressed" && "total_fee" in out) {
@@ -3926,9 +3926,9 @@ function presentDealRow(row) {
   }
   return out;
 }
-function distressedFieldErrors(row, isDistressed) {
+function distressedFieldErrors(row2, isDistressed) {
   if (isDistressed) return [];
-  return distressedFieldsIn(row).map((field) => ({ field, value: row[field], message: "Only available for deals in the Distressed Debt pipeline." }));
+  return distressedFieldsIn(row2).map((field) => ({ field, value: row2[field], message: "Only available for deals in the Distressed Debt pipeline." }));
 }
 
 // src/lib/mcp/referralCredit.ts
@@ -4130,11 +4130,11 @@ function sum(values) {
 }
 function groupAggregate(rows, keyOf, valueOf) {
   const map = /* @__PURE__ */ new Map();
-  for (const row of rows) {
-    const key = keyOf(row) || "unknown";
+  for (const row2 of rows) {
+    const key = keyOf(row2) || "unknown";
     const entry = map.get(key) ?? { key, count: 0, total_value: 0 };
     entry.count += 1;
-    entry.total_value += Number(valueOf(row)) || 0;
+    entry.total_value += Number(valueOf(row2)) || 0;
     map.set(key, entry);
   }
   return [...map.values()].sort((a, b) => b.total_value - a.total_value);
@@ -4550,11 +4550,14 @@ var DEFAULT_PLAN_SCENARIO = "operating";
 var PLAN_SCENARIO_KEYS = PLAN_SCENARIOS.map((s2) => s2.key);
 var SALES_SCENARIO_DASHBOARDS = ["finserv-financial-metrics", "consolidated-debt-pipeline"];
 var SHARED_FINANCIALS_SECTION = "firm";
-var isSharedAcrossScenarios = (metricKey) => metricKey.startsWith(`plan:financials:${SHARED_FINANCIALS_SECTION}:`);
+var DEBT_SERVICE_KEY = `plan:financials:${SHARED_FINANCIALS_SECTION}:debt-service`;
+var DEBT_SERVICE_OVERRIDE_KEY = `${DEBT_SERVICE_KEY}-override`;
+var isSharedAcrossScenarios = (metricKey) => metricKey.startsWith(`plan:financials:${SHARED_FINANCIALS_SECTION}:`) && metricKey !== DEBT_SERVICE_OVERRIDE_KEY;
 function isScenarioMetricKey(metricKey) {
-  const [ns, tab, section, row] = metricKey.split(":");
+  if (metricKey === DEBT_SERVICE_OVERRIDE_KEY) return true;
+  const [ns, tab, section, row2] = metricKey.split(":");
   if (ns !== "plan") return false;
-  if (tab === "financials") return !!row && !row.startsWith("ttm-") && section !== SHARED_FINANCIALS_SECTION;
+  if (tab === "financials") return !!row2 && !row2.startsWith("ttm-") && section !== SHARED_FINANCIALS_SECTION;
   return SALES_SCENARIO_DASHBOARDS.includes(tab);
 }
 var scenarioForMetricKey = (metricKey, scenario) => isScenarioMetricKey(metricKey) ? scenario : DEFAULT_PLAN_SCENARIO;
@@ -4624,16 +4627,16 @@ var PLAN_OVERLAY_MAP = {
 };
 function mergeMasterPlanRows(rows, keySet) {
   const out = {};
-  for (const row of rows) {
-    if (!row.period_month) continue;
-    const parts = row.metric_key.split(":");
+  for (const row2 of rows) {
+    if (!row2.period_month) continue;
+    const parts = row2.metric_key.split(":");
     if (parts.length !== 3 || parts[0] !== "plan") continue;
     const [, namespace, widgetKey] = parts;
     if (!keySet.has(widgetKey)) continue;
     const monthMap = out[widgetKey] ?? (out[widgetKey] = {});
-    const bucket2 = monthMap[row.period_month] ?? (monthMap[row.period_month] = {});
-    if (namespace === "sales-dashboard-v2") bucket2.v2 = Number(row.target_value) || 0;
-    else if (namespace === "consolidated-debt-pipeline") bucket2.cdp = Number(row.target_value) || 0;
+    const bucket2 = monthMap[row2.period_month] ?? (monthMap[row2.period_month] = {});
+    if (namespace === "sales-dashboard-v2") bucket2.v2 = Number(row2.target_value) || 0;
+    else if (namespace === "consolidated-debt-pipeline") bucket2.cdp = Number(row2.target_value) || 0;
   }
   const flat = {};
   for (const [wk, months] of Object.entries(out)) {
@@ -5886,14 +5889,14 @@ async function fetchValueUpdatedEvents(sb, dealIds, sinceIso) {
     console.warn("[stage-entry value-history] query failed", error);
     return map;
   }
-  for (const row of data ?? []) {
-    const m = row.metadata ?? {};
+  for (const row2 of data ?? []) {
+    const m = row2.metadata ?? {};
     const oldV = Number(m.oldValue);
     const newV = Number(m.newValue);
     if (!Number.isFinite(oldV) || !Number.isFinite(newV)) continue;
-    const arr3 = map.get(row.deal_id) ?? [];
-    arr3.push({ ts: row.created_at, oldValue: oldV, newValue: newV });
-    map.set(row.deal_id, arr3);
+    const arr3 = map.get(row2.deal_id) ?? [];
+    arr3.push({ ts: row2.created_at, oldValue: oldV, newValue: newV });
+    map.set(row2.deal_id, arr3);
   }
   return map;
 }
@@ -5913,11 +5916,11 @@ async function applyHistoricalValuesToRows(sb, rows) {
   const earliest = rows.reduce((acc, r) => !acc || r.changed_at && r.changed_at < acc ? r.changed_at : acc, "");
   if (!earliest) return;
   const events = await fetchValueUpdatedEvents(sb, dealIds, earliest);
-  for (const row of rows) {
-    const deal = row.deals;
+  for (const row2 of rows) {
+    const deal = row2.deals;
     if (!deal) continue;
     const current = Number(deal.value) || 0;
-    const historical = valueAsOf(current, events.get(row.deal_id), row.changed_at);
+    const historical = valueAsOf(current, events.get(row2.deal_id), row2.changed_at);
     if (historical !== current) deal.value = historical;
   }
 }
@@ -5981,44 +5984,44 @@ function computeStageEntryMetric(rows, targetStages, period, pipelineIds, option
   const excludedChangedBy = new Set(options?.excludeChangedByUserIds ?? []);
   const historyPipelines = options?.historyPipelineIds ? new Set(options.historyPipelineIds) : null;
   const seen = /* @__PURE__ */ new Map();
-  for (const row of lifetimeClosed ? firstClosedEntryRows(rows) : rows) {
+  for (const row2 of lifetimeClosed ? firstClosedEntryRows(rows) : rows) {
     if (rwStart && rwEnd) {
-      const ts = String(row.changed_at ?? "");
+      const ts = String(row2.changed_at ?? "");
       const tsMs = new Date(ts).getTime();
       if (!(tsMs >= new Date(rwStart).getTime() && tsMs <= new Date(rwEnd).getTime())) continue;
     }
-    if (seen.has(row.deal_id)) continue;
-    const deal = row.deals;
+    if (seen.has(row2.deal_id)) continue;
+    const deal = row2.deals;
     if (!deal) continue;
-    if (historyPipelines && row.pipeline_id && !historyPipelines.has(String(row.pipeline_id))) continue;
+    if (historyPipelines && row2.pipeline_id && !historyPipelines.has(String(row2.pipeline_id))) continue;
     if (excludedOwners.size > 0) {
       const owner = String(deal.deal_owner ?? "").toLowerCase().trim();
       if (owner && excludedOwners.has(owner)) continue;
     }
     if (excludedChangedBy.size > 0) {
-      const changedBy = String(row.changed_by ?? "");
+      const changedBy = String(row2.changed_by ?? "");
       if (changedBy && excludedChangedBy.has(changedBy)) continue;
     }
     if (pipelineIds && !pipelineIds.includes(deal.pipeline_id)) continue;
-    const stageSlug = normalizeMetricStageSlug(row.to_stage, row.to_stage_id, primaryPipelineId, targetStages);
+    const stageSlug = normalizeMetricStageSlug(row2.to_stage, row2.to_stage_id, primaryPipelineId, targetStages);
     if (!stageSlug || !targetStages.includes(stageSlug)) continue;
     if (firstEverInWindow) {
-      const enteredMs = new Date(row.changed_at).getTime();
+      const enteredMs = new Date(row2.changed_at).getTime();
       if (enteredMs < windowStartMs || enteredMs > windowEndMs) {
-        seen.set(row.deal_id, null);
+        seen.set(row2.deal_id, null);
         continue;
       }
     }
-    seen.set(row.deal_id, {
-      deal_id: row.deal_id,
+    seen.set(row2.deal_id, {
+      deal_id: row2.deal_id,
       company: deal.company ?? "\u2014",
       value: Number(deal.value) || 0,
       manager: deal.manager ?? null,
       current_stage: deal.stage,
-      entered_at: row.changed_at,
+      entered_at: row2.changed_at,
       pipeline_id: deal.pipeline_id,
       mrr: Number(deal.mrr) || 0,
-      to_stage: row.to_stage ?? null
+      to_stage: row2.to_stage ?? null
     });
   }
   const rawDeals = Array.from(seen.values()).filter((d) => !!d).filter((d) => !isExcludedDealName(d.company));
@@ -6433,11 +6436,11 @@ async function loadTermsConversion(sb, startIso, endIso, paginate = false) {
     if (!counts) continue;
     const { label, qualifies, deal } = classify(r);
     if (isOutOfScope(label, r)) continue;
-    const row = toRow(r, label, deal);
-    denominatorDeals.push(row);
+    const row2 = toRow(r, label, deal);
+    denominatorDeals.push(row2);
     counts.denominator += 1;
     if (qualifies) {
-      numeratorDeals.push(row);
+      numeratorDeals.push(row2);
       counts.numerator += 1;
     }
   }
@@ -7087,21 +7090,21 @@ var numberOrNull = (v) => v === null || v === void 0 ? null : Number(v);
 async function fetchLenderResponsiveness(sb, companyId, from, to) {
   const { data, error } = await sb.rpc("lender_responsiveness_period", { p_company_id: companyId, p_from: from, p_to: to });
   if (error) throw new Error(error.message);
-  const row = (Array.isArray(data) ? data[0] : data) ?? {};
+  const row2 = (Array.isArray(data) ? data[0] : data) ?? {};
   return {
-    lenders_emailed: Number(row.lenders_emailed ?? 0),
-    emails_sent: Number(row.emails_sent ?? 0),
-    emails_replied: Number(row.emails_replied ?? 0),
-    reply_rate_pct: numberOrNull(row.reply_rate_pct),
-    avg_reply_rate_pct_per_lender: numberOrNull(row.avg_reply_rate_pct_per_lender),
-    median_response_hours: numberOrNull(row.median_response_hours),
-    avg_response_hours: numberOrNull(row.avg_response_hours),
-    avg_of_lender_median_hours: numberOrNull(row.avg_of_lender_median_hours),
-    lenders_unresponsive: Number(row.lenders_unresponsive ?? 0),
-    deals_sent: Number(row.deals_sent ?? 0),
-    median_days_to_first_response: numberOrNull(row.median_days_to_first_response),
-    pct_responded_within_7_days: numberOrNull(row.pct_responded_within_7_days),
-    pct_backfilled: Number(row.pct_backfilled ?? 0)
+    lenders_emailed: Number(row2.lenders_emailed ?? 0),
+    emails_sent: Number(row2.emails_sent ?? 0),
+    emails_replied: Number(row2.emails_replied ?? 0),
+    reply_rate_pct: numberOrNull(row2.reply_rate_pct),
+    avg_reply_rate_pct_per_lender: numberOrNull(row2.avg_reply_rate_pct_per_lender),
+    median_response_hours: numberOrNull(row2.median_response_hours),
+    avg_response_hours: numberOrNull(row2.avg_response_hours),
+    avg_of_lender_median_hours: numberOrNull(row2.avg_of_lender_median_hours),
+    lenders_unresponsive: Number(row2.lenders_unresponsive ?? 0),
+    deals_sent: Number(row2.deals_sent ?? 0),
+    median_days_to_first_response: numberOrNull(row2.median_days_to_first_response),
+    pct_responded_within_7_days: numberOrNull(row2.pct_responded_within_7_days),
+    pct_backfilled: Number(row2.pct_backfilled ?? 0)
   };
 }
 function lenderResponsivenessTiles(f) {
@@ -7467,23 +7470,23 @@ async function salesDashboardV2(sb, companyId, p, inc, off, lim, dealTypeScope =
     proposalsIssued: lenMap(prop.byMonthKey),
     dollarsSigned: Object.fromEntries(Object.entries(signed.byMonthKey).map(([k, arr3]) => [k, mm(arr3.reduce((s2, d) => s2 + d.value, 0))]))
   };
-  const modelRows = ROW_ORDER.map((row) => {
+  const modelRows = ROW_ORDER.map((row2) => {
     const months = p.months.map((ym) => {
       const [y, m] = ym.split("-").map(Number);
-      const overlay = PLAN_OVERLAY_MAP[row.key];
+      const overlay = PLAN_OVERLAY_MAP[row2.key];
       const mp = overlay ? master[overlay.widgetKey]?.[ym] : void 0;
-      const forecast2 = mp !== void 0 && Number.isFinite(mp) ? mp / overlay.divisor : seedPlanValue(row.key, y, m - 1);
-      const liveMap = live[row.key];
+      const forecast2 = mp !== void 0 && Number.isFinite(mp) ? mp / overlay.divisor : seedPlanValue(row2.key, y, m - 1);
+      const liveMap = live[row2.key];
       const actual2 = liveMap ? liveMap[ym] ?? 0 : null;
       return { month: ym, forecast: forecast2, actual: actual2, variance: actual2 == null ? null : actual2 - forecast2 };
     });
-    const tracked = !!live[row.key];
+    const tracked = !!live[row2.key];
     const forecast = months.reduce((s2, r) => s2 + r.forecast, 0);
     const actual = tracked ? months.reduce((s2, r) => s2 + (r.actual ?? 0), 0) : null;
     return {
-      row_key: row.key,
-      row_label: row.label,
-      unit: row.type === "money" ? "usd_mm" : "count",
+      row_key: row2.key,
+      row_label: row2.label,
+      unit: row2.type === "money" ? "usd_mm" : "count",
       forecast,
       actual,
       variance: actual == null ? null : actual - forecast,
@@ -8138,9 +8141,9 @@ async function writeDealStatusNote(sb, ctx, deal_id, note, mode, source) {
   const existing = String(deal.notes ?? "");
   const updated = combine(existing, note, mode);
   const now = (/* @__PURE__ */ new Date()).toISOString();
-  const { data: row, error: updErr } = await sb.from("deals").update({ notes: updated, notes_updated_at: now }).eq("id", deal_id).select("id, notes, notes_updated_at").maybeSingle();
+  const { data: row2, error: updErr } = await sb.from("deals").update({ notes: updated, notes_updated_at: now }).eq("id", deal_id).select("id, notes, notes_updated_at").maybeSingle();
   if (updErr) return { error: updErr.message };
-  if (!row) return { error: `You do not have permission to edit deal ${deal_id}.` };
+  if (!row2) return { error: `You do not have permission to edit deal ${deal_id}.` };
   const userId = ctx.getUserId?.() ?? null;
   if (!isEmpty(existing) && existing !== updated) {
     const { error } = await sb.from("deal_status_notes").insert({ deal_id, note: existing.trim(), user_id: userId });
@@ -8155,7 +8158,7 @@ async function writeDealStatusNote(sb, ctx, deal_id, note, mode, source) {
     after: { notes: updated, mode }
   });
   if (actErr) console.error("[status-note] activity insert failed", actErr.message);
-  const r = row;
+  const r = row2;
   return { deal_id, notes: r.notes ?? updated, notes_updated_at: r.notes_updated_at ?? now };
 }
 
@@ -8547,8 +8550,8 @@ async function sendCreatedTaskToAsana(sb, task, userId) {
       { supabaseUrl: backendUrl(), awaitWebhooks: true, userId }
     );
     if (gid) return { status: "synced", asana_task_gid: gid, detail: null };
-    const { data: row } = await sb.from("tasks").select("asana_sync_error").eq("id", task.id).maybeSingle();
-    return { status: "failed", asana_task_gid: null, detail: row?.asana_sync_error ?? "Asana did not accept the task." };
+    const { data: row2 } = await sb.from("tasks").select("asana_sync_error").eq("id", task.id).maybeSingle();
+    return { status: "failed", asana_task_gid: null, detail: row2?.asana_sync_error ?? "Asana did not accept the task." };
   } catch (e) {
     return { status: "failed", asana_task_gid: null, detail: e instanceof Error ? e.message : String(e) };
   }
@@ -9066,17 +9069,17 @@ async function loadFieldOptions(sb, key, companyId, userId) {
 }
 function editDistance(a, b) {
   const x = a.toLowerCase(), y = b.toLowerCase();
-  const row = Array.from({ length: y.length + 1 }, (_, i) => i);
+  const row2 = Array.from({ length: y.length + 1 }, (_, i) => i);
   for (let i = 1; i <= x.length; i++) {
-    let prev = row[0];
-    row[0] = i;
+    let prev = row2[0];
+    row2[0] = i;
     for (let j = 1; j <= y.length; j++) {
-      const tmp = row[j];
-      row[j] = Math.min(row[j] + 1, row[j - 1] + 1, prev + (x[i - 1] === y[j - 1] ? 0 : 1));
+      const tmp = row2[j];
+      row2[j] = Math.min(row2[j] + 1, row2[j - 1] + 1, prev + (x[i - 1] === y[j - 1] ? 0 : 1));
       prev = tmp;
     }
   }
-  return row[y.length];
+  return row2[y.length];
 }
 function closestMatches(value, options, n2 = 3) {
   const v = value.trim().toLowerCase();
@@ -9218,12 +9221,12 @@ async function runBulkDealTypeUpdate(sb, userId, updates, opts) {
     const resolved = resolveDealTypeList(u.deal_type, types);
     if ("error" in resolved) return { ...info, status: "error", error: resolved.error };
     const plan = planDealTypeChange(deal.deal_type, resolved.ids, u.mode, types);
-    const row = { ...info, new_deal_type: plan.next, status: plan.changed ? "would_change" : "no_change", ...plan.note ? { note: plan.note } : {} };
+    const row2 = { ...info, new_deal_type: plan.next, status: plan.changed ? "would_change" : "no_change", ...plan.note ? { note: plan.note } : {} };
     if (plan.changed) {
       writes.push({ deal_id: u.deal_id, expected: deal.deal_type, deal_type: plan.stored });
-      if (!opts.dry_run) pending.add(row);
+      if (!opts.dry_run) pending.add(row2);
     }
-    return row;
+    return row2;
   });
   if (pending.size) {
     const saved = await applyDealTypeChanges(sb, writes, opts.source);
@@ -9376,12 +9379,12 @@ var update_deal_default = defineTool56({
     };
     const withDealType = (rowIn) => {
       const row0 = presentDealRow(rowIn);
-      const row = "sourced_via" in row0 && "channel_partner_id" in row0 ? { ...row0, channel_partner_missing: isChannelPartnerMissing(row0) } : row0;
-      return typeChange ? { ...row, deal_type: typeChange.ids, deal_type_change: { status: typeChange.changed ? "changed" : "no_change", ...typeChange.note ? { note: typeChange.note } : {} } } : row;
+      const row2 = "sourced_via" in row0 && "channel_partner_id" in row0 ? { ...row0, channel_partner_missing: isChannelPartnerMissing(row0) } : row0;
+      return typeChange ? { ...row2, deal_type: typeChange.ids, deal_type_change: { status: typeChange.changed ? "changed" : "no_change", ...typeChange.note ? { note: typeChange.note } : {} } } : row2;
     };
     let followUp = null;
-    const finish = async (row) => {
-      const full = { ...withDealType(row), ...followUp ? { follow_up_task: followUp } : {} };
+    const finish = async (row2) => {
+      const full = { ...withDealType(row2), ...followUp ? { follow_up_task: followUp } : {} };
       if (response_mode !== "summary") return textResult(full, { deal_id });
       let labelled = full;
       if (labelled.pipeline_name === void 0 || labelled.stage_label === void 0) [labelled] = await withStageLabels(sb, [labelled]);
@@ -10382,8 +10385,8 @@ var contactName2 = (c) => [c.first_name, c.last_name].filter(Boolean).join(" ").
 async function prepareCreateDeal(sb, userId, input, companyId) {
   const errors = [];
   const warnings = [];
-  const row = {};
-  for (const [k, v] of Object.entries(input)) if (v !== void 0 && !CONTROL_KEYS.has(k)) row[k] = v;
+  const row2 = {};
+  for (const [k, v] of Object.entries(input)) if (v !== void 0 && !CONTROL_KEYS.has(k)) row2[k] = v;
   const settings = await loadDealSettings(sb, companyId);
   const { data: pipes, error: pErr } = await sb.from("deal_pipelines").select("id, name, is_default, position, stages").eq("company_id", companyId).order("position", { ascending: true });
   if (pErr) throw new Error(pErr.message);
@@ -10391,96 +10394,96 @@ async function prepareCreateDeal(sb, userId, input, companyId) {
   if (pipeErr) return { errors: [pipeErr] };
   const { stage, error: stageErr } = resolveStage2(pipeline, input.stage, settings?.default_deal_stage_id);
   if (stageErr) errors.push(stageErr);
-  row.pipeline_id = pipeline.id;
-  if (stage) row.stage = stage.id;
+  row2.pipeline_id = pipeline.id;
+  if (stage) row2.stage = stage.id;
   const isDistressed = pipeline.name === "Distressed Debt";
-  if (row.deal_class === void 0) row.deal_class = isDistressed ? "distressed" : "standard";
-  if (isDistressed !== (row.deal_class === "distressed")) {
-    errors.push({ field: "deal_class", value: row.deal_class, message: "deal_class 'distressed' is required in, and only allowed in, the Distressed Debt pipeline." });
+  if (row2.deal_class === void 0) row2.deal_class = isDistressed ? "distressed" : "standard";
+  if (isDistressed !== (row2.deal_class === "distressed")) {
+    errors.push({ field: "deal_class", value: row2.deal_class, message: "deal_class 'distressed' is required in, and only allowed in, the Distressed Debt pipeline." });
   }
-  errors.push(...distressedFieldErrors(row, isDistressed));
-  if (isDistressed && row.success_fee_percent === void 0) {
-    row.success_fee_percent = DISTRESSED_DEFAULT_FEE_PERCENT;
+  errors.push(...distressedFieldErrors(row2, isDistressed));
+  if (isDistressed && row2.success_fee_percent === void 0) {
+    row2.success_fee_percent = DISTRESSED_DEFAULT_FEE_PERCENT;
     warnings.push(`success_fee_percent defaulted to ${DISTRESSED_DEFAULT_FEE_PERCENT}% (Our Fee default for Distressed Debt deals).`);
   }
   const optionErrors = [];
   for (const field of Object.keys(DEAL_OPTION_FIELDS)) {
-    if (!(field in row) || row[field] === null) continue;
-    const res = validateDealOption(field, row[field], dealOptionList(field, settings), !!input.allow_new_options, closestMatches);
+    if (!(field in row2) || row2[field] === null) continue;
+    const res = validateDealOption(field, row2[field], dealOptionList(field, settings), !!input.allow_new_options, closestMatches);
     if (res.error) optionErrors.push(res.error);
     else {
-      row[field] = res.value;
+      row2[field] = res.value;
       if (res.added) warnings.push(`${field}: saved value(s) not in the app's list because allow_new_options is true: ${res.added.join(", ")}. The workspace option list itself was not changed.`);
     }
   }
-  saleTypeToStorage(row);
-  if (typeof row.dd_intermediary_contact_id === "string") {
-    const { data: agent, error: agentErr } = await sb.from("contacts").select("id").eq("id", row.dd_intermediary_contact_id).eq("org_company_id", companyId).maybeSingle();
+  saleTypeToStorage(row2);
+  if (typeof row2.dd_intermediary_contact_id === "string") {
+    const { data: agent, error: agentErr } = await sb.from("contacts").select("id").eq("id", row2.dd_intermediary_contact_id).eq("org_company_id", companyId).maybeSingle();
     if (agentErr) throw new Error(agentErr.message);
-    if (!agent) errors.push({ field: "dd_intermediary_contact_id", value: row.dd_intermediary_contact_id, message: "Contact not found in your workspace (see search_contacts)." });
+    if (!agent) errors.push({ field: "dd_intermediary_contact_id", value: row2.dd_intermediary_contact_id, message: "Contact not found in your workspace (see search_contacts)." });
   }
-  if (Array.isArray(row.why_not_moving_forward) && row.why_not_moving_forward.length > NAITIVE_MAX_WHY_NOT) {
-    errors.push({ field: "why_not_moving_forward", value: row.why_not_moving_forward, message: `Pick up to ${NAITIVE_MAX_WHY_NOT} reasons (same limit as the form).` });
+  if (Array.isArray(row2.why_not_moving_forward) && row2.why_not_moving_forward.length > NAITIVE_MAX_WHY_NOT) {
+    errors.push({ field: "why_not_moving_forward", value: row2.why_not_moving_forward, message: `Pick up to ${NAITIVE_MAX_WHY_NOT} reasons (same limit as the form).` });
   }
-  const dealTypes = Array.isArray(row.deal_type) ? row.deal_type : [];
-  if ("deal_type" in row) row.deal_type = dealTypes.length > 0 ? JSON.stringify(dealTypes) : null;
-  if (row.engagement_type === void 0) row.engagement_type = dealOptionList("engagement_type", settings).values[0] || "advisory";
-  if (row.value === void 0) row.value = 0;
-  const needsMembers = ["deal_owner", "manager", "analyst", "deal_owner_user_id"].some((k) => typeof row[k] === "string");
+  const dealTypes = Array.isArray(row2.deal_type) ? row2.deal_type : [];
+  if ("deal_type" in row2) row2.deal_type = dealTypes.length > 0 ? JSON.stringify(dealTypes) : null;
+  if (row2.engagement_type === void 0) row2.engagement_type = dealOptionList("engagement_type", settings).values[0] || "advisory";
+  if (row2.value === void 0) row2.value = 0;
+  const needsMembers = ["deal_owner", "manager", "analyst", "deal_owner_user_id"].some((k) => typeof row2[k] === "string");
   if (needsMembers) {
     const members = await loadMembers(sb, companyId);
     const match = (v) => members.filter((m) => m.names.includes(v.trim().toLowerCase()));
     for (const k of ["deal_owner", "manager", "analyst"]) {
-      if (typeof row[k] !== "string") continue;
-      const hits = match(row[k]);
-      if (hits.length === 1) row[k] = hits[0].label;
-      else if (hits.length > 1) warnings.push(`${k} "${row[k]}" matches several workspace users; stored as text. Use list_workspace_users to disambiguate.`);
-      else warnings.push(`${k} "${row[k]}" is not a workspace user; stored as text.`);
+      if (typeof row2[k] !== "string") continue;
+      const hits = match(row2[k]);
+      if (hits.length === 1) row2[k] = hits[0].label;
+      else if (hits.length > 1) warnings.push(`${k} "${row2[k]}" matches several workspace users; stored as text. Use list_workspace_users to disambiguate.`);
+      else warnings.push(`${k} "${row2[k]}" is not a workspace user; stored as text.`);
     }
-    if (typeof row.deal_owner_user_id === "string") {
-      const owner = members.find((m) => m.user_id === row.deal_owner_user_id);
-      if (!owner) errors.push({ field: "deal_owner_user_id", value: row.deal_owner_user_id, message: "Not a member of your workspace (see list_workspace_users)." });
-      else if (row.deal_owner === void 0) row.deal_owner = owner.label;
-    } else if (typeof row.deal_owner === "string") {
-      const hits = members.filter((m) => m.label === row.deal_owner);
-      if (hits.length === 1) row.deal_owner_user_id = hits[0].user_id;
+    if (typeof row2.deal_owner_user_id === "string") {
+      const owner = members.find((m) => m.user_id === row2.deal_owner_user_id);
+      if (!owner) errors.push({ field: "deal_owner_user_id", value: row2.deal_owner_user_id, message: "Not a member of your workspace (see list_workspace_users)." });
+      else if (row2.deal_owner === void 0) row2.deal_owner = owner.label;
+    } else if (typeof row2.deal_owner === "string") {
+      const hits = members.filter((m) => m.label === row2.deal_owner);
+      if (hits.length === 1) row2.deal_owner_user_id = hits[0].user_id;
     }
   }
-  if (typeof row.referred_by_contact_id === "string") {
-    const { data: c, error } = await sb.from("contacts").select("id, first_name, last_name, full_name, email").eq("id", row.referred_by_contact_id).eq("org_company_id", companyId).maybeSingle();
+  if (typeof row2.referred_by_contact_id === "string") {
+    const { data: c, error } = await sb.from("contacts").select("id, first_name, last_name, full_name, email").eq("id", row2.referred_by_contact_id).eq("org_company_id", companyId).maybeSingle();
     if (error) throw new Error(error.message);
-    if (!c) errors.push({ field: "referred_by_contact_id", value: row.referred_by_contact_id, message: "Contact not found in your workspace." });
-    else if (row.referred_by === void 0) row.referred_by = contactName2(c);
+    if (!c) errors.push({ field: "referred_by_contact_id", value: row2.referred_by_contact_id, message: "Contact not found in your workspace." });
+    else if (row2.referred_by === void 0) row2.referred_by = contactName2(c);
   }
-  if (typeof row.referred_by_crm_company_id === "string") {
-    const { data: company, error } = await sb.from("crm_companies").select("id").eq("id", row.referred_by_crm_company_id).eq("org_company_id", companyId).maybeSingle();
+  if (typeof row2.referred_by_crm_company_id === "string") {
+    const { data: company, error } = await sb.from("crm_companies").select("id").eq("id", row2.referred_by_crm_company_id).eq("org_company_id", companyId).maybeSingle();
     if (error) throw new Error(error.message);
-    if (!company) errors.push({ field: "referred_by_crm_company_id", value: row.referred_by_crm_company_id, message: "Company not found in your workspace." });
+    if (!company) errors.push({ field: "referred_by_crm_company_id", value: row2.referred_by_crm_company_id, message: "Company not found in your workspace." });
   }
-  if (row.sourced_via === void 0 && (row.referred_by || row.referred_by_contact_id)) {
+  if (row2.sourced_via === void 0 && (row2.referred_by || row2.referred_by_contact_id)) {
     const options = dealOptionList("sourced_via", settings).values;
     const referral = options.find((o) => o.toLowerCase() === "referral");
     if (referral) {
-      row.sourced_via = referral;
+      row2.sourced_via = referral;
       warnings.push('sourced_via defaulted to "Referral" because a referral source was given (same as the form).');
     }
   }
-  if (typeof row.channel_partner_id === "string") {
-    const { data: cp, error } = await sb.from("channel_partners").select("id").eq("id", row.channel_partner_id).eq("company_id", companyId).maybeSingle();
+  if (typeof row2.channel_partner_id === "string") {
+    const { data: cp, error } = await sb.from("channel_partners").select("id").eq("id", row2.channel_partner_id).eq("company_id", companyId).maybeSingle();
     if (error) throw new Error(error.message);
-    if (!cp) errors.push({ field: "channel_partner_id", value: row.channel_partner_id, message: "Channel partner not found in your workspace (see list_channel_partners)." });
-    else if (row.sourced_via === void 0) {
+    if (!cp) errors.push({ field: "channel_partner_id", value: row2.channel_partner_id, message: "Channel partner not found in your workspace (see list_channel_partners)." });
+    else if (row2.sourced_via === void 0) {
       const option = dealOptionList("sourced_via", settings).values.find((o) => o.toLowerCase() === "channel partner");
       if (option) {
-        row.sourced_via = option;
+        row2.sourced_via = option;
         warnings.push('sourced_via defaulted to "Channel Partner" because channel_partner_id was given.');
       }
     }
   }
-  if (typeof row.current_lender_id === "string" && row.current_lender_name === void 0) {
-    const { data: l } = await sb.from("master_lenders").select("name").eq("id", row.current_lender_id).maybeSingle();
-    if (!l) errors.push({ field: "current_lender_id", value: row.current_lender_id, message: "Funding source not found or not visible to you." });
-    else row.current_lender_name = l.name;
+  if (typeof row2.current_lender_id === "string" && row2.current_lender_name === void 0) {
+    const { data: l } = await sb.from("master_lenders").select("name").eq("id", row2.current_lender_id).maybeSingle();
+    if (!l) errors.push({ field: "current_lender_id", value: row2.current_lender_id, message: "Funding source not found or not visible to you." });
+    else row2.current_lender_name = l.name;
   }
   const contacts = [];
   for (const [i, cc] of (input.client_contacts ?? []).entries()) {
@@ -10502,19 +10505,19 @@ async function prepareCreateDeal(sb, userId, input, companyId) {
       continue;
     }
     if (!contacts.some((x) => x.contact_id === found[0].id)) contacts.push({ contact_id: found[0].id, ...cc.role !== void 0 ? { role: cc.role } : {} });
-    if (contacts.length === 1 && i === (input.client_contacts ?? []).findIndex(() => true) && row.contact === void 0 && row.contact_info === void 0) {
-      row.contact = contactName2(found[0]);
-      if (found[0].email) row.contact_info = found[0].email;
+    if (contacts.length === 1 && i === (input.client_contacts ?? []).findIndex(() => true) && row2.contact === void 0 && row2.contact_info === void 0) {
+      row2.contact = contactName2(found[0]);
+      if (found[0].email) row2.contact_info = found[0].email;
     }
   }
-  if (typeof row.notes === "string") row.notes = toHtml(row.notes);
-  if (!row.value) warnings.push("value is 0; the Create Deal form requires an amount.");
+  if (typeof row2.notes === "string") row2.notes = toHtml(row2.notes);
+  if (!row2.value) warnings.push("value is 0; the Create Deal form requires an amount.");
   if (!dealTypes.length && !isDistressed) warnings.push("No deal_type; the form requires at least one Deal Type (it also selects the Outstanding Items checklist).");
   if (dealTypes.length && isDistressed) warnings.push("deal_type is saved but not used for Distressed Debt deals: they always start with the Distressed Debt Needs List + Q&A items and no deal-type checklists.");
-  if (!contacts.length && !row.contact) warnings.push("No client contact; the form requires at least one.");
-  if (!row.notes) warnings.push("No Status Note (notes); the form requires one.");
-  if (!row.sourced_via) warnings.push("No sourced_via; the form requires a source.");
-  if (companyId === FIFTH_LINE_COMPANY_ID2 && (!row.deal_owner || !row.manager)) warnings.push("Blank Deal Owner / Deal Manager default to James Turner for 5th Line deals (database rule).");
+  if (!contacts.length && !row2.contact) warnings.push("No client contact; the form requires at least one.");
+  if (!row2.notes) warnings.push("No Status Note (notes); the form requires one.");
+  if (!row2.sourced_via) warnings.push("No sourced_via; the form requires a source.");
+  if (companyId === FIFTH_LINE_COMPANY_ID2 && (!row2.deal_owner || !row2.manager)) warnings.push("Blank Deal Owner / Deal Manager default to James Turner for 5th Line deals (database rule).");
   if (errors.length || optionErrors.length) return { errors, optionErrors };
   const defaults = isDistressed ? [] : await loadDefaultMilestones(sb, companyId);
   const milestones = buildDefaultMilestoneRows(defaults, "pending", userId, /* @__PURE__ */ new Date()).map((m) => ({ title: m.title, due_date: m.due_date, position: m.position }));
@@ -10523,7 +10526,7 @@ async function prepareCreateDeal(sb, userId, input, companyId) {
       companyId,
       pipeline: { id: pipeline.id, name: pipeline.name },
       stage,
-      row,
+      row: row2,
       dealTypes: isDistressed ? [] : dealTypes,
       milestones,
       contacts,
@@ -11000,7 +11003,7 @@ var create_task_default = defineTool65({
         if (error2) return errorResult(error2.message);
         if (!m) return errorResult("assigned_to is not a member of your workspace (see list_workspace_users).");
       }
-      const row = {
+      const row2 = {
         title: input.title,
         status: "not_started",
         created_by: userId,
@@ -11009,10 +11012,10 @@ var create_task_default = defineTool65({
         company_id: workspaceId
       };
       for (const k of ["description", "due_date", "priority", "deal_id", "contact_id", "channel_partner_id"]) {
-        if (input[k] !== void 0) row[k] = input[k];
+        if (input[k] !== void 0) row2[k] = input[k];
       }
-      if (crmCompanyId) row.crm_company_id = crmCompanyId;
-      const { data, error } = await sb.from("tasks").insert(row).select().maybeSingle();
+      if (crmCompanyId) row2.crm_company_id = crmCompanyId;
+      const { data, error } = await sb.from("tasks").insert(row2).select().maybeSingle();
       if (error) return errorResult(error.message);
       if (!data) return errorResult("The task was not saved.");
       const asana = input.send_to_asana === false ? { status: "skipped", asana_task_gid: null, detail: "send_to_asana was false." } : await sendCreatedTaskToAsana(sb, { id: data.id, title: data.title, description: data.description, due_date: data.due_date, assigned_to: data.assigned_to, company_id: workspaceId }, userId);
@@ -11466,10 +11469,10 @@ var create_contact_default = defineTool71({
     }
     const sb = supabaseForUser(ctx);
     const { phone, ...rest } = input;
-    const row = { created_by: ctx.getUserId() };
-    for (const [k, v] of Object.entries(rest)) if (v !== void 0) row[k] = v;
-    if (phone !== void 0) row.phone_mobile = phone;
-    const { data, error } = await sb.from("contacts").insert(row).select("id, first_name, last_name, email, phone_mobile, website_url, job_title").maybeSingle();
+    const row2 = { created_by: ctx.getUserId() };
+    for (const [k, v] of Object.entries(rest)) if (v !== void 0) row2[k] = v;
+    if (phone !== void 0) row2.phone_mobile = phone;
+    const { data, error } = await sb.from("contacts").insert(row2).select("id, first_name, last_name, email, phone_mobile, website_url, job_title").maybeSingle();
     if (error) return errorResult(error.message);
     return textResult(data, { contact_id: data?.id });
   }
@@ -12016,9 +12019,9 @@ var upsert_lender_contact_default = defineTool76({
       return result;
     }
     const payload = JSON.parse(result.content[0].text);
-    const row = payload.record;
-    const fields = Object.keys(patch).filter((k) => JSON.stringify(before?.[k]) !== JSON.stringify(row?.[k]));
-    return textResult({ contact: row, changed_fields: fields, created: !contact_id, matched_existing, demoted_primary_contact_ids: payload.demoted_primary_contact_ids }, { lender_id, contact_id: row.id, created: !contact_id, matched_existing });
+    const row2 = payload.record;
+    const fields = Object.keys(patch).filter((k) => JSON.stringify(before?.[k]) !== JSON.stringify(row2?.[k]));
+    return textResult({ contact: row2, changed_fields: fields, created: !contact_id, matched_existing, demoted_primary_contact_ids: payload.demoted_primary_contact_ids }, { lender_id, contact_id: row2.id, created: !contact_id, matched_existing });
   }
 });
 
@@ -12181,8 +12184,8 @@ var add_lender_attachment_default = defineTool79({
       await sb.storage.from(LENDER_ATTACHMENT_BUCKET).remove([filePath]);
       return result;
     }
-    const row = JSON.parse(result.content[0].text).record;
-    return textResult({ attachment: row }, { attachment_id: row.id, lender_id });
+    const row2 = JSON.parse(result.content[0].text).record;
+    return textResult({ attachment: row2 }, { attachment_id: row2.id, lender_id });
   }
 });
 
@@ -12355,8 +12358,8 @@ var add_lender_to_deal_default = defineTool82({
     }
     if (response_mode === "compact") {
       const compact = results.map((r) => {
-        const row = r.deal_lender;
-        return { lender_id: r.lender_id, deal_lender_id: row?.id ?? null, outcome: r.outcome, stage: row?.stage ?? null };
+        const row2 = r.deal_lender;
+        return { lender_id: r.lender_id, deal_lender_id: row2?.id ?? null, outcome: r.outcome, stage: row2?.stage ?? null };
       });
       return textResult({ results: compact }, { results: compact });
     }
@@ -12455,10 +12458,10 @@ ${next}` : `${next}
 
 ${old}`;
 }
-function buildUpdates(row, item2) {
+function buildUpdates(row2, item2) {
   const updates = {};
   if (item2.notes !== void 0) {
-    const notes = combineNotes(row.notes, item2.notes, item2.mode ?? "replace");
+    const notes = combineNotes(row2.notes, item2.notes, item2.mode ?? "replace");
     if (notes !== null && notes.length > 1e4) throw new Error("Resulting notes exceed 10,000 characters.");
     updates.notes = notes;
   }
@@ -12510,10 +12513,10 @@ var update_deal_lender_default = defineTool83({
         }
         let q = sb.from("deal_lenders").select("*").eq("deal_id", deal_id);
         q = item2.deal_lender_id ? q.eq("id", item2.deal_lender_id) : q.eq("master_lender_id", item2.lender_id);
-        const { data: row, error: lookupError } = await q.maybeSingle();
+        const { data: row2, error: lookupError } = await q.maybeSingle();
         if (lookupError) throw new Error(lookupError.message);
-        if (!row) throw new Error("This funding source is not on the deal (or is inaccessible). No row was created.");
-        const changes = buildUpdates(row, item2);
+        if (!row2) throw new Error("This funding source is not on the deal (or is inaccessible). No row was created.");
+        const changes = buildUpdates(row2, item2);
         if (Object.keys(changes).length === 0) throw new Error("No editable fields were provided.");
         if (typeof changes.pass_reason === "string") {
           const checked = checkPassReasonWrite(changes.pass_reason, passReasonOptions, allow_new_options === true);
@@ -12521,26 +12524,26 @@ var update_deal_lender_default = defineTool83({
           changes.pass_reason = checked.value;
         }
         const warnings = [];
-        if ("notes" in changes && row.notes && String(row.notes).trim() && changes.notes !== row.notes) {
-          const h = await sb.from("lender_notes_history").insert({ deal_lender_id: row.id, text: row.notes });
+        if ("notes" in changes && row2.notes && String(row2.notes).trim() && changes.notes !== row2.notes) {
+          const h = await sb.from("lender_notes_history").insert({ deal_lender_id: row2.id, text: row2.notes });
           if (h.error) warnings.push(`notes history failed: ${h.error.message}`);
         }
         const { data: updated, error: updateError } = await sb.rpc("mcp_update_deal_lender_row", {
           p_deal_id: deal_id,
-          p_id: row.id,
+          p_id: row2.id,
           p_changes: changes,
           p_raw: useRawTimestamps(item2)
         });
         if (updateError) throw new Error(updateError.message);
         if (!updated) throw new Error("Update was blocked (no permission to edit this funding source).");
         const before = {};
-        for (const k of Object.keys(changes)) before[k] = row[k] ?? null;
-        const meta = { lender_name: row.name, lender_id: row.id, master_lender_id: row.master_lender_id };
+        for (const k of Object.keys(changes)) before[k] = row2[k] ?? null;
+        const meta = { lender_name: row2.name, lender_id: row2.id, master_lender_id: row2.master_lender_id };
         const logs = [
           ["deal_activity", { deal_id, user_id: ctx.getUserId(), source: "mcp", action_type: "lender_updated", before: { ...meta, ...before }, after: { ...meta, ...changes } }]
         ];
-        if ("stage" in changes && row.stage !== changes.stage) {
-          logs.push(["activity_logs", { deal_id, user_id: ctx.getUserId(), user_display_name: ctx.getUserEmail() ?? "Unknown User", activity_type: "lender_stage_change", description: `${row.name} stage changed from ${row.stage} to ${changes.stage}`, metadata: { lender_id: row.id, lender_name: row.name, from: row.stage, to: changes.stage } }]);
+        if ("stage" in changes && row2.stage !== changes.stage) {
+          logs.push(["activity_logs", { deal_id, user_id: ctx.getUserId(), user_display_name: ctx.getUserEmail() ?? "Unknown User", activity_type: "lender_stage_change", description: `${row2.name} stage changed from ${row2.stage} to ${changes.stage}`, metadata: { lender_id: row2.id, lender_name: row2.name, from: row2.stage, to: changes.stage } }]);
         }
         for (const [table, payload] of logs) {
           try {
@@ -12550,7 +12553,7 @@ var update_deal_lender_default = defineTool83({
             warnings.push(`${table} logging failed: ${e instanceof Error ? e.message : "Unknown error"}`);
           }
         }
-        results.push(response_mode === "compact" ? { lender_id: row.master_lender_id, deal_lender_id: row.id, outcome: "updated", stage: updated.stage } : { target, outcome: "updated", deal_lender: updated, ...warnings.length ? { warnings } : {} });
+        results.push(response_mode === "compact" ? { lender_id: row2.master_lender_id, deal_lender_id: row2.id, outcome: "updated", stage: updated.stage } : { target, outcome: "updated", deal_lender: updated, ...warnings.length ? { warnings } : {} });
       } catch (error) {
         results.push({ target, outcome: "error", reason: error instanceof Error ? error.message : "Unknown error" });
       }
@@ -13692,6 +13695,284 @@ init_define_import_meta_env();
 import { defineTool as defineTool103 } from "npm:@lovable.dev/mcp-js@3.0.0";
 import { z as z109 } from "npm:zod@^3.23.0";
 
+// src/components/metrics/dashboards/plans/debtSchedule.ts
+init_define_import_meta_env();
+
+// src/components/metrics/dashboards/plans/financialsPlan.ts
+init_define_import_meta_env();
+var FINANCIAL_SEGMENTS = [
+  { key: "consolidated", label: "Consolidated / Parent" },
+  { key: "finserv", label: "FinServ" },
+  { key: "debt", label: "Debt Services" },
+  { key: "tech", label: "Tech" }
+];
+var LIQUIDITY_CHART_LINK = { label: "Liquidity chart", status: "coming_soon", sourceMetricKey: null };
+function readLinkedSource(link, _ctx) {
+  if (!link.sourceMetricKey || link.status !== "live") return null;
+  return null;
+}
+var liveLink = (row2) => row2.linked?.status === "live" ? row2.linked : void 0;
+var quarterRuleText = (rule) => rule === "last-month" ? "the last month of the quarter, not a sum" : "sum of the 3 months in the quarter";
+var linkedSourceLabel = (l) => `Linked: ${l.label}${l.status === "coming_soon" ? " (coming soon)" : ""}`;
+var FINANCIAL_ROWS = [
+  { key: "revenue", label: "Revenue", format: "currency" },
+  { key: "gross-margin", label: "Gross Margin", format: "currency" },
+  { key: "gross-margin-pct", label: "Gross Margin %", format: "percent" },
+  { key: "total-opex", label: "Total Operating Expenses", format: "currency" },
+  { key: "total-firm-expenses", label: "Total Firm Expenses (COGS+OP)", format: "currency" },
+  { key: "net-operating-income", label: "Net Operating Income", format: "currency" },
+  { key: "margin-pct", label: "Margin %", format: "percent" },
+  // Manual in every section (Consolidated is not a roll-up); quarters are the sum of their months.
+  { key: "cashflow-from-ops", label: "Cashflow from Ops", format: "currency", quarterly: "sum-months" },
+  // Entered monthly until the liquidity chart is connected; a quarter shows its last month.
+  { key: "ending-cash-balance", label: "Ending Cash Balance", format: "currency", quarterly: "last-month", linked: LIQUIDITY_CHART_LINK },
+  { key: "adjusted-free-cash-balance", label: "Adjusted Free Cash Balance", format: "currency", quarterly: "last-month", onlyIn: "consolidated" }
+];
+var FINANCIAL_FIRM_SECTION = { key: SHARED_FINANCIALS_SECTION, label: "OPEX & Partner Comp", note: "Same in all scenarios." };
+var FINANCIAL_FIRM_ROWS = [
+  { key: "opex-core", label: "OPEX: Core", format: "currency", quarterly: "sum-months" },
+  { key: "opex-discretionary", label: "OPEX: Discretionary", format: "currency", quarterly: "sum-months" },
+  { key: "debt-service", label: "Debt Service", format: "currency", quarterly: "sum-months" },
+  { key: "partner-comp", label: "Partner Comp", format: "currency", quarterly: "sum-months" }
+];
+function quarterMonths(period) {
+  const y = period.slice(0, 4);
+  const q = Number(period.slice(-1));
+  return [1, 2, 3].map((i) => `${y}-${String((q - 1) * 3 + i).padStart(2, "0")}`);
+}
+function deriveQuarterValue(rule, get, period) {
+  const months = quarterMonths(period);
+  if (rule === "last-month") {
+    const v = get(months[2]);
+    return v != null && Number.isFinite(v) ? v : null;
+  }
+  let total = 0;
+  let any = false;
+  for (const m of months) {
+    const v = get(m);
+    if (v != null && Number.isFinite(v)) {
+      total += v;
+      any = true;
+    }
+  }
+  return any ? total : null;
+}
+var FINANCIAL_TTM_ROWS = [
+  { key: "ttm-revenue-per-head", label: "TTM Revenue/Head", format: "currency" },
+  { key: "ttm-gross-profit-per-head", label: "TTM Gross Profit/Head", format: "currency" },
+  { key: "ttm-operating-profit-per-head", label: "TTM Operating Profit/Head", format: "currency" },
+  { key: "ttm-operating-cashflow-per-head", label: "TTM Operating Cashflow/Head", format: "currency" }
+];
+var FINANCIAL_TTM_SUM_ROWS = [
+  { key: "ttm-sum-revenue", label: "TTM Revenue", format: "currency", source: "revenue" },
+  { key: "ttm-sum-gross-margin", label: "TTM Gross Margin", format: "currency", source: "gross-margin" },
+  { key: "ttm-sum-total-opex", label: "TTM Operating Expenses", format: "currency", source: "total-opex" },
+  { key: "ttm-sum-total-expenses", label: "TTM Total Expenses", format: "currency", source: "total-firm-expenses" },
+  { key: "ttm-sum-net-operating-income", label: "TTM Net Operating Income", format: "currency", source: "net-operating-income" }
+];
+var TTM_SUM_START_YEAR = 2027;
+function trailingPeriods(period) {
+  const y = Number(period.slice(0, 4));
+  const q = /Q(\d)$/.exec(period);
+  if (q) return Array.from({ length: 4 }, (_, i) => {
+    const idx = y * 4 + Number(q[1]) - 1 - i;
+    return `${Math.floor(idx / 4)}-Q${idx % 4 + 1}`;
+  }).reverse();
+  const m = Number(period.slice(5, 7));
+  return Array.from({ length: 12 }, (_, i) => {
+    const idx = y * 12 + m - 1 - i;
+    return `${Math.floor(idx / 12)}-${String(idx % 12 + 1).padStart(2, "0")}`;
+  }).reverse();
+}
+function computeTtmSum(get, period) {
+  if (Number(period.slice(0, 4)) < TTM_SUM_START_YEAR) return null;
+  let total = 0;
+  let any = false;
+  for (const p of trailingPeriods(period)) {
+    const v = get(p);
+    if (v != null && Number.isFinite(v)) {
+      total += v;
+      any = true;
+    }
+  }
+  return any ? total : null;
+}
+var FINANCIAL_YTD_SUM_ROWS = [
+  { key: "ytd-sum-revenue", label: "YTD Revenue", format: "currency", source: "revenue" },
+  { key: "ytd-sum-gross-margin", label: "YTD Gross Margin", format: "currency", source: "gross-margin" },
+  { key: "ytd-sum-total-opex", label: "YTD Operating Expenses", format: "currency", source: "total-opex" },
+  { key: "ytd-sum-total-expenses", label: "YTD Total Expenses", format: "currency", source: "total-firm-expenses" },
+  { key: "ytd-sum-net-operating-income", label: "YTD Net Operating Income", format: "currency", source: "net-operating-income" },
+  { key: "ytd-sum-cashflow-from-ops", label: "YTD Cashflow from Ops", format: "currency", source: "cashflow-from-ops" }
+];
+var YTD_ROW_PREFIX = "ytd-sum-";
+var YTD_CALC_DESCRIPTION = "Year to date: sum of the source row's entered months from January of that year through the month (monthly) or through the quarter's last month (quarterly); resets each January; blank when no month in the window has a value";
+function yearToDateMonths(period) {
+  const y = period.slice(0, 4);
+  const q = /Q(\d)$/.exec(period);
+  const last = q ? Number(q[1]) * 3 : Number(period.slice(5, 7));
+  return Array.from({ length: last }, (_, i) => `${y}-${String(i + 1).padStart(2, "0")}`);
+}
+function computeYtdSum(get, period) {
+  let total = 0;
+  let any = false;
+  for (const m of yearToDateMonths(period)) {
+    const v = get(m);
+    if (v != null && Number.isFinite(v)) {
+      total += v;
+      any = true;
+    }
+  }
+  return any ? total : null;
+}
+var FINANCIAL_CALC_ROWS = [
+  ...FINANCIAL_TTM_SUM_ROWS.flatMap((t) => [
+    ...FINANCIAL_YTD_SUM_ROWS.filter((y) => y.source === t.source).map((y) => ({ ...y, calc: "ytd" })),
+    { ...t, calc: "ttm" }
+  ]),
+  ...FINANCIAL_YTD_SUM_ROWS.filter((y) => !FINANCIAL_TTM_SUM_ROWS.some((t) => t.source === y.source)).map((y) => ({ ...y, calc: "ytd" }))
+];
+function financialSections(part = "base") {
+  return part === "ttm" ? [...FINANCIAL_SEGMENTS] : [...FINANCIAL_SEGMENTS, FINANCIAL_FIRM_SECTION];
+}
+var financialSectionLabel = (key) => financialSections("base").find((s2) => s2.key === key)?.label;
+var financialCalcRowsFor = (segment) => segment === FINANCIAL_FIRM_SECTION.key ? [] : FINANCIAL_CALC_ROWS;
+function financialRowsFor(segment, part = "all") {
+  if (segment === FINANCIAL_FIRM_SECTION.key) return part === "ttm" ? [] : FINANCIAL_FIRM_ROWS;
+  const base = FINANCIAL_ROWS.filter((r) => !r.onlyIn || r.onlyIn === segment).map(
+    (r) => r.key === "total-firm-expenses" && segment !== "consolidated" ? { ...r, label: "Total Unit Expenses (COGS+OP)" } : r
+  );
+  const ttm = segment === "consolidated" ? [{ key: "ttm-avg-headcount", label: "TTM Avg Headcount", format: "number" }, ...FINANCIAL_TTM_ROWS] : FINANCIAL_TTM_ROWS;
+  return part === "base" ? base : part === "ttm" ? ttm : [...base, ...ttm];
+}
+function monthHeaderLabel(year, monthIndex) {
+  const m = new Date(year, monthIndex, 1).toLocaleDateString("en-US", { month: "short" });
+  return `${m}-${String(year % 100).padStart(2, "0")}`;
+}
+var FINANCIAL_YEARS = [2026, 2027, 2028];
+function financialMetricKey(segment, row2) {
+  return `plan:financials:${segment}:${row2}`;
+}
+function financialPeriods(year, mode) {
+  if (mode === "quarterly") return [1, 2, 3, 4].map((q) => ({ key: `${year}-Q${q}`, label: `Q${q} ${year}` }));
+  return Array.from({ length: 12 }, (_, i) => ({
+    key: `${year}-${String(i + 1).padStart(2, "0")}`,
+    label: monthHeaderLabel(year, i)
+  }));
+}
+
+// src/components/metrics/dashboards/plans/debtSchedule.ts
+var DEBT_SCHEDULE_SECTION = { key: "debt-schedule", label: "Debt Schedule" };
+var DEBT_SERVICE_OVERRIDE_ROW = "debt-service-override";
+var row = (key, label, short, kind, level = 1, sumOf) => ({ key, label, short, kind, level, ...sumOf ? { sumOf } : {} });
+var loan = (key, label) => ({
+  key,
+  label,
+  rows: [row(`${key}-balance`, `${label} Balance`, "Balance", "balance"), row(`${key}-payments`, `${label} Payments`, "Payments", "payments")]
+});
+var BACKPAY_PEOPLE = [["niki", "Niki"], ["flor", "Flor"], ["paz", "Paz"], ["scott", "Scott"]];
+var DEBT_GROUPS = [
+  loan("amex-loc", "AMEX LOC"),
+  loan("headway", "Headway"),
+  loan("mt-loc", "M&T LOC"),
+  loan("revenued-sbg", "Revenued / SBG"),
+  loan("sba-loan", "SBA Loan"),
+  loan("jt-note", "JT Note"),
+  loan("jm-note", "JM Note"),
+  loan("scott-w-note", "Scott W Note"),
+  {
+    key: "credit-cards",
+    label: "Credit Cards",
+    rows: [
+      row("credit-cards-balance", "Credit Cards Balance", "Balance", "balance"),
+      row("credit-cards-payments", "Credit Cards Total Payments", "Total Payments", "payments", 1, ["credit-cards-expense-payments", "credit-cards-additional-payments"]),
+      row("credit-cards-expense-payments", "Credit Cards Expense Payments", "Expense Payments", "payments", 2),
+      row("credit-cards-additional-payments", "Credit Cards Additional Payments", "Additional Payments", "payments", 2)
+    ]
+  },
+  {
+    key: "employee-backpay",
+    label: "Employee Backpay",
+    rows: [
+      row("employee-backpay-balance", "Employee Backpay Total Balance", "Total Balance", "balance", 1, BACKPAY_PEOPLE.map(([k]) => `${k}-backpay-balance`)),
+      row("employee-backpay-payments", "Employee Backpay Total Payments", "Total Payments", "payments", 1, BACKPAY_PEOPLE.map(([k]) => `${k}-backpay-payments`)),
+      ...BACKPAY_PEOPLE.flatMap(([k, name]) => [
+        row(`${k}-backpay-balance`, `${name} Backpay Balance`, `${name} Backpay \xB7 Balance`, "balance", 2),
+        row(`${k}-backpay-payments`, `${name} Backpay Payments`, `${name} Backpay \xB7 Payments`, "payments", 2)
+      ])
+    ]
+  }
+];
+var itemRowKey = (g, kind) => g.rows.find((r) => r.kind === kind).key;
+var DEBT_TOTAL_ROWS = [
+  row("total-debt-balance", "Total Debt Balance", "Total Debt Balance", "balance", 0, DEBT_GROUPS.map((g) => itemRowKey(g, "balance"))),
+  row("total-debt-payments", "Total Debt Payments", "Total Debt Payments", "payments", 0, DEBT_GROUPS.map((g) => itemRowKey(g, "payments")))
+];
+var DEBT_ROWS = [...DEBT_GROUPS.flatMap((g) => g.rows), ...DEBT_TOTAL_ROWS];
+var DEBT_ENTRY_ROWS = DEBT_ROWS.filter((r) => !r.sumOf);
+var BY_KEY = new Map(DEBT_ROWS.map((r) => [r.key, r]));
+var debtMetricKey = (rowKey) => `plan:financials:${DEBT_SCHEDULE_SECTION.key}:${rowKey}`;
+var debtQuarterRule = (r) => r.kind === "balance" ? "last-month" : "sum-months";
+var debtCalcText = (r) => `Calculated: ${r.sumOf.map((k) => BY_KEY.get(k).label).join(" + ")}`;
+var finite = (v) => v != null && Number.isFinite(v) ? v : null;
+var cents = (n2) => Math.round(n2 * 100) / 100;
+function debtMonthValue(rowKey, month, get) {
+  const r = BY_KEY.get(rowKey);
+  if (!r?.sumOf) return finite(get(rowKey, month));
+  let total = 0;
+  let any = false;
+  for (const k of r.sumOf) {
+    const v = debtMonthValue(k, month, get);
+    if (v != null) {
+      total += v;
+      any = true;
+    }
+  }
+  return any ? cents(total) : null;
+}
+function debtPeriodValue(rowKey, period, get) {
+  if (!period.includes("Q")) return debtMonthValue(rowKey, period, get);
+  const v = deriveQuarterValue(debtQuarterRule(BY_KEY.get(rowKey)), (m) => debtMonthValue(rowKey, m, get), period);
+  return v == null ? null : cents(v);
+}
+var DEBT_SERVICE_CALC_TEXT = "Total Debt Payments minus Credit Cards Expense Payments";
+function calculatedDebtService(month, get) {
+  const total = debtMonthValue("total-debt-payments", month, get);
+  if (total == null) return null;
+  return cents(total - (finite(get("credit-cards-expense-payments", month)) ?? 0));
+}
+function resolveDebtService(override, calculated, saved) {
+  const o = finite(override);
+  const s2 = finite(saved);
+  const source = o != null ? "override" : calculated != null ? "calculated" : s2 != null ? "saved" : null;
+  return { value: o ?? calculated ?? s2, source, calculated, override: o };
+}
+function debtServiceByMonth(rows) {
+  const prefix = debtMetricKey("");
+  const stored = /* @__PURE__ */ new Map();
+  const months = /* @__PURE__ */ new Set();
+  for (const r of rows) {
+    const relevant = r.metric_key === DEBT_SERVICE_KEY || r.metric_key === DEBT_SERVICE_OVERRIDE_KEY || r.metric_key.startsWith(prefix);
+    if (!relevant || !r.period_month || r.period_month.includes("Q")) continue;
+    stored.set(`${r.metric_key}|${r.period_month}`, r.target_value == null ? null : Number(r.target_value));
+    months.add(r.period_month);
+  }
+  const out = /* @__PURE__ */ new Map();
+  for (const month of [...months].sort()) {
+    const get = (k, m) => stored.get(`${debtMetricKey(k)}|${m}`);
+    const cell = resolveDebtService(stored.get(`${DEBT_SERVICE_OVERRIDE_KEY}|${month}`), calculatedDebtService(month, get), stored.get(`${DEBT_SERVICE_KEY}|${month}`));
+    if (cell.value != null) out.set(month, cell);
+  }
+  return out;
+}
+var isNonNegativePlanKey = (metricKey) => metricKey.startsWith(debtMetricKey("")) || metricKey === DEBT_SERVICE_OVERRIDE_KEY || metricKey === DEBT_SERVICE_KEY;
+var NON_NEGATIVE_MESSAGE = "Enter zero or a positive number";
+function financialsCellLabel(section, rowKey) {
+  if (section === DEBT_SCHEDULE_SECTION.key) return `Financials \xB7 ${DEBT_SCHEDULE_SECTION.label} \xB7 ${BY_KEY.get(rowKey)?.label}`;
+  const label = rowKey === DEBT_SERVICE_OVERRIDE_ROW ? "Debt Service override" : financialRowsFor(section).find((r) => r.key === rowKey)?.label;
+  return `Financials \xB7 ${financialSectionLabel(section)} \xB7 ${label}`;
+}
+
 // src/components/metrics/dashboards/plans/brandAwarenessPlan.ts
 init_define_import_meta_env();
 var BRAND_TAB = "brand-awareness";
@@ -13755,7 +14036,7 @@ function partsOfPeriod(period, cadence) {
     return a >= start && b <= end;
   }).map((p) => p.key);
 }
-function brandCell(row, cadence, period, get) {
+function brandCell(row2, cadence, period, get) {
   const own = periodCadence(period);
   if (!own) return { kind: "none", value: null };
   const read = (p) => {
@@ -13763,22 +14044,22 @@ function brandCell(row, cadence, period, get) {
     return v != null && Number.isFinite(v) ? v : null;
   };
   if (own === cadence) return { kind: "entry", value: read(period) };
-  if (CADENCE_MONTHS[own] < CADENCE_MONTHS[cadence] || row.rollup === "none") return { kind: "none", value: null };
+  if (CADENCE_MONTHS[own] < CADENCE_MONTHS[cadence] || row2.rollup === "none") return { kind: "none", value: null };
   const parts = partsOfPeriod(period, cadence);
-  if (row.rollup === "last-value") return { kind: "rollup", value: read(parts[parts.length - 1]) };
+  if (row2.rollup === "last-value") return { kind: "rollup", value: read(parts[parts.length - 1]) };
   const entered = parts.map(read).filter((v) => v !== null);
   return { kind: "rollup", value: entered.length ? Math.round(entered.reduce((a, b) => a + b, 0) * 1e6) / 1e6 : null };
 }
-function brandRollupText(row) {
-  if (row.rollup === "sum") return "sum of the entered periods inside the longer period";
-  if (row.rollup === "last-value") return "the last period inside the longer period, never summed or averaged";
+function brandRollupText(row2) {
+  if (row2.rollup === "sum") return "sum of the entered periods inside the longer period";
+  if (row2.rollup === "last-value") return "the last period inside the longer period, never summed or averaged";
   return "no rollup: longer periods are blank";
 }
-function brandValueError(row, value) {
+function brandValueError(row2, value) {
   if (!Number.isFinite(value)) return "Enter a number";
   if (value < 0) return "Must be zero or positive";
-  if (row.format === "percent" && value > 100) return "Percent must be 100 or less";
-  if (row.format === "decimal2" && Math.abs(value * 100 - Math.round(value * 100)) > 1e-7) return "Use at most 2 decimals";
+  if (row2.format === "percent" && value > 100) return "Percent must be 100 or less";
+  if (row2.format === "decimal2" && Math.abs(value * 100 - Math.round(value * 100)) > 1e-7) return "Use at most 2 decimals";
   return null;
 }
 
@@ -13787,7 +14068,7 @@ var COLUMNS = "id, metric_key, metric_label, period_month, target_value, notes, 
 var get_metric_targets_default = defineTool103({
   name: "get_metric_targets",
   title: "Get Insights plan targets and manual metric inputs",
-  description: "Return the Operating Master Plan targets (the default plan every dashboard compares against; read Operating or Reach with get_master_plan) (insights_metric_targets: metric key/label, month, target value, notes) and the manually entered metric values (metric_manual_inputs) that the Insights 'Performance to Plan' and 'Variance' widgets compare actuals against. Filter by metric_key and/or a month range (YYYY-MM). Brand Awareness targets (plan:brand-awareness:<row-key>, a single plan) carry their row's cadence, use periods YYYY-MM, YYYY-Qn, YYYY-Hn or YYYY, and a month range includes every period that overlaps it; brand_awareness_rows lists each row's cadence, format and rollup. Values left in periods that no longer match a row's cadence are kept but not returned.",
+  description: "Return the Operating Master Plan targets (the default plan every dashboard compares against; read Operating or Reach with get_master_plan) (insights_metric_targets: metric key/label, month, target value, notes) and the manually entered metric values (metric_manual_inputs) that the Insights 'Performance to Plan' and 'Variance' widgets compare actuals against. Filter by metric_key and/or a month range (YYYY-MM). Brand Awareness targets (plan:brand-awareness:<row-key>, a single plan) carry their row's cadence, use periods YYYY-MM, YYYY-Qn, YYYY-Hn or YYYY, and a month range includes every period that overlaps it; brand_awareness_rows lists each row's cadence, format and rollup. Values left in periods that no longer match a row's cadence are kept but not returned. Debt Service (plan:financials:firm:debt-service) is returned as the displayed Operating value per month, with source (override, calculated from the Debt Schedule, or saved), calculated_value and override_value. Debt Schedule cells (plan:financials:debt-schedule:<row-key>) are returned only when asked for by metric_key; read the whole schedule with get_master_plan.",
   inputSchema: {
     metric_key: z109.string().trim().max(120).optional(),
     month_from: z109.string().trim().max(7).optional().describe("Inclusive lower bound, format YYYY-MM."),
@@ -13798,8 +14079,9 @@ var get_metric_targets_default = defineTool103({
     const authErr = requireAuth(ctx);
     if (authErr) return authErr;
     const sb = supabaseForUser(ctx);
-    let targets = sb.from("insights_metric_targets").select(COLUMNS).eq("scenario", "operating").not("metric_key", "like", brandMetricKey("%")).order("period_month", { ascending: true }).limit(1e3);
+    let targets = sb.from("insights_metric_targets").select(COLUMNS).eq("scenario", "operating").not("metric_key", "like", brandMetricKey("%")).not("metric_key", "eq", DEBT_SERVICE_KEY).order("period_month", { ascending: true }).limit(1e3);
     let manual = sb.from("metric_manual_inputs").select("id, metric_key, month_key, value, updated_at").order("month_key", { ascending: true }).limit(1e3);
+    if (!metric_key) targets = targets.not("metric_key", "like", debtMetricKey("%")).not("metric_key", "eq", DEBT_SERVICE_OVERRIDE_KEY);
     if (metric_key) {
       targets = targets.eq("metric_key", metric_key);
       manual = manual.eq("metric_key", metric_key);
@@ -13826,8 +14108,8 @@ var get_metric_targets_default = defineTool103({
         if (settingsError) throw new Error(settingsError.message);
         const cadences = new Map((settings ?? []).map((s2) => [s2.metric_key, s2.cadence]));
         brandRows = [...cadences].flatMap(([key, cadence]) => {
-          const row = brandRowFor(key);
-          return row && (!metric_key || key === metric_key) ? [{ metric_key: key, label: row.label, format: row.format, rollup: row.rollup, cadence }] : [];
+          const row2 = brandRowFor(key);
+          return row2 && (!metric_key || key === metric_key) ? [{ metric_key: key, label: row2.label, format: row2.format, rollup: row2.rollup, cadence }] : [];
         });
         if (cadences.size) {
           const saved = await readAllPlanRows((from, to) => {
@@ -13847,7 +14129,24 @@ var get_metric_targets_default = defineTool103({
         return errorResult(e instanceof Error ? e.message : e.message ?? "Brand Awareness read failed");
       }
     }
-    const payload = { targets: [...targetRows ?? [], ...brandTargets], manual_inputs: manualRows ?? [], ...brandRows.length ? { brand_awareness_rows: brandRows } : {} };
+    const debtServiceTargets = [];
+    if (!metric_key || metric_key === DEBT_SERVICE_KEY) {
+      try {
+        const rows = await readAllPlanRows((from, to) => sb.from("insights_metric_targets").select(`company_id, ${COLUMNS}`).eq("scenario", "operating").like("metric_key", "plan:financials:%").order("period_month").order("id").range(from, to));
+        for (const companyId of new Set(rows.map((r) => r.company_id))) {
+          const own = rows.filter((r) => r.company_id === companyId);
+          for (const [month, cell] of debtServiceByMonth(own)) {
+            if (month_from && month < month_from || month_to && month > month_to) continue;
+            const key = cell.source === "override" ? DEBT_SERVICE_OVERRIDE_KEY : DEBT_SERVICE_KEY;
+            const origin = cell.source === "calculated" ? void 0 : own.find((r) => r.metric_key === key && r.period_month === month);
+            debtServiceTargets.push({ id: origin?.id ?? null, metric_key: DEBT_SERVICE_KEY, metric_label: financialsCellLabel("firm", "debt-service"), period_month: month, target_value: cell.value, notes: origin?.notes ?? null, updated_at: origin?.updated_at ?? null, source: cell.source, calculated_value: cell.calculated, override_value: cell.override });
+          }
+        }
+      } catch (e) {
+        return errorResult(e instanceof Error ? e.message : e.message ?? "Debt Service read failed");
+      }
+    }
+    const payload = { targets: [...targetRows ?? [], ...brandTargets, ...debtServiceTargets], manual_inputs: manualRows ?? [], ...brandRows.length ? { brand_awareness_rows: brandRows } : {} };
     return textResult(payload, payload);
   }
 });
@@ -14175,10 +14474,10 @@ function bucketSalesCallsByWeek(events, from, to) {
     if (!ev.start) continue;
     const d = new Date(ev.start);
     if (Number.isNaN(d.getTime()) || d < from || d > to) continue;
-    const row = weeks.get(iso(weekStartUtc(d)));
-    if (!row) continue;
-    row.count += 1;
-    if (ev.company) row.companies.push(ev.company);
+    const row2 = weeks.get(iso(weekStartUtc(d)));
+    if (!row2) continue;
+    row2.count += 1;
+    if (ev.company) row2.companies.push(ev.company);
   }
   return [...weeks.values()];
 }
@@ -14192,10 +14491,10 @@ function bucketSalesCallsByMonth(events, from, to) {
     if (!ev.start) continue;
     const d = new Date(ev.start);
     if (Number.isNaN(d.getTime()) || d < from || d > to) continue;
-    const row = months.get(key(d));
-    if (!row) continue;
-    row.count += 1;
-    if (ev.company) row.companies.push(ev.company);
+    const row2 = months.get(key(d));
+    if (!row2) continue;
+    row2.count += 1;
+    if (ev.company) row2.companies.push(ev.company);
   }
   return [...months.values()];
 }
@@ -14484,17 +14783,17 @@ function toHoursRpcEntries(items) {
     return { op: mode, deal_id: item2.deal_id, week_start_date: week, phase: item2.phase, hours: item2.hours };
   });
 }
-function rowOrNull(row) {
-  if (!row || typeof row !== "object") return null;
-  return row.id == null ? null : row;
+function rowOrNull(row2) {
+  if (!row2 || typeof row2 !== "object") return null;
+  return row2.id == null ? null : row2;
 }
 function splitMissingHours(deals, entries) {
   const byDeal = /* @__PURE__ */ new Map();
   for (const e of entries) {
-    const row = byDeal.get(e.deal_id) ?? { pre_signing: 0, post_signing: 0 };
-    if (e.phase === "post_signing") row.post_signing += Number(e.hours) || 0;
-    else row.pre_signing += Number(e.hours) || 0;
-    byDeal.set(e.deal_id, row);
+    const row2 = byDeal.get(e.deal_id) ?? { pre_signing: 0, post_signing: 0 };
+    if (e.phase === "post_signing") row2.post_signing += Number(e.hours) || 0;
+    else row2.pre_signing += Number(e.hours) || 0;
+    byDeal.set(e.deal_id, row2);
   }
   const eligible = deals.filter((d) => !isExcludedDealName2(d.company));
   return {
@@ -14641,8 +14940,8 @@ var get_deal_hours_default = defineTool109({
             for (let offset = 0; offset < 5e3; offset += 1e3) {
               const { data, error } = await sb.from("harvest_time_entries").select("harvest_id, spent_date, hours, billable, client_name, project_name, task_name, user_name, notes").eq("company_id", WORKSPACE_ID).eq("sync_run", state.active_run).ilike(column, `%${word}%`).order("harvest_id").range(offset, offset + 999);
               if (error) return errorResult(error.message);
-              for (const row of data ?? []) {
-                if (harvestNameMatches(deal.company, row.client_name, row.project_name)) found.set(row.harvest_id, row);
+              for (const row2 of data ?? []) {
+                if (harvestNameMatches(deal.company, row2.client_name, row2.project_name)) found.set(row2.harvest_id, row2);
               }
               if ((data ?? []).length < 1e3) break;
             }
@@ -18162,8 +18461,8 @@ function accountMovements(items, transfers, from, to) {
   }
   return out.sort((a, b) => a.date.localeCompare(b.date));
 }
-var cents = (n2) => Math.round(n2 * 100) / 100 || 0;
-var sum2 = (values) => cents(values.reduce((s2, v) => s2 + v, 0));
+var cents2 = (n2) => Math.round(n2 * 100) / 100 || 0;
+var sum2 = (values) => cents2(values.reduce((s2, v) => s2 + v, 0));
 var isTransfer = (m) => m.kind === "transfer_in" || m.kind === "transfer_out";
 function buildAccountBreakdown({
   bankAccounts,
@@ -18176,17 +18475,17 @@ function buildAccountBreakdown({
   const lastEnd = weeks.length ? weeks[weeks.length - 1].weekEnding : todayISO;
   const movements = accountMovements(items, transfers, addDays3(todayISO, 1), lastEnd).filter((m) => m.date > todayISO);
   const accounts = matchBankAccounts(bankAccounts);
-  const rows = accounts.map((row) => {
-    const mine = row.account ? movements.filter((m) => m.account === row.account) : [];
-    let running = row.balanceNow;
+  const rows = accounts.map((row2) => {
+    const mine = row2.account ? movements.filter((m) => m.account === row2.account) : [];
+    let running = row2.balanceNow;
     let previousEnd = todayISO;
     return {
-      ...row,
+      ...row2,
       weeks: weeks.map((week) => {
         const inWeek = mine.filter((m) => m.date > previousEnd && m.date <= week.weekEnding);
         previousEnd = week.weekEnding;
         const netChange = sum2(inWeek.map((m) => m.amount));
-        if (running !== null) running = cents(running + netChange);
+        if (running !== null) running = cents2(running + netChange);
         return {
           ...week,
           endingBalance: running,
@@ -18212,7 +18511,7 @@ function buildAccountBreakdown({
     rows,
     total,
     combinedEndingCash,
-    difference: combinedEndingCash.map((v, i) => v === null ? null : cents(total.endingBalances[i] - v)),
+    difference: combinedEndingCash.map((v, i) => v === null ? null : cents2(total.endingBalances[i] - v)),
     lastSyncedAt: synced[0] ?? null
   };
 }
@@ -18256,7 +18555,7 @@ async function fetchBankAccounts(client, companyId) {
 async function fetchAccountTransfers(client, companyId) {
   const { data, error } = await client.from("scheduled_account_transfers").select("id, company_id, from_account, to_account, amount, frequency_type, frequency_config, start_date, end_date, notes").eq("company_id", companyId).order("created_at", { ascending: true });
   if (error) throw new Error(error.message);
-  return (data ?? []).map((row) => ({ ...row, amount: Number(row.amount) }));
+  return (data ?? []).map((row2) => ({ ...row2, amount: Number(row2.amount) }));
 }
 
 // src/lib/mcp/tools/get-cashflow-metrics.ts
@@ -18288,11 +18587,11 @@ var get_cashflow_metrics_default = defineTool118({
     let weeksPast = weeks_past;
     if (weeksFuture === void 0 || weeksPast === void 0) {
       const { data: settings } = await sb.from("system_settings").select("key,value").in("key", ["cashflow.default_weeks_past", "cashflow.default_weeks_future"]);
-      for (const row of settings ?? []) {
-        const raw = row.value;
+      for (const row2 of settings ?? []) {
+        const raw = row2.value;
         const n2 = typeof raw === "number" ? raw : Number(raw);
         if (!Number.isFinite(n2)) continue;
-        const key = row.key;
+        const key = row2.key;
         if (key === "cashflow.default_weeks_future" && weeksFuture === void 0) weeksFuture = n2;
         if (key === "cashflow.default_weeks_past" && weeksPast === void 0) weeksPast = n2;
       }
@@ -18310,14 +18609,14 @@ var get_cashflow_metrics_default = defineTool118({
       if (r.error) return errorResult(r.error.message);
     }
     const overrides = {};
-    for (const row of overridesRes.data ?? []) {
-      const id = String(row.deal_entry_id);
+    for (const row2 of overridesRes.data ?? []) {
+      const id = String(row2.deal_entry_id);
       overrides[id] = {
         deal_entry_id: id,
-        excluded_dates: Array.isArray(row.excluded_dates) ? row.excluded_dates : [],
-        end_date: row.end_date ?? null,
-        override_date: row.override_date ?? null,
-        override_amount: row.override_amount == null ? null : Number(row.override_amount)
+        excluded_dates: Array.isArray(row2.excluded_dates) ? row2.excluded_dates : [],
+        end_date: row2.end_date ?? null,
+        override_date: row2.override_date ?? null,
+        override_amount: row2.override_amount == null ? null : Number(row2.override_amount)
       };
     }
     const deals = dealsRes.data ?? [];
@@ -18571,16 +18870,16 @@ var norm5 = (value) => String(value ?? "").trim().toLowerCase();
 function extractTotalBankAccounts(report) {
   const visit = (rows) => {
     if (!Array.isArray(rows)) return void 0;
-    for (const row of rows) {
-      if (!row || typeof row !== "object") continue;
-      const isBank = row.group === "BankAccounts" || norm5(row.Header?.ColData?.[0]?.value) === "bank accounts" || norm5(row.Summary?.ColData?.[0]?.value) === "total bank accounts";
+    for (const row2 of rows) {
+      if (!row2 || typeof row2 !== "object") continue;
+      const isBank = row2.group === "BankAccounts" || norm5(row2.Header?.ColData?.[0]?.value) === "bank accounts" || norm5(row2.Summary?.ColData?.[0]?.value) === "total bank accounts";
       if (isBank) {
-        const raw = row.Summary?.ColData?.[1]?.value;
+        const raw = row2.Summary?.ColData?.[1]?.value;
         if (raw == null || String(raw).trim() === "") return null;
         const amount = Number(String(raw).replace(/,/g, ""));
         return Number.isFinite(amount) ? amount : null;
       }
-      const nested = visit(row.Rows?.Row);
+      const nested = visit(row2.Rows?.Row);
       if (nested !== void 0) return nested;
     }
     return void 0;
@@ -18593,19 +18892,19 @@ function pickCashSources(rows, now, timeZone = CASH_TIME_ZONE) {
   const today = cashLocalDate(now, timeZone);
   const openMonth = today.slice(0, 7);
   const picked = /* @__PURE__ */ new Map();
-  for (const row of rows) {
-    if (!row.period_end || !row.synced_at) continue;
-    const synced = new Date(row.synced_at);
+  for (const row2 of rows) {
+    if (!row2.period_end || !row2.synced_at) continue;
+    const synced = new Date(row2.synced_at);
     if (Number.isNaN(synced.getTime())) continue;
     const syncedDay = cashLocalDate(synced, timeZone);
-    const month = row.period_end.slice(0, 7);
-    const key = `${row.realm_id}:${month}`;
+    const month = row2.period_end.slice(0, 7);
+    const key = `${row2.realm_id}:${month}`;
     if (month === openMonth) {
-      if (row.period_end > today || row.period_end > syncedDay) continue;
-    } else if (row.period_end !== cashMonthEnd(month) || syncedDay <= row.period_end) {
+      if (row2.period_end > today || row2.period_end > syncedDay) continue;
+    } else if (row2.period_end !== cashMonthEnd(month) || syncedDay <= row2.period_end) {
       continue;
     }
-    if (later(row, picked.get(key))) picked.set(key, row);
+    if (later(row2, picked.get(key))) picked.set(key, row2);
   }
   return picked;
 }
@@ -18683,7 +18982,7 @@ async function fetchCashBalanceSeries(sb, now = /* @__PURE__ */ new Date(), opti
   for (let i = 0; i < ids.length; i += 20) {
     const { data, error } = await sb.from("quickbooks_reports").select("id, report_data").in("id", ids.slice(i, i + 20));
     if (error) throw new Error(error.message);
-    for (const row of data ?? []) reportsById.set(row.id, row.report_data);
+    for (const row2 of data ?? []) reportsById.set(row2.id, row2.report_data);
   }
   return buildCashSeries(sources, reportsById, now, { startMonth });
 }
@@ -18852,7 +19151,7 @@ function perHour2(amount, hours) {
 }
 var num3 = (v) => typeof v === "number" && Number.isFinite(v) ? v : Number(v) || 0;
 function deriveSource(raw, tierByContact, tierByCompany) {
-  const row = {
+  const row2 = {
     ...raw,
     deals_added: num3(raw.deals_added),
     qualified: num3(raw.qualified),
@@ -18864,12 +19163,12 @@ function deriveSource(raw, tierByContact, tierByCompany) {
     bd_hours: num3(raw.bd_hours),
     meetings: num3(raw.meetings)
   };
-  const tier = row.type === "channel_partner" ? row.stage ? PARTNER_STAGE_LABELS[row.stage] ?? row.stage : null : (row.contact_id ? tierByContact.get(row.contact_id) : row.crm_company_id ? tierByCompany.get(row.crm_company_id) : void 0) ?? null;
+  const tier = row2.type === "channel_partner" ? row2.stage ? PARTNER_STAGE_LABELS[row2.stage] ?? row2.stage : null : (row2.contact_id ? tierByContact.get(row2.contact_id) : row2.crm_company_id ? tierByCompany.get(row2.crm_company_id) : void 0) ?? null;
   return {
-    ...row,
+    ...row2,
     tier_or_stage: tier,
-    revenue_per_bd_hour: perHour2(row.invoiced_revenue, row.bd_hours),
-    pipeline_per_bd_hour: perHour2(row.qualified_pipeline, row.bd_hours)
+    revenue_per_bd_hour: perHour2(row2.invoiced_revenue, row2.bd_hours),
+    pipeline_per_bd_hour: perHour2(row2.qualified_pipeline, row2.bd_hours)
   };
 }
 var emptyCell = () => ({ deals_added: 0, qualified: 0, signed: 0, invoiced_revenue: 0 });
@@ -18999,171 +19298,6 @@ var get_referral_partner_report_default = defineTool124({
 
 // src/lib/mcp/tools/get-master-plan.ts
 init_define_import_meta_env();
-
-// src/components/metrics/dashboards/plans/financialsPlan.ts
-init_define_import_meta_env();
-var FINANCIAL_SEGMENTS = [
-  { key: "consolidated", label: "Consolidated / Parent" },
-  { key: "finserv", label: "FinServ" },
-  { key: "debt", label: "Debt Services" },
-  { key: "tech", label: "Tech" }
-];
-var LIQUIDITY_CHART_LINK = { label: "Liquidity chart", status: "coming_soon", sourceMetricKey: null };
-function readLinkedSource(link, _ctx) {
-  if (!link.sourceMetricKey || link.status !== "live") return null;
-  return null;
-}
-var liveLink = (row) => row.linked?.status === "live" ? row.linked : void 0;
-var quarterRuleText = (rule) => rule === "last-month" ? "the last month of the quarter, not a sum" : "sum of the 3 months in the quarter";
-var linkedSourceLabel = (l) => `Linked: ${l.label}${l.status === "coming_soon" ? " (coming soon)" : ""}`;
-var FINANCIAL_ROWS = [
-  { key: "revenue", label: "Revenue", format: "currency" },
-  { key: "gross-margin", label: "Gross Margin", format: "currency" },
-  { key: "gross-margin-pct", label: "Gross Margin %", format: "percent" },
-  { key: "total-opex", label: "Total Operating Expenses", format: "currency" },
-  { key: "total-firm-expenses", label: "Total Firm Expenses (COGS+OP)", format: "currency" },
-  { key: "net-operating-income", label: "Net Operating Income", format: "currency" },
-  { key: "margin-pct", label: "Margin %", format: "percent" },
-  // Manual in every section (Consolidated is not a roll-up); quarters are the sum of their months.
-  { key: "cashflow-from-ops", label: "Cashflow from Ops", format: "currency", quarterly: "sum-months" },
-  // Entered monthly until the liquidity chart is connected; a quarter shows its last month.
-  { key: "ending-cash-balance", label: "Ending Cash Balance", format: "currency", quarterly: "last-month", linked: LIQUIDITY_CHART_LINK },
-  { key: "adjusted-free-cash-balance", label: "Adjusted Free Cash Balance", format: "currency", quarterly: "last-month", onlyIn: "consolidated" }
-];
-var FINANCIAL_FIRM_SECTION = { key: SHARED_FINANCIALS_SECTION, label: "OPEX & Partner Comp", note: "Same in all scenarios." };
-var FINANCIAL_FIRM_ROWS = [
-  { key: "opex-core", label: "OPEX: Core", format: "currency", quarterly: "sum-months" },
-  { key: "opex-discretionary", label: "OPEX: Discretionary", format: "currency", quarterly: "sum-months" },
-  { key: "debt-service", label: "Debt Service", format: "currency", quarterly: "sum-months" },
-  { key: "partner-comp", label: "Partner Comp", format: "currency", quarterly: "sum-months" }
-];
-function quarterMonths(period) {
-  const y = period.slice(0, 4);
-  const q = Number(period.slice(-1));
-  return [1, 2, 3].map((i) => `${y}-${String((q - 1) * 3 + i).padStart(2, "0")}`);
-}
-function deriveQuarterValue(rule, get, period) {
-  const months = quarterMonths(period);
-  if (rule === "last-month") {
-    const v = get(months[2]);
-    return v != null && Number.isFinite(v) ? v : null;
-  }
-  let total = 0;
-  let any = false;
-  for (const m of months) {
-    const v = get(m);
-    if (v != null && Number.isFinite(v)) {
-      total += v;
-      any = true;
-    }
-  }
-  return any ? total : null;
-}
-var FINANCIAL_TTM_ROWS = [
-  { key: "ttm-revenue-per-head", label: "TTM Revenue/Head", format: "currency" },
-  { key: "ttm-gross-profit-per-head", label: "TTM Gross Profit/Head", format: "currency" },
-  { key: "ttm-operating-profit-per-head", label: "TTM Operating Profit/Head", format: "currency" },
-  { key: "ttm-operating-cashflow-per-head", label: "TTM Operating Cashflow/Head", format: "currency" }
-];
-var FINANCIAL_TTM_SUM_ROWS = [
-  { key: "ttm-sum-revenue", label: "TTM Revenue", format: "currency", source: "revenue" },
-  { key: "ttm-sum-gross-margin", label: "TTM Gross Margin", format: "currency", source: "gross-margin" },
-  { key: "ttm-sum-total-opex", label: "TTM Operating Expenses", format: "currency", source: "total-opex" },
-  { key: "ttm-sum-total-expenses", label: "TTM Total Expenses", format: "currency", source: "total-firm-expenses" },
-  { key: "ttm-sum-net-operating-income", label: "TTM Net Operating Income", format: "currency", source: "net-operating-income" }
-];
-var TTM_SUM_START_YEAR = 2027;
-function trailingPeriods(period) {
-  const y = Number(period.slice(0, 4));
-  const q = /Q(\d)$/.exec(period);
-  if (q) return Array.from({ length: 4 }, (_, i) => {
-    const idx = y * 4 + Number(q[1]) - 1 - i;
-    return `${Math.floor(idx / 4)}-Q${idx % 4 + 1}`;
-  }).reverse();
-  const m = Number(period.slice(5, 7));
-  return Array.from({ length: 12 }, (_, i) => {
-    const idx = y * 12 + m - 1 - i;
-    return `${Math.floor(idx / 12)}-${String(idx % 12 + 1).padStart(2, "0")}`;
-  }).reverse();
-}
-function computeTtmSum(get, period) {
-  if (Number(period.slice(0, 4)) < TTM_SUM_START_YEAR) return null;
-  let total = 0;
-  let any = false;
-  for (const p of trailingPeriods(period)) {
-    const v = get(p);
-    if (v != null && Number.isFinite(v)) {
-      total += v;
-      any = true;
-    }
-  }
-  return any ? total : null;
-}
-var FINANCIAL_YTD_SUM_ROWS = [
-  { key: "ytd-sum-revenue", label: "YTD Revenue", format: "currency", source: "revenue" },
-  { key: "ytd-sum-gross-margin", label: "YTD Gross Margin", format: "currency", source: "gross-margin" },
-  { key: "ytd-sum-total-opex", label: "YTD Operating Expenses", format: "currency", source: "total-opex" },
-  { key: "ytd-sum-total-expenses", label: "YTD Total Expenses", format: "currency", source: "total-firm-expenses" },
-  { key: "ytd-sum-net-operating-income", label: "YTD Net Operating Income", format: "currency", source: "net-operating-income" },
-  { key: "ytd-sum-cashflow-from-ops", label: "YTD Cashflow from Ops", format: "currency", source: "cashflow-from-ops" }
-];
-var YTD_ROW_PREFIX = "ytd-sum-";
-var YTD_CALC_DESCRIPTION = "Year to date: sum of the source row's entered months from January of that year through the month (monthly) or through the quarter's last month (quarterly); resets each January; blank when no month in the window has a value";
-function yearToDateMonths(period) {
-  const y = period.slice(0, 4);
-  const q = /Q(\d)$/.exec(period);
-  const last = q ? Number(q[1]) * 3 : Number(period.slice(5, 7));
-  return Array.from({ length: last }, (_, i) => `${y}-${String(i + 1).padStart(2, "0")}`);
-}
-function computeYtdSum(get, period) {
-  let total = 0;
-  let any = false;
-  for (const m of yearToDateMonths(period)) {
-    const v = get(m);
-    if (v != null && Number.isFinite(v)) {
-      total += v;
-      any = true;
-    }
-  }
-  return any ? total : null;
-}
-var FINANCIAL_CALC_ROWS = [
-  ...FINANCIAL_TTM_SUM_ROWS.flatMap((t) => [
-    ...FINANCIAL_YTD_SUM_ROWS.filter((y) => y.source === t.source).map((y) => ({ ...y, calc: "ytd" })),
-    { ...t, calc: "ttm" }
-  ]),
-  ...FINANCIAL_YTD_SUM_ROWS.filter((y) => !FINANCIAL_TTM_SUM_ROWS.some((t) => t.source === y.source)).map((y) => ({ ...y, calc: "ytd" }))
-];
-function financialSections(part = "base") {
-  return part === "ttm" ? [...FINANCIAL_SEGMENTS] : [...FINANCIAL_SEGMENTS, FINANCIAL_FIRM_SECTION];
-}
-var financialSectionLabel = (key) => financialSections("base").find((s2) => s2.key === key)?.label;
-var financialCalcRowsFor = (segment) => segment === FINANCIAL_FIRM_SECTION.key ? [] : FINANCIAL_CALC_ROWS;
-function financialRowsFor(segment, part = "all") {
-  if (segment === FINANCIAL_FIRM_SECTION.key) return part === "ttm" ? [] : FINANCIAL_FIRM_ROWS;
-  const base = FINANCIAL_ROWS.filter((r) => !r.onlyIn || r.onlyIn === segment).map(
-    (r) => r.key === "total-firm-expenses" && segment !== "consolidated" ? { ...r, label: "Total Unit Expenses (COGS+OP)" } : r
-  );
-  const ttm = segment === "consolidated" ? [{ key: "ttm-avg-headcount", label: "TTM Avg Headcount", format: "number" }, ...FINANCIAL_TTM_ROWS] : FINANCIAL_TTM_ROWS;
-  return part === "base" ? base : part === "ttm" ? ttm : [...base, ...ttm];
-}
-function monthHeaderLabel(year, monthIndex) {
-  const m = new Date(year, monthIndex, 1).toLocaleDateString("en-US", { month: "short" });
-  return `${m}-${String(year % 100).padStart(2, "0")}`;
-}
-var FINANCIAL_YEARS = [2026, 2027, 2028];
-function financialMetricKey(segment, row) {
-  return `plan:financials:${segment}:${row}`;
-}
-function financialPeriods(year, mode) {
-  if (mode === "quarterly") return [1, 2, 3, 4].map((q) => ({ key: `${year}-Q${q}`, label: `Q${q} ${year}` }));
-  return Array.from({ length: 12 }, (_, i) => ({
-    key: `${year}-${String(i + 1).padStart(2, "0")}`,
-    label: monthHeaderLabel(year, i)
-  }));
-}
-
-// src/lib/mcp/tools/get-master-plan.ts
 import { defineTool as defineTool125 } from "npm:@lovable.dev/mcp-js@3.0.0";
 import { z as z131 } from "npm:zod@^3.23.0";
 
@@ -19523,7 +19657,20 @@ function masterPlanCatalog() {
     return { ...base, metric_keys: [metric_key], editable: true };
   };
   const sumRows = (seg) => financialCalcRowsFor(seg).map((r) => ({ key: r.key, label: r.label, format: r.format, metric_key: financialMetricKey(seg, r.key), metric_keys: [], linked_dashboards: [], editable: false, derived: true, source_metric_key: financialMetricKey(seg, r.source), calculation: r.calc === "ytd" ? YTD_CALC_DESCRIPTION : "Sum of trailing 12 months (monthly) or 4 quarters (quarterly) of the source row; 2027 onward" }));
-  const financials = { key: "financials", label: "Financials", sections: financialSections("base").map((s2) => ({ key: s2.key, label: s2.label, ...s2.note ? { note: s2.note, shared_across_scenarios: true } : {}, rows: [...financialRowsFor(s2.key, "base").map((r) => finRow(s2.key, r)), ...sumRows(s2.key)] })) };
+  const firmRow = (r) => {
+    const row2 = finRow(FINANCIAL_FIRM_SECTION.key, r);
+    if (row2.metric_key !== DEBT_SERVICE_KEY) return { ...row2, shared_across_scenarios: true };
+    return { ...row2, shared_across_scenarios: false, metric_keys: [DEBT_SERVICE_OVERRIDE_KEY], override_metric_key: DEBT_SERVICE_OVERRIDE_KEY, calculation: `Per plan. Each month shows the manual override if set, else ${DEBT_SERVICE_CALC_TEXT} when any Debt Schedule payment is entered that month, else the previously saved shared value. Writing sets the override for the requested scenario only; null removes it. Quarter = sum of the displayed months` };
+  };
+  const financialSectionsList = financialSections("base").map((s2) => s2.key === FINANCIAL_FIRM_SECTION.key ? { key: s2.key, label: s2.label, note: "OPEX: Core, OPEX: Discretionary and Partner Comp are the same in all scenarios; Debt Service is by plan.", rows: financialRowsFor(s2.key, "base").map(firmRow) } : { key: s2.key, label: s2.label, rows: [...financialRowsFor(s2.key, "base").map((r) => finRow(s2.key, r)), ...sumRows(s2.key)] });
+  const debtSection = { key: DEBT_SCHEDULE_SECTION.key, label: DEBT_SCHEDULE_SECTION.label, rows: DEBT_ROWS.map((r) => {
+    const metric_key = debtMetricKey(r.key);
+    const rule = debtQuarterRule(r);
+    const base = { key: r.key, label: r.label, format: "currency", metric_key, linked_dashboards: [], quarterly_rule: rule, group: DEBT_GROUPS.find((g) => g.rows.includes(r))?.label ?? "Totals" };
+    if (r.sumOf) return { ...base, metric_keys: [], editable: false, derived: true, calculation: `${debtCalcText(r)}, ignoring blanks; quarterly = ${quarterRuleText(rule)}` };
+    return { ...base, metric_keys: [metric_key], editable: true, calculation: `Entered monthly, separately per plan; quarterly = ${quarterRuleText(rule)}` };
+  }) };
+  const financials = { key: "financials", label: "Financials", sections: [...financialSectionsList, debtSection] };
   const kpiRows = FINANCIAL_SEGMENTS.map((s2) => ({ key: s2.key, label: s2.label, rows: financialRowsFor(s2.key, "ttm").map((r) => finRow(s2.key, r)) }));
   const sections = VISIBLE_ENTRIES.map(([dk, def]) => ({ key: dk, label: ENTITY_TAB_LABELS[dk] ?? def.label, rows: def.widgets.flatMap((w) => {
     const linked = VISIBLE_ENTRIES.filter(([, d]) => d.widgets.some((x) => x.key === w.key));
@@ -19539,23 +19686,25 @@ function masterPlanCatalog() {
 function normalizeTargetUpdates(updates, scenario = DEFAULT_PLAN_SCENARIO) {
   const rows = masterPlanCatalog().flatMap((t) => t.sections.flatMap((s2) => s2.rows));
   const byKey = new Map(rows.map((r) => [r.metric_key, r]));
+  byKey.set(DEBT_SERVICE_OVERRIDE_KEY, byKey.get(DEBT_SERVICE_KEY));
   const result = /* @__PURE__ */ new Map();
   for (const u of updates) {
     planPeriod.parse(u.period);
-    const row = byKey.get(u.metric_key);
-    if (!row) throw new Error(`Unknown Master Plan metric: ${u.metric_key}`);
-    if (row.linked_source) throw new Error(`${u.metric_key} is a linked read-only row (${row.linked_source.label}) and cannot be written`);
-    if (!row.editable) throw new Error(`${u.metric_key} is a calculated row and cannot be written`);
+    const row2 = byKey.get(u.metric_key);
+    if (!row2) throw new Error(`Unknown Master Plan metric: ${u.metric_key}`);
+    if (row2.linked_source) throw new Error(`${u.metric_key} is a linked read-only row (${row2.linked_source.label}) and cannot be written`);
+    if (!row2.editable) throw new Error(`${u.metric_key} is a calculated row and cannot be written`);
+    if (u.value != null && u.value < 0 && isNonNegativePlanKey(row2.metric_key)) throw new Error(`${u.metric_key}: ${NON_NEGATIVE_MESSAGE}`);
     const brandRow = brandRowFor(u.metric_key);
     if (brandRow && u.value != null) {
       const problem = brandValueError(brandRow, u.value);
       if (problem) throw new Error(`${u.metric_key}: ${problem}`);
     }
     if (!brandRow && !["monthly", "quarterly"].includes(periodCadence(u.period) ?? "")) throw new Error(`${u.metric_key}: half-year and year periods apply only to Brand Awareness rows`);
-    if (scenario !== DEFAULT_PLAN_SCENARIO && !isScenarioMetricKey(row.metric_key) && !isSharedAcrossScenarios(row.metric_key)) throw new Error(`${u.metric_key} is on a single-plan tab: Reach applies only to Financials and Sales Dashboard rows`);
-    if (row.metric_key === "plan:consolidated-debt-pipeline:sales-calls" && u.value != null && !Number.isInteger(u.value)) throw new Error("Sales calls must be a whole number");
-    if (row.quarterly_rule && u.period.includes("Q")) throw new Error(`${u.metric_key} is entered monthly; its quarterly value is calculated: ${quarterRuleText(row.quarterly_rule)}`);
-    for (const key of row.metric_keys) {
+    if (scenario !== DEFAULT_PLAN_SCENARIO && !isScenarioMetricKey(row2.metric_key) && !isSharedAcrossScenarios(row2.metric_key)) throw new Error(`${u.metric_key} is on a single-plan tab: Reach applies only to Financials and Sales Dashboard rows`);
+    if (row2.metric_key === "plan:consolidated-debt-pipeline:sales-calls" && u.value != null && !Number.isInteger(u.value)) throw new Error("Sales calls must be a whole number");
+    if (row2.quarterly_rule && u.period.includes("Q")) throw new Error(`${u.metric_key} is entered monthly; its quarterly value is calculated: ${quarterRuleText(row2.quarterly_rule)}`);
+    for (const key of row2.metric_keys) {
       if (scenario !== DEFAULT_PLAN_SCENARIO && !isScenarioMetricKey(key) && !isSharedAcrossScenarios(key)) continue;
       const id = `${key}|${u.period}`;
       const prev = result.get(id);
@@ -19563,7 +19712,7 @@ function normalizeTargetUpdates(updates, scenario = DEFAULT_PLAN_SCENARIO) {
       const tab = VISIBLE_ENTRIES.find(([k]) => key.startsWith(`plan:${k}:`));
       const label = brandRow ? `${BRAND_TAB_LABEL} \xB7 ${brandRow.label}` : tab ? `${tab[1].label} \xB7 ${tab[1].widgets.find((w) => key === buildPlanMetricKey(tab[0], w.key))?.label}` : (() => {
         const [, , segment, metric] = key.split(":");
-        return `Financials \xB7 ${financialSectionLabel(segment)} \xB7 ${financialRowsFor(segment).find((r) => r.key === metric)?.label}`;
+        return financialsCellLabel(segment, metric);
       })();
       result.set(id, { metric_key: key, metric_label: label, period: u.period, value: u.value });
     }
@@ -19593,10 +19742,22 @@ function buildMasterPlan(targets, headcount, year, periodType, tab, scenario = D
   const basicTypes = periodType === "both" ? ["monthly", "quarterly"] : periodType === "monthly" || periodType === "quarterly" ? [periodType] : [];
   const periods = years.flatMap((y) => basicTypes.flatMap((m) => financialPeriods(y, m).map((p) => ({ ...p, period_type: m }))));
   const saved = new Map(targets.filter((t) => (t.scenario ?? DEFAULT_PLAN_SCENARIO) === scenarioForMetricKey(t.metric_key, scenario)).map((t) => [`${t.metric_key}|${t.period_month}`, t]));
+  const stored = (key, month) => saved.get(`${key}|${month}`);
+  const debtGet = (rowKey, month) => stored(debtMetricKey(rowKey), month)?.target_value;
+  const debtService = (month) => resolveDebtService(stored(DEBT_SERVICE_OVERRIDE_KEY, month)?.target_value, calculatedDebtService(month, debtGet), stored(DEBT_SERVICE_KEY, month)?.target_value);
   const tabs = masterPlanCatalog().filter((t) => t.key !== BRAND_TAB).map((t) => ({ ...t, has_scenarios: SCENARIO_TAB_KEYS.includes(t.key), scenario: SCENARIO_TAB_KEYS.includes(t.key) ? scenario : DEFAULT_PLAN_SCENARIO, columns: periods, sections: t.sections.map((s2) => ({ ...s2, rows: s2.rows.map((r) => ({ ...r, cells: periods.map((p) => {
     const monthly2 = (key) => (k) => key ? saved.get(`${key}|${k}`)?.target_value ?? null : null;
     const quarter = p.period_type === "quarterly";
     const linkedMonth = (k) => readLinkedSource(LIQUIDITY_CHART_LINK, { scenario, segment: s2.key, period: k });
+    if (s2.key === DEBT_SCHEDULE_SECTION.key && r.derived) return { period: p.key, value: debtPeriodValue(r.key, p.key, debtGet), updated_at: null, editable: false, derived: true, linked_value_conflict: false, stored_values: [] };
+    if (r.metric_key === DEBT_SERVICE_KEY) {
+      if (quarter) return { period: p.key, value: deriveQuarterValue("sum-months", (m) => debtService(m).value, p.key), updated_at: null, editable: false, derived: true, linked_value_conflict: false, stored_values: [] };
+      const shown = debtService(p.key);
+      const override = stored(DEBT_SERVICE_OVERRIDE_KEY, p.key);
+      const shared = stored(DEBT_SERVICE_KEY, p.key);
+      const from = shown.source === "override" ? override : shown.source === "saved" ? shared : void 0;
+      return { period: p.key, value: shown.value, source: shown.source, calculated_value: shown.calculated, override_value: shown.override, updated_at: from?.updated_at ?? null, editable: true, derived: shown.source === "calculated", linked_value_conflict: false, stored_values: [shared, override].filter((v) => Boolean(v)).map((v) => ({ metric_key: v.metric_key, value: v.target_value })) };
+    }
     if (r.linked_source) return { period: p.key, value: quarter ? deriveQuarterValue(r.quarterly_rule ?? "last-month", linkedMonth, p.key) : linkedMonth(p.key), updated_at: null, editable: false, derived: true, linked: true, linked_value_conflict: false, stored_values: [] };
     if (r.quarterly_rule && quarter) return { period: p.key, value: deriveQuarterValue(r.quarterly_rule, monthly2(r.metric_key), p.key), updated_at: null, editable: false, derived: true, linked_value_conflict: false, stored_values: [] };
     if (r.derived && r.key.startsWith(YTD_ROW_PREFIX)) return { period: p.key, value: computeYtdSum(monthly2(r.source_metric_key), p.key), updated_at: null, editable: false, derived: true, linked_value_conflict: false, stored_values: [] };
@@ -19642,7 +19803,7 @@ function buildMasterPlan(targets, headcount, year, periodType, tab, scenario = D
 var get_master_plan_default = defineTool125({
   name: "get_master_plan",
   title: "Read the complete Master Plan spreadsheet",
-  description: 'Rows with unit="months" (Debt Advisory Conversion Timing) hold month values. Read saved Financials, KPIs & Metrics, Sales Dashboard, Sales & BD ROI and Headcount cells, exact row titles, linked metric keys, formats, monthly and quarterly columns. Row titles are code-defined and read-only; quarterly headcount and totals are derived. Financials Cashflow from Ops is entered monthly (quarter = sum of its months); Ending Cash Balance (every unit section, plan:financials:<section>:ending-cash-balance) is entered monthly until the Liquidity chart is connected, and Consolidated / Parent also has Adjusted Free Cash Balance (plan:financials:consolidated:adjusted-free-cash-balance) directly under it; for both, quarter = last month (not a sum) and there are no YTD or TTM rows. Financials ends with one firm-level section, OPEX & Partner Comp (section key firm, shared_across_scenarios true; metric keys plan:financials:firm:opex-core, plan:financials:firm:opex-discretionary, plan:financials:firm:debt-service, plan:financials:firm:partner-comp): one set of values stored once for the firm and returned identically for every scenario, entered monthly, quarter = sum of its months, no YTD or TTM rows, not part of any unit section and not rolled into any other row. Sales Dashboard Debt Advisory includes Channel Revenue (net of partner share) (plan:consolidated-debt-pipeline:channel-revenue) under Fee Revenue, entered like the other revenue rows, with a calculated YTD row. Sales Dashboard includes Sales calls (plan:consolidated-debt-pipeline:sales-calls), a whole-number monthly count with read-only quarterly sums and no YTD or TTM companion. Financials and Sales Dashboard hold two separate plans: pass scenario = operating (default) or reach; the response returns scenario, and each tab reports has_scenarios and the scenario it shows. KPIs & Metrics, Headcount and Sales & BD ROI are a single plan and ignore scenario. Former Conservative figures are now Operating; Reach remains separate; derived rows (TTM sums, YTD sums, quarterly Cashflow from Ops) are calculated within the requested scenario only. YTD rows (key ytd-sum-<source row key>; Financials: revenue, gross margin, operating expenses, total expenses, net operating income, cashflow from ops in every section; Sales Dashboard: the Debt Advisory flow rows and FinServ New Clients) are read-only and never stored: editable false, derived true, with source_metric_key and calculation; each cell sums the entered months of the source row from January of that year through that month or through the last month of the quarter, and is null when none are entered. Brand Awareness (tab brand-awareness, metric keys plan:brand-awareness:<row-key>) is a single plan: each row has an editable cadence (monthly, quarterly, semiannual or annual) and a fixed rollup (sum, last-value or none). Its columns are monthly, quarterly (YYYY-Qn), semiannual (YYYY-Hn) and annual (YYYY) periods; only periods matching the cadence are editable, shorter periods and rows without a rollup have applicable false and value null (shown as a dash, never 0), and longer periods are calculated. Scores, rates and follower counts are never summed or averaged. 5th Line workspace only; unsaved browser drafts are not available.',
+  description: 'Rows with unit="months" (Debt Advisory Conversion Timing) hold month values. Read saved Financials, KPIs & Metrics, Sales Dashboard, Sales & BD ROI and Headcount cells, exact row titles, linked metric keys, formats, monthly and quarterly columns. Row titles are code-defined and read-only; quarterly headcount and totals are derived. Financials Cashflow from Ops is entered monthly (quarter = sum of its months); Ending Cash Balance (every unit section, plan:financials:<section>:ending-cash-balance) is entered monthly until the Liquidity chart is connected, and Consolidated / Parent also has Adjusted Free Cash Balance (plan:financials:consolidated:adjusted-free-cash-balance) directly under it; for both, quarter = last month (not a sum) and there are no YTD or TTM rows. Below the unit sections, Financials has the firm-level section OPEX & Partner Comp (section key firm; metric keys plan:financials:firm:opex-core, plan:financials:firm:opex-discretionary, plan:financials:firm:debt-service, plan:financials:firm:partner-comp): entered monthly, quarter = sum of its months, no YTD or TTM rows, not part of any unit section and not rolled into any other row. OPEX: Core, OPEX: Discretionary and Partner Comp hold one value returned identically for every scenario (row shared_across_scenarios true). Debt Service is calculated per scenario: each monthly cell returns the displayed value with source = override (manual override for that scenario), calculated (Total Debt Payments minus Credit Cards Expense Payments, when any Debt Schedule payment is entered that month) or saved (the previously saved shared value), plus calculated_value and override_value; its quarter is the sum of the displayed months. Financials ends with the firm-level Debt Schedule section (section key debt-schedule, metric keys plan:financials:debt-schedule:<row-key>), stored separately for Operating and Reach with no fallback between them: balance and payments rows entered monthly, calculated read-only totals for Credit Cards payments, Employee Backpay, total-debt-balance and total-debt-payments (blank inputs ignored); quarterly cells are read-only (balances = last month, payments = sum of entered months); no YTD or TTM rows. Sales Dashboard Debt Advisory includes Channel Revenue (net of partner share) (plan:consolidated-debt-pipeline:channel-revenue) under Fee Revenue, entered like the other revenue rows, with a calculated YTD row. Sales Dashboard includes Sales calls (plan:consolidated-debt-pipeline:sales-calls), a whole-number monthly count with read-only quarterly sums and no YTD or TTM companion. Financials and Sales Dashboard hold two separate plans: pass scenario = operating (default) or reach; the response returns scenario, and each tab reports has_scenarios and the scenario it shows. KPIs & Metrics, Headcount and Sales & BD ROI are a single plan and ignore scenario. Former Conservative figures are now Operating; Reach remains separate; derived rows (TTM sums, YTD sums, quarterly Cashflow from Ops, Debt Schedule totals) are calculated within the requested scenario only. YTD rows (key ytd-sum-<source row key>; Financials: revenue, gross margin, operating expenses, total expenses, net operating income, cashflow from ops in every section; Sales Dashboard: the Debt Advisory flow rows and FinServ New Clients) are read-only and never stored: editable false, derived true, with source_metric_key and calculation; each cell sums the entered months of the source row from January of that year through that month or through the last month of the quarter, and is null when none are entered. Brand Awareness (tab brand-awareness, metric keys plan:brand-awareness:<row-key>) is a single plan: each row has an editable cadence (monthly, quarterly, semiannual or annual) and a fixed rollup (sum, last-value or none). Its columns are monthly, quarterly (YYYY-Qn), semiannual (YYYY-Hn) and annual (YYYY) periods; only periods matching the cadence are editable, shorter periods and rows without a rollup have applicable false and value null (shown as a dash, never 0), and longer periods are calculated. Scores, rates and follower counts are never summed or averaged. 5th Line workspace only; unsaved browser drafts are not available.',
   inputSchema: { tab: z131.string().max(80).optional().describe("Omit or all for every tab; financials, kpis (entity-metrics), headcount, sales-dashboard, sales-bd-roi, brand-awareness."), year: z131.number().int().refine((y) => FINANCIAL_YEARS.includes(y), `Year must be one of ${FINANCIAL_YEARS.join(", ")}`).optional(), period_type: z131.enum(PLAN_PERIOD_TYPES).default("both").describe("both returns monthly and quarterly, plus semiannual and annual on brand-awareness. semiannual and annual apply only to brand-awareness."), scenario: z131.enum(PLAN_SCENARIO_KEYS).default(DEFAULT_PLAN_SCENARIO).describe("Plan scenario for the Financials and Sales Dashboard tabs: operating (default) or reach. Other tabs ignore it.") },
   annotations: { readOnlyHint: true, idempotentHint: true, openWorldHint: false },
   handler: async ({ tab, year, period_type, scenario }, ctx) => {
@@ -19652,13 +19813,13 @@ var get_master_plan_default = defineTool125({
       const sb = supabaseForUser(ctx);
       await assertMasterPlanAccess(sb);
       const targets = [];
-      for (let offset = 0; offset < 1e4; offset += 500) {
+      for (let offset = 0; offset < 3e4; offset += 500) {
         const query = sb.from("insights_metric_targets").select("metric_key,period_month,target_value,updated_at,scenario").eq("company_id", HEADCOUNT_COMPANY_ID).in("scenario", Array.from(/* @__PURE__ */ new Set([DEFAULT_PLAN_SCENARIO, scenario]))).like("metric_key", "plan:%").gte("period_month", String(year ?? 2026)).lt("period_month", `${year ? year + 1 : 2029}-01`).order("metric_key").order("period_month").order("scenario").range(offset, offset + 499);
         const { data, error: error2 } = await query;
         if (error2) throw new Error(error2.message);
         targets.push(...data ?? []);
         if ((data?.length ?? 0) < 500) break;
-        if (offset === 9500) throw new Error("Master Plan read exceeded its bounded page limit");
+        if (offset === 29500) throw new Error("Master Plan read exceeded its bounded page limit");
       }
       const { data: hc, error } = await sb.from("monthly_entity_headcount").select("realm_id,month,headcount").eq("company_id", HEADCOUNT_COMPANY_ID).gte("month", `${year ?? 2026}-01-01`).lt("month", `${year ? year + 1 : 2029}-01-01`);
       if (error) throw new Error(error.message);
@@ -19683,7 +19844,7 @@ import { z as z132 } from "npm:zod@^3.23.0";
 var upsert_master_plan_targets_default = defineTool126({
   name: "upsert_master_plan_targets",
   title: "Update Master Plan Financials and metric cells",
-  description: "Preview or save up to 500 Financials/KPI monthly or quarterly cells. Discover exact metric_key values with get_master_plan. Sales Dashboard Sales calls (plan:consolidated-debt-pipeline:sales-calls) accepts whole-number monthly entries only, separately per scenario; quarterly sums are read-only. Linked KPI rows update together as in the UI; null clears a cell. Percent values are percentage points (82 = 82%). Dry run defaults true; saving requires confirm=true after explicit approval. Persistent per-cell audit, atomic batch, 5th Line editors only. Cashflow from Ops is monthly only (its quarters are the sum of their months); Ending Cash Balance (every unit section) and Consolidated Adjusted Free Cash Balance (plan:financials:consolidated:adjusted-free-cash-balance) are monthly only (a quarter shows its last month). Sales Dashboard Channel Revenue (net of partner share) is plan:consolidated-debt-pipeline:channel-revenue. The firm-level OPEX & Partner Comp rows (plan:financials:firm:opex-core, plan:financials:firm:opex-discretionary, plan:financials:firm:debt-service, plan:financials:firm:partner-comp) are monthly only and are not scenario-specific: a write under any scenario updates the one shared value that every scenario shows, and the audit record notes the scenario it was written from. Scenarios: pass scenario = operating (default) or reach to write that plan; reach is accepted only for Financials and Sales Dashboard rows and is rejected for KPIs & Metrics (per-head TTM rows) and Sales & BD ROI. One call writes one scenario; the result and the audit record name it. Calculated rows (ttm-sum-* and ytd-sum-* keys) are rejected. Brand Awareness rows (plan:brand-awareness:<row-key>) are a single plan (scenario operating only). Periods are YYYY-MM, YYYY-Qn, YYYY-Hn or YYYY and a value is accepted only in a period matching the row's cadence (read it with get_master_plan); null clears any period. Percent rows are at most 100, Market Awareness Score allows 2 decimals, no negatives. To change a row's cadence pass cadence_changes [{metric_key, cadence}]; they apply before the values in the same atomic batch, are audited, and never delete or convert saved values. Does not rename rows or write derived Headcount.",
+  description: "Preview or save up to 500 Financials/KPI monthly or quarterly cells. Discover exact metric_key values with get_master_plan. Sales Dashboard Sales calls (plan:consolidated-debt-pipeline:sales-calls) accepts whole-number monthly entries only, separately per scenario; quarterly sums are read-only. Linked KPI rows update together as in the UI; null clears a cell. Percent values are percentage points (82 = 82%). Dry run defaults true; saving requires confirm=true after explicit approval. Persistent per-cell audit, atomic batch, 5th Line editors only. Cashflow from Ops is monthly only (its quarters are the sum of their months); Ending Cash Balance (every unit section) and Consolidated Adjusted Free Cash Balance (plan:financials:consolidated:adjusted-free-cash-balance) are monthly only (a quarter shows its last month). Sales Dashboard Channel Revenue (net of partner share) is plan:consolidated-debt-pipeline:channel-revenue. The firm-level OPEX & Partner Comp rows are monthly only. plan:financials:firm:opex-core, plan:financials:firm:opex-discretionary and plan:financials:firm:partner-comp are not scenario-specific: a write under any scenario updates the one shared value that every scenario shows, and the audit record notes the scenario it was written from. Debt Service (plan:financials:firm:debt-service) is by plan: a write sets the manual override for the requested scenario only (stored and audited as plan:financials:firm:debt-service-override), null removes the override so the calculated or previously saved value shows again, 0 is a valid override, and the previously saved shared value is never changed. Debt Schedule entry rows (plan:financials:debt-schedule:<row-key>) are monthly only and separate per scenario; payments and balances are zero or positive and are both entered. Calculated Debt Schedule rows (credit-cards-payments, employee-backpay-balance, employee-backpay-payments, total-debt-balance, total-debt-payments) are rejected. Scenarios: pass scenario = operating (default) or reach to write that plan; reach is accepted only for Financials and Sales Dashboard rows and is rejected for KPIs & Metrics (per-head TTM rows) and Sales & BD ROI. One call writes one scenario; the result and the audit record name it. Calculated rows (ttm-sum-* and ytd-sum-* keys) are rejected. Brand Awareness rows (plan:brand-awareness:<row-key>) are a single plan (scenario operating only). Periods are YYYY-MM, YYYY-Qn, YYYY-Hn or YYYY and a value is accepted only in a period matching the row's cadence (read it with get_master_plan); null clears any period. Percent rows are at most 100, Market Awareness Score allows 2 decimals, no negatives. To change a row's cadence pass cadence_changes [{metric_key, cadence}]; they apply before the values in the same atomic batch, are audited, and never delete or convert saved values. Does not rename rows or write derived Headcount.",
   inputSchema: { updates: z132.array(z132.object({ metric_key: z132.string().max(160), period: planPeriod, value: z132.number().finite().nullable() }).strict()).min(1).max(500).optional(), cadence_changes: z132.array(z132.object({ metric_key: z132.string().max(160), cadence: z132.enum(CADENCES) }).strict()).min(1).max(20).optional().describe("Brand Awareness rows only: monthly, quarterly, semiannual or annual."), dry_run: z132.boolean().default(true), confirm: z132.boolean().default(false), change_reason: z132.string().trim().min(1).max(1e3).optional(), scenario: z132.enum(PLAN_SCENARIO_KEYS).default(DEFAULT_PLAN_SCENARIO).describe("Plan scenario to write: operating (default) or reach. Reach only for Financials and Sales Dashboard rows.") },
   annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false },
   handler: async ({ updates = [], cadence_changes = [], dry_run, confirm, change_reason, scenario }, ctx) => {
@@ -20526,7 +20687,7 @@ async function runCrmNote(kind, id, input, ctx) {
     if (error2) return errorResult(error2.message);
     if (existing) return textResult({ note: existing, duplicate: true }, { note_id: existing.id, duplicate: true });
   }
-  const row = {
+  const row2 = {
     [fk]: id,
     activity_type: "note",
     subject: input.subject ?? null,
@@ -20537,7 +20698,7 @@ async function runCrmNote(kind, id, input, ctx) {
     source: "mcp",
     metadata: { ...input.idempotency_key ? { mcp_idempotency_key: input.idempotency_key } : {}, ...input.source ? { provenance: input.source } : {} }
   };
-  const { data, error } = await sb.from(table).insert(row).select("*").maybeSingle();
+  const { data, error } = await sb.from(table).insert(row2).select("*").maybeSingle();
   if (error) {
     if (error.code === "23505" && input.idempotency_key) {
       const { data: again } = await sb.from(table).select("*").eq(fk, id).eq("metadata->>mcp_idempotency_key", input.idempotency_key).maybeSingle();
@@ -20871,8 +21032,8 @@ var get_channel_partner_default = defineTool152({
       const { data, error } = await q.maybeSingle();
       if (error) return errorResult(error.message);
       if (!data) return errorResult("Channel partner not found (or not visible to you).");
-      const row = data;
-      const [[partner], related] = await Promise.all([hydratePartners(sb, [row], true), loadPartnerRelated(sb, row)]);
+      const row2 = data;
+      const [[partner], related] = await Promise.all([hydratePartners(sb, [row2], true), loadPartnerRelated(sb, row2)]);
       const deals = await withStageLabels(sb, related.deals);
       return textResult({ partner: { ...partner, contacts: related.contacts, contact_count: related.contact_count, missing_primary_contact: related.missing_primary_contact, open_tasks: related.open_tasks, deals } }, { partner_id: partner.id });
     } catch (e) {
@@ -20998,12 +21159,12 @@ var update_channel_partner_default = defineTool155({
         upd.owner_user_id = owner_user_id;
         diff.owner_user_id = { old: b.owner_user_id, new: owner_user_id };
       }
-      let row = b;
+      let row2 = b;
       if (Object.keys(upd).length) {
         const { data, error } = await sb.from("channel_partners").update({ ...upd, updated_at: (/* @__PURE__ */ new Date()).toISOString() }).eq("id", partner_id).select(PARTNER_SELECT).maybeSingle();
         if (error) return errorResult(error.message);
         if (!data) return errorResult("Update denied by existing permissions.");
-        row = data;
+        row2 = data;
       }
       if (status_note !== void 0) {
         const [cur] = await hydratePartners(sb, [b], false);
@@ -21013,7 +21174,7 @@ var update_channel_partner_default = defineTool155({
           diff.status_note = { old: cur.status_note, new: status_note };
         }
       }
-      const [partner] = await hydratePartners(sb, [row], true);
+      const [partner] = await hydratePartners(sb, [row2], true);
       return textResult({ partner, diff }, { partner_id });
     } catch (e) {
       return errorResult(e instanceof Error ? e.message : String(e));
@@ -21203,11 +21364,11 @@ async function resolveAttachmentTarget(sb, userId, type, id) {
   const { data, error } = await sb.from(cfg.lookup).select(select).eq("id", id).maybeSingle();
   if (error) throw new Error(error.message);
   if (!data) throw new Error(`${type} ${id} not found (or not visible to you).`);
-  const row = data;
-  const name = String(row.name ?? row.company ?? row.full_name ?? id);
-  if (type === "lender" && !row.company_id) throw new Error("This funding source has no workspace, so attachments cannot be stored for it.");
+  const row2 = data;
+  const name = String(row2.name ?? row2.company ?? row2.full_name ?? id);
+  if (type === "lender" && !row2.company_id) throw new Error("This funding source has no workspace, so attachments cannot be stored for it.");
   const folder = type === "lender" ? `${userId}/${name}` : `${userId}/${id}`;
-  return { type, id, name, companyId: row.company_id ?? row.org_company_id ?? null, bucket: cfg.bucket, folder };
+  return { type, id, name, companyId: row2.company_id ?? row2.org_company_id ?? null, bucket: cfg.bucket, folder };
 }
 function storedFileName(fileName) {
   const ext = (fileName.split(".").pop() || "bin").replace(/[^a-z0-9]/gi, "") || "bin";
@@ -21245,12 +21406,12 @@ async function createAttachmentRow(sb, userId, target, file) {
     return JSON.parse(res.content[0].text).record;
   }
   const cfg = CONFIG[target.type];
-  const row = { [cfg.fk]: target.id, user_id: userId, name: file.name, file_path: file.path, content_type: file.contentType, size_bytes: file.size, category: file.category };
+  const row2 = { [cfg.fk]: target.id, user_id: userId, name: file.name, file_path: file.path, content_type: file.contentType, size_bytes: file.size, category: file.category };
   if (target.type === "deal") {
-    row.source = file.origin === "gmail" ? "email_attachment" : file.origin === "google_drive" || file.origin === "mcp_upload" ? "single_upload" : file.origin;
-    row.category = ["materials", "financials", "agreements", "other"].includes(file.category) ? file.category : "other";
+    row2.source = file.origin === "gmail" ? "email_attachment" : file.origin === "google_drive" || file.origin === "mcp_upload" ? "single_upload" : file.origin;
+    row2.category = ["materials", "financials", "agreements", "other"].includes(file.category) ? file.category : "other";
   }
-  const { data, error } = await sb.from(cfg.table).insert(row).select("*").maybeSingle();
+  const { data, error } = await sb.from(cfg.table).insert(row2).select("*").maybeSingle();
   if (error) throw new Error(error.message);
   if (!data) throw new Error("Attachment row was not created (permission denied).");
   return data;
@@ -21270,8 +21431,8 @@ async function storeAttachmentBytes(sb, userId, target, fileName, bytes, categor
   const { error: upErr } = await sb.storage.from(target.bucket).upload(path, bytes, { contentType });
   if (upErr) throw new Error(`Storage upload failed: ${upErr.message}`);
   try {
-    const row = await createAttachmentRow(sb, userId, target, { name: fileName, path, size: bytes.byteLength, contentType, category, source, changeReason, origin });
-    return { skipped: false, attachment: row };
+    const row2 = await createAttachmentRow(sb, userId, target, { name: fileName, path, size: bytes.byteLength, contentType, category, source, changeReason, origin });
+    return { skipped: false, attachment: row2 };
   } catch (e) {
     await sb.storage.from(target.bucket).remove([path]);
     throw e;
@@ -21368,17 +21529,17 @@ var complete_attachment_upload_default = defineTool159({
         await sb.storage.from(target.bucket).remove([tok.p]);
         return textResult({ skipped: true, reason: "A file with the same name and size is already attached to this record.", existing_attachment: dup }, { skipped: true });
       }
-      const row = await createAttachmentRow(sb, userId, target, { name: tok.n, path: tok.p, size: tok.s, contentType, category: tok.c, source, changeReason: change_reason, origin: "mcp_upload" });
+      const row2 = await createAttachmentRow(sb, userId, target, { name: tok.n, path: tok.p, size: tok.s, contentType, category: tok.c, source, changeReason: change_reason, origin: "mcp_upload" });
       const fileName = tok.p.split("/").pop();
       const { data: listed, error: lErr } = await sb.storage.from(target.bucket).list(target.folder, { search: fileName, limit: 5 });
       const obj = (listed ?? []).find((o) => o.name === fileName);
       const actual = Number(obj?.metadata?.size ?? NaN);
       if (lErr || !obj || actual !== tok.s) {
-        await deleteAttachmentRow(sb, target, String(row.id));
+        await deleteAttachmentRow(sb, target, String(row2.id));
         if (obj) await sb.storage.from(target.bucket).remove([tok.p]);
         return errorResult(!obj ? "The file was not found in storage. PUT the bytes to upload_url first, then call this again." : `Uploaded size ${actual} does not match declared size ${tok.s}; nothing was attached.`);
       }
-      return textResult({ skipped: false, attachment: row }, { attachment_id: String(row.id) });
+      return textResult({ skipped: false, attachment: row2 }, { attachment_id: String(row2.id) });
     } catch (e) {
       return errorResult(e instanceof Error ? e.message : String(e));
     }
@@ -21677,7 +21838,7 @@ var projectRef = "tgkksvazruzbghssnxde";
 var mcp_default = defineMcp({
   name: "naitive",
   title: "naitive",
-  version: "0.15.0",
+  version: "0.16.0",
   instructions: "Referrals and partners: get_referral_partner_report returns the Sales & BD Referrals & Partners numbers (firm view by year and one row per referrer or channel partner firm, period_months 12 or 24). A deal is referral-credited when counted_as_referral is true, or when it is null and Sourced Via is Referral or Channel Partner; read it on list_deals / get_deal (referral_credit) and set it with update_deal counted_as_referral. Invoiced revenue comes only from confirmed invoice links: suggest_invoice_deal_links proposes a deal per QuickBooks invoice, list_invoice_deal_links shows them and set_invoice_deal_link confirms, rejects or resets one; QuickBooks data itself is never changed. Distressed Debt deals: value is Total Claim; dd_sale_type is a list (array, a single string is accepted); the fee (total_fee / expected_fee) is Our Fee x dd_expected_price, else dd_credit_bid, never value, and is null with expected_fee_tbd=true when neither is set. Deal hours: read everything with get_deal_hours; add or edit your own weekly entries with write_deal_hours and remove them with delete_deal_hours; log or delete task time with log_task_time / delete_task_time; use list_deals_missing_hours, get_weekly_hours_submission and update_weekly_hours_submission for the weekly submission; recalculate_deal_hours realigns stored totals. All hours writes preview by default (dry_run=true), deletes also need confirm=true, only your own hours can be changed, and Harvest is read-only. For deals or Deals & Dollars on the Board by lead source (e.g. Inbound), pass sourced_via to list_deals, get_pipeline_metrics or get_dashboard_tile_values (consolidated-debt-pipeline). Debt Advisory deal tiles (get_dashboard_tile_values, consolidated-debt-pipeline, plus Avg. New Deal on Board on sales-dashboard-v2) can also be filtered by Deal Type with deal_type (id or label, or \"(none)\") and deal_type_match (any | primary), or broken down for every Deal Type in one call with breakdown=\"deal_type\" (details.by_deal_type); get_pipeline_metrics by_type reports one row per individual Deal Type. To tag an existing deal, pass deal_type (ids or labels from list_field_options deals.deal_type; deal_type_mode replace | add) to update_deal; for many deals use bulk_set_deal_types (up to 200, dry_run=true by default), or, when that tool is not in your tool list, pass the same items as deal_type_updates to update_deal (dry_run=true by default, compact result); both only accept existing workspace Deal Types and log old and new values to the deal activity and audit log. QuickBooks-sourced figures are strictly read-only for Claude everywhere; never write, overwrite, or override them. Use refresh_insights_data only for an explicitly confirmed provider pull. Report drafts are separate from saved reports; inspect provenance before editing. Tools for the naitive deal-management platform. Callers act as the signed-in naitive user; all reads and writes respect the user's company scoping and access. Use `list_deals`/`get_deal` to inspect deals \u2014 `list_deals` applies NO implicit pipeline/owner/stage filter and returns deals from every pipeline the caller can see, with `total_count`/`next_offset`/`has_more` for full pagination and a `pipeline_breakdown`; pair it with `list_pipelines` (all pipelines, their stages and deal counts) to confirm coverage across pipelines \u2014 `create_deal` to add a NEW deal like the Create Deal form (dry run first, duplicate check, idempotency_key), `update_deal` to move stage, set the deal status (a status change needs a fresh notes value in the same call) or edit fields, `add_deal_status_note` to add or replace the status note on a deal (the Status Note box on the deal page), `list_tasks`/`create_task`/`complete_task` for task work, `search_contacts`/`search_companies`/`create_contact`/`create_company` for CRM lookups (both searches are paginated and accept fields=* for every column), `get_contact` for one contact's complete record plus linked company, deals, logged activities, field-level change history, AI field suggestions, attachments and funding-source/partner links, `get_company` for one CRM company's complete record plus its contacts, deals, full activity history, attachments, team, contact-match history, parent/child companies, linked funding sources and tasks, `search_lenders` (paginated directory search, fields=* returns every master_lenders column), `get_lender` (one funding source's complete record plus contacts, notes, attachments, change history and linked deals), `update_lender` (partial write to master_lenders columns \u2014 criteria, deal size, industries, geographies, referral terms and the LEGACY single contact_name/contact_title/contact_phone columns \u2014 audited per field), `upsert_lender_contact` (add or update one entry in the SEPARATE multi-contact `lender_contacts` list, with automatic single-primary enforcement; not interchangeable with `update_lender`), `create_lender` (add a NEW funding source; rejects duplicate names \u2014 use `update_lender` for existing ones), `delete_lender_contact` (remove a duplicate/wrong lender_contacts row, confirm required), `add_lender_attachment`/`list_lender_attachments`/`delete_lender_attachment` (funding-source documents such as NDAs, one-pagers and referral agreements) and `add_lender_to_deal` for the funding-source directory, `list_deal_funding_sources` to read the lenders attached to a specific deal (matches the deal's Funding Sources tab), and \u2014 for deep deal context \u2014 `search_deal_notes`, `get_deal_note` (read one note's full content), `add_deal_note_entry` (prepend/append an entry to a Deal Space note such as \"Q&A Notes\", creating it if missing, with idempotency_key dedupe \u2014 never overwrites), `list_deal_activity`, `search_deal_documents`, `get_deal_document`, `search_deal_emails`, and `search_deal_recordings` to retrieve notes, timeline events, files, email history, and meeting transcripts scoped to a specific deal. Daily rundown tools (`get_daily_rundown`, `add_daily_rundown_item`, `update_daily_rundown_item`, `complete_daily_rundown_item`, `reorder_daily_rundown_items`) manage the personal dashboard rundown \u2014 access is restricted to jturner@5thline.co and enforced at the database (RLS) and edge-function layers. Insights analytics tools give full read access to everything on the Insights page: `list_insights_dashboards` enumerates dashboards, saved widget layouts, and custom formula metrics; `get_pipeline_metrics` returns deal-pipeline aggregates (value, fees, counts) broken down by stage, status, type, manager, owner, pipeline, and month for any timeframe; `get_funnel_velocity` returns stage conversion and time-in-stage analytics; `get_revenue_metrics` returns QuickBooks invoiced revenue by month/customer/entity plus P&L snapshots; `get_lender_metrics` returns funding-source funnel analytics; lender email responsiveness by period is get_dashboard_tile_values dashboard lender-intelligence (tiles avg_lender_response_time, lender_reply_rate; stored emails only, pct_backfilled says how much is back-filled), and list_lender_performance returns current scorecards with structured responsiveness fields, or past ones with as_of (scorecard responsiveness was loaded from outside naitive and is not recomputed from those email events); `get_metric_targets` returns Master Plan targets and manual inputs for plan-vs-actual comparisons; and `query_insights_dataset` is a read-only, fully paginated escape hatch over every underlying dataset (including deal write-ups, memos, checklists, attachments, financials and ownership). Use `describe_schema` first to discover exact column names and allowed enum values, then `list_deals` with fields=* to extract complete deal records in bulk across all pipelines. `list_referral_partners` (read-only) returns the contacts in the Referral Source pipeline (Nurturing, Tier 3, Tier 2, Tier 1) with name, email, title, company, stage, stage-entered date, last updated and owner, plus per-stage counts and a missing-email count \u2014 use it to build email lists. `get_sales_calls_weekly` returns the weekly Sales Calls count (Debt or FinServ) shown on the Sales Dashboard. `get_deal_hours_fees` returns Hours & Fees per deal (retainer, milestone, success fee %, closing fee, total fee, pre/post-signing hours, revenue per hour, optional weekly logged hours) with per-pipeline and overall rollups. `get_headcount` returns monthly headcount by entity plus firm total; `get_cash_balance_by_entity` returns month-end cash per QuickBooks entity (Total Bank Accounts on the stored balance sheet, Jan 2025 onward, current month as month-to-date, no estimates); `get_harvest_metrics` returns Harvest hours, utilization, and FinServ revenue/gross-profit/profit per billable hour; `get_per_head_metrics` returns rolling TTM revenue and gross profit per head (debt, finserv or firm); `get_finserv_client_metrics` returns point-in-time FinServ Active Clients and Total MRR per month/quarter/year matching the dashboard. All of them apply the same global test-deal exclusions and RLS scoping as the UI. Deal funding-source history: `add_lender_to_deal` accepts per-lender `lenders` with status_date; `update_deal_lender` can set status timestamps, selected_contact_id and preserve_timestamps; `delete_deal_lender` (confirm + reason) removes a deal link; `bulk_upsert_deal_lenders` loads up to 500 rows with dry_run (default true). Agreement terms: `update_deal_fees` partially edits fees and contract dates (null clears; dry_run defaults true; optimistic concurrency and audit); `get_deal_qualifiers` reads the agreement; `upsert_deal_qualifiers` atomically replaces agreement settings and criteria (verbatim text, optional is_met, dry_run defaults true, expected_updated_at). Never write derived total or closing fees. Always obtain explicit approval before writes. Deal Qualifiers (agreement requirements that trigger the milestone fee): `list_deal_qualifiers`, `add_deal_qualifier`, `update_deal_qualifier` (edit text, check/uncheck via is_met, reorder), `delete_deal_qualifier` (confirm required); writes require explicit user approval. Open Items: `list_outstanding_items`, `create_outstanding_item`, `update_outstanding_item`, and `batch_create_outstanding_items` manage the Deal Space widget. Status inputs are requested (Requested, default), received (Received), submitted (Submitted); priorities normal (default), high, urgent. open_only means incomplete (not both received and submitted), unlike the item-type UI tab. lender_id is deal_lenders.id, not master_lenders.id. assigned_to is opaque text, currently unused in the widget. Writes require explicit user approval. Metadata idempotency keys cannot be changed; archived duplicates return existing rows. Append notes preserves history; no delete tool or email action. Use offset for listing pagination. CRM edits: `update_contact`/`update_company` (partial, audited, dry_run, expected_updated_at, append/prepend for description/notes) and `add_contact_note`/`add_company_note` (idempotency_key prevents duplicates). Referral Source pipeline: `add_referral_partner`/`update_referral_partner`/`remove_referral_partner` (contacts enter at Nurturing; Tier 3/2/1 are computed from referred deals), and `list_referral_partners` now includes sources without email (has_email:false). Channel Partners (BD page, separate from referral sources): `list_channel_partners`, `get_channel_partner`, `create_channel_partner`, `update_channel_partner`. Files: `create_attachment_upload_url` + `complete_attachment_upload` for real files up to 20 MB on a lender, deal, contact or company, or `add_attachment_from_gmail` / `add_attachment_from_drive` to fetch server-side; duplicates (same name and size) are skipped. `list_lender_contacts` returns lender_contacts row ids; `upsert_lender_contact` updates a same-email/same-name contact instead of duplicating (force_create overrides) and only checks the CRM company when crm_contact_id changes. `list_field_options` returns allowed dropdown values; `create_lender`/`update_lender` reject unknown option values unless allow_new_options:true, and `update_lender` supports array_mode add/remove. Claap: `list_unmatched_claap_meetings`, `link_claap_meeting_to_lender`, batch `update_claap_meeting_match` (updates[] up to 25), `update_claap_meeting_deal` (change or clear a meeting's deal link), and `list_lender_claap_meetings` match_status confirmed/suggested/none. `merge_lenders` supports dry_run. `merge_companies` merges duplicate CRM companies into one kept company (keep_company_id plus up to 50 duplicate company ids): dry_run defaults to true and returns what would move plus conflicts; the real merge needs dry_run:false and confirm:true, is audited and cannot be undone. `query_insights_dataset` returns compact columns on wide tables by default (columns=\"*\" for all) and supports or_groups. Deal Calendar: `add_deal_calendar_item` (idempotency_key dedupe, created flag), `update_deal_calendar_item`, `delete_deal_calendar_item` (confirm required). Funding-source relationship data (writes are caller-scoped, audited and accept an optional idempotency_key): `log_lender_engagement` upserts lender_engagements by (source, external_ref, lender_id) and needs lender_id, activity_type, occurred_at, source and external_ref (pass contact_id to show it on a contact page); `delete_lender_engagement` permanently removes a wrongly logged lender_engagements row (engagement_id, or engagement_ids for up to 50 all-or-nothing; confirm:true required; author or admin only; the full deleted row is kept in lender_audit_logs with source and change_reason); `list_lender_engagements` and `list_lender_met_status` read the log and met summary; `add_lender_deal_history` writes outside deals and needs borrower_name, source_type, source_ref and evidence_grade (duplicates return the existing row), `update_lender_deal_history` edits or confirms/rejects one, `list_lender_deal_history` reads them; `add_lender_intro_path` needs path_type, evidence_type, evidence_ref (unless manual) and one from_* value, `update_lender_intro_path` edits or confirms/rejects, `list_lender_intro_paths` reads; `add_lender_company_owner` inserts only crm_company_team rows for the lender's CRM company (needs lender_id and a workspace user_id) and `list_lender_company_owners` reads them with the read-only relationship_owners note. No tool writes contact owners. Channel partners: get_channel_partner returns Next check-in (next_activity_at, from open tasks), last contact, contacts with primary/newsletter flags, open tasks and linked deals; link a task with create_task channel_partner_id and a deal with create_deal/update_deal channel_partner_id (list_deals filters by it); set_channel_partner_contact sets the primary contact and newsletter flag; get_channel_partner_metrics gives Trial/Engaged partner counts and partner-sourced deals for the trailing and prior 3 months.",
   auth: auth.oauth.issuer({
     issuer: `https://${projectRef}.supabase.co/auth/v1`,
