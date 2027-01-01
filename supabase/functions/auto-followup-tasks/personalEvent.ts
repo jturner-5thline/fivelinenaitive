@@ -19,36 +19,24 @@ export async function isPersonalEvent(
   if (!external.length || !external.every((e) => PERSONAL_DOMAINS.has(e.split("@")[1]))) return false;
 
   try {
-    // The Data API cannot filter lower(trim(email)) or normalize array elements.
-    // Read only scoped email fields in bounded pages, rather than an unindexed
-    // broad email search. Never suppress unless the entire lookup completes.
+    // Target indexed email matches; never suppress on incomplete lookup results.
     const signal = AbortSignal.timeout(2_000);
     const { data: members, error: membershipError } = await admin.from("company_members")
       .select("company_id").eq("user_id", userId).abortSignal(signal);
-    if (membershipError || !members?.length) return false;
+    if (signal.aborted || membershipError || !Array.isArray(members) || !members.length) return false;
     const companyIds = [...new Set<string>(members.map((m: { company_id: string }) => m.company_id))];
-    const guests = new Set(external);
-    for (const companyId of companyIds) {
-      // Separate branches preserve org precedence without a broad OR search.
-      for (const legacy of [false, true]) {
-        let cursor: string | undefined;
-        while (true) {
-          if (signal.aborted) return false;
-          let query = admin.from("contacts").select("id,email,additional_emails")
-            .eq(legacy ? "company_id" : "org_company_id", companyId);
-          if (legacy) query = query.is("org_company_id", null);
-          if (cursor) query = query.gt("id", cursor);
-          const { data, error } = await query.order("id").limit(500).abortSignal(signal);
-          if (signal.aborted || error || !Array.isArray(data)) return false;
-          if (!data.length) break;
-          for (const contact of data) {
-            const emails = [contact.email, ...(contact.additional_emails ?? [])];
-            if (emails.some((email) => typeof email === "string" && guests.has(email.toLowerCase().trim()))) return false;
-          }
-          const next = data[data.length - 1]?.id;
-          if (typeof next !== "string" || next === cursor) return false;
-          cursor = next;
-        }
+    for (const email of external) {
+      const escapedEmail = email.replace(/[\\%_]/g, "\\$&");
+      for (const additional of [false, true]) {
+        if (signal.aborted) return false;
+        let query = admin.from("contacts").select("id,org_company_id,company_id");
+        query = additional ? query.contains("additional_emails", [email]) : query.ilike("email", escapedEmail);
+        const { data, error } = await query.limit(50).abortSignal(signal);
+        if (signal.aborted || error || !Array.isArray(data)) return false;
+        if (data.some((contact) => !contact || typeof contact !== "object")) return false;
+        if (data.some((contact) => companyIds.includes(contact.org_company_id) ||
+          (contact.org_company_id === null && companyIds.includes(contact.company_id)))) return false;
+        if (data.length >= 50) return false;
       }
     }
     return true;
