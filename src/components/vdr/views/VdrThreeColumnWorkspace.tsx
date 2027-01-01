@@ -5,6 +5,8 @@ import {
   ClipboardList, PackagePlus, Send, FolderPlus, Trash2, Download,
   ArrowRight, ArrowLeft, Lock, Globe, MoreHorizontal, Upload, Info,
 } from 'lucide-react';
+import { GrayedOut } from '@/components/shared/GrayedOut';
+import { useGrayedOutControl } from '@/hooks/useGrayedOutControl';
 import { Input } from '@/components/ui/input';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
@@ -111,6 +113,7 @@ export function VdrThreeColumnWorkspace({
   const [searchQuery, setSearchQuery] = useState('');
   const { user } = useAuth();
   const canLinkDrive = canUse5thLineProprietaryActions(user);
+  const flexGrayed = useGrayedOutControl('pushToFlex');
   const [driveDialogOpen, setDriveDialogOpen] = useState(false);
   // Active category context — uploads and new files default to this
   const [activeCategory, setActiveCategory] = useState<string | null>(null);
@@ -1658,15 +1661,17 @@ export function VdrThreeColumnWorkspace({
                 isDataroomView
               />
               {canPushToFlex && (
-                <Button
-                  variant="outline" size="sm"
-                  onClick={onPushToFlex}
-                  disabled={isPushingToFlex}
-                  className="h-6 gap-1 text-[10px] px-2 border-primary/40 text-primary hover:bg-primary/10"
-                >
-                  {isPushingToFlex ? <Loader2 className="h-3 w-3 animate-spin" /> : <Send className="h-3 w-3" />}
-                  Push to FLEx
-                </Button>
+                <GrayedOut when={flexGrayed}>
+                  <Button
+                    variant="outline" size="sm"
+                    onClick={onPushToFlex}
+                    disabled={isPushingToFlex}
+                    className="h-6 gap-1 text-[10px] px-2 border-primary/40 text-primary hover:bg-primary/10"
+                  >
+                    {isPushingToFlex ? <Loader2 className="h-3 w-3 animate-spin" /> : <Send className="h-3 w-3" />}
+                    Push to FLEx
+                  </Button>
+                </GrayedOut>
               )}
               <Button
                 variant="ghost" size="icon" className="h-6 w-6"

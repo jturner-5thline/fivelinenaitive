@@ -7,6 +7,8 @@ import { supabase } from '@/integrations/supabase/client';
 import { toast } from 'sonner';
 import { FlexSyncStatusBadge, FlexSyncHistory } from '@/components/deal/FlexSyncHistory';
 import { FlexPublishToggle } from '@/components/deal/FlexPublishToggle';
+import { GrayedOut } from '@/components/shared/GrayedOut';
+import { useGrayedOutControl } from '@/hooks/useGrayedOutControl';
 import { useLatestFlexSync } from '@/hooks/useFlexSyncHistory';
 import { useFlexChangedFields } from '@/hooks/useFlexChangedFields';
 import { useDealOwnership } from '@/hooks/useDealOwnership';
@@ -307,6 +309,8 @@ export const DealWriteUp = ({ dealId, data: incomingData, onChange, onSave, onCa
   const { user: currentUser } = useAuth();
   const { canPushFlex: demoCanPushFlex, canAiSync: demoCanAiSync, isDemoUser } = useDemoCapabilities();
   const canPushToFlex = hasPageAccess('flex_push') && demoCanPushFlex;
+  const aiWriteUpGrayed = useGrayedOutControl('writeUpAiGeneration');
+  const flexGrayed = useGrayedOutControl('pushToFlex');
   // 5th Line proprietary actions: Auto-Fill, Generate AI Memo, and
   // Branded Document. Gated to the 5th Line company account at the UI
   // layer; the server-side handlers re-check the same gate.
@@ -470,6 +474,7 @@ export const DealWriteUp = ({ dealId, data: incomingData, onChange, onSave, onCa
   }, [emptyFields]);
 
   const handleFlexButtonClick = () => {
+    if (flexGrayed) return;
     if (emptyFields.length > 0) {
       setShowEmptyFieldsWarning(true);
     } else {
@@ -709,6 +714,7 @@ export const DealWriteUp = ({ dealId, data: incomingData, onChange, onSave, onCa
   };
 
   const handlePushToFlex = async () => {
+    if (flexGrayed) return;
     if (isPushingToFlex || isPendingPublish) return;
     
     setIsPushingToFlex(true);
@@ -797,6 +803,7 @@ export const DealWriteUp = ({ dealId, data: incomingData, onChange, onSave, onCa
   };
 
   const handleUnpublishFromFlex = async () => {
+    if (flexGrayed) return;
     if (isUnpublishing) return;
     
     setIsUnpublishing(true);
@@ -847,6 +854,7 @@ export const DealWriteUp = ({ dealId, data: incomingData, onChange, onSave, onCa
   };
 
   const handleRepublishToFlex = async () => {
+    if (flexGrayed) return;
     if (isRepublishing) return;
     
     setIsRepublishing(true);
@@ -1231,6 +1239,7 @@ export const DealWriteUp = ({ dealId, data: incomingData, onChange, onSave, onCa
   };
 
   const handleGenerateCompleteWriteUp = async () => {
+    if (aiWriteUpGrayed) return;
     setIsGeneratingComplete(true);
     setIsDraftApproved(false);
     setApprovedVersion(null);
@@ -1363,8 +1372,8 @@ export const DealWriteUp = ({ dealId, data: incomingData, onChange, onSave, onCa
                 <TooltipProvider>
                   <div className="flex items-center gap-2">
                     {/* Primary unified action */}
-                    <Tooltip>
-                      <TooltipTrigger asChild>
+                    {(() => {
+                      const completeWriteUpButton = (
                         <Button
                           variant="default"
                           size="sm"
@@ -1382,16 +1391,21 @@ export const DealWriteUp = ({ dealId, data: incomingData, onChange, onSave, onCa
                           Generate Complete Write-Up
                           <Sparkles className="h-3.5 w-3.5" />
                         </Button>
-                      </TooltipTrigger>
-                      <TooltipContent className="max-w-[280px]">
-                        <p className="font-semibold">Run all three tools in sequence</p>
-                        <p className="text-[11px] opacity-80 mt-1">
-                          Auto-fills every form field from Deal Space, Data Room,
-                          lender notes &amp; checklist, then drafts an editable AI
-                          narrative. Nothing is exported until you approve.
-                        </p>
-                      </TooltipContent>
-                    </Tooltip>
+                      );
+                      return aiWriteUpGrayed ? <GrayedOut when>{completeWriteUpButton}</GrayedOut> : (
+                        <Tooltip>
+                          <TooltipTrigger asChild>{completeWriteUpButton}</TooltipTrigger>
+                          <TooltipContent className="max-w-[280px]">
+                            <p className="font-semibold">Run all three tools in sequence</p>
+                            <p className="text-[11px] opacity-80 mt-1">
+                              Auto-fills every form field from Deal Space, Data Room,
+                              lender notes &amp; checklist, then drafts an editable AI
+                              narrative. Nothing is exported until you approve.
+                            </p>
+                          </TooltipContent>
+                        </Tooltip>
+                      );
+                    })()}
 
                     {/* Secondary icon-only tools */}
                     <div className="flex items-center gap-1 border-l border-border/40 pl-2 ml-1">
@@ -1416,30 +1430,33 @@ export const DealWriteUp = ({ dealId, data: incomingData, onChange, onSave, onCa
                           <TooltipContent>Auto-Fill from Deal Space</TooltipContent>
                         </Tooltip>
                       )}
-                      {canGenerateMemo && (
-                        <Tooltip>
-                          <TooltipTrigger asChild>
-                            <Button
-                              variant="ghost"
-                              size="icon"
-                              className="h-8 w-8"
-                              onClick={async () => {
-                                const result = await generateFullMemo();
-                                if (result && result.content) setShowMemoDialog(true);
-                              }}
-                              disabled={isMemoGenerating}
-                              aria-label="Generate AI Memo"
-                            >
-                              {isMemoGenerating ? (
-                                <Loader2 className="h-4 w-4 animate-spin" />
-                              ) : (
-                                <Sparkles className="h-4 w-4 text-primary" />
-                              )}
-                            </Button>
-                          </TooltipTrigger>
-                          <TooltipContent>Generate AI Memo</TooltipContent>
-                        </Tooltip>
-                      )}
+                      {canGenerateMemo && (() => {
+                        const memoButton = (
+                          <Button
+                            variant="ghost"
+                            size="icon"
+                            className="h-8 w-8"
+                            onClick={async () => {
+                              const result = await generateFullMemo();
+                              if (result && result.content) setShowMemoDialog(true);
+                            }}
+                            disabled={isMemoGenerating}
+                            aria-label="Generate AI Memo"
+                          >
+                            {isMemoGenerating ? (
+                              <Loader2 className="h-4 w-4 animate-spin" />
+                            ) : (
+                              <Sparkles className="h-4 w-4 text-primary" />
+                            )}
+                          </Button>
+                        );
+                        return aiWriteUpGrayed ? <GrayedOut when>{memoButton}</GrayedOut> : (
+                          <Tooltip>
+                            <TooltipTrigger asChild>{memoButton}</TooltipTrigger>
+                            <TooltipContent>Generate AI Memo</TooltipContent>
+                          </Tooltip>
+                        );
+                      })()}
                       {canUseBrandedDocument && (
                         <Tooltip>
                           <TooltipTrigger asChild>
@@ -1637,78 +1654,86 @@ export const DealWriteUp = ({ dealId, data: incomingData, onChange, onSave, onCa
               </Button>
               {canPushToFlex && (isPublishedOnFlex ? (
                 <>
+                  <GrayedOut when={flexGrayed}>
+                    <Button 
+                      variant="default"
+                      onClick={handleFlexButtonClick}
+                      disabled={isPushingToFlex || isUnpublishing}
+                    >
+                      {isPushingToFlex ? (
+                        <>
+                          <Loader2 className="h-4 w-4 mr-2 animate-spin" />
+                          Updating...
+                        </>
+                      ) : (
+                        <>
+                          <Send className="h-4 w-4 mr-2" />
+                          Update on FLEx
+                        </>
+                      )}
+                    </Button>
+                  </GrayedOut>
+                  <GrayedOut when={flexGrayed}>
+                    <Button 
+                      variant="outline"
+                      onClick={() => setShowUnpublishDialog(true)}
+                      disabled={isUnpublishing || isPushingToFlex}
+                      className="text-destructive hover:text-destructive"
+                    >
+                      {isUnpublishing ? (
+                        <>
+                          <Loader2 className="h-4 w-4 mr-2 animate-spin" />
+                          Unpublishing...
+                        </>
+                      ) : (
+                        <>
+                          <CloudOff className="h-4 w-4 mr-2" />
+                          Unpublish from FLEx
+                        </>
+                      )}
+                    </Button>
+                  </GrayedOut>
+                </>
+              ) : isUnpublishedFromFlex ? (
+                <GrayedOut when={flexGrayed}>
                   <Button 
                     variant="default"
                     onClick={handleFlexButtonClick}
-                    disabled={isPushingToFlex || isUnpublishing}
+                    disabled={isRepublishing}
+                  >
+                    {isRepublishing ? (
+                      <>
+                        <Loader2 className="h-4 w-4 mr-2 animate-spin" />
+                        Re-publishing...
+                      </>
+                    ) : (
+                      <>
+                        <RefreshCw className="h-4 w-4 mr-2" />
+                        Re-publish to FLEx
+                      </>
+                    )}
+                  </Button>
+                </GrayedOut>
+              ) : (
+                <GrayedOut when={flexGrayed}>
+                  <Button 
+                    variant="default"
+                    onClick={handleFlexButtonClick}
+                    disabled={isPushingToFlex}
                   >
                     {isPushingToFlex ? (
                       <>
                         <Loader2 className="h-4 w-4 mr-2 animate-spin" />
-                        Updating...
+                        Pushing...
                       </>
                     ) : (
                       <>
                         <Send className="h-4 w-4 mr-2" />
-                        Update on FLEx
+                        Push to FLEx
                       </>
                     )}
                   </Button>
-                  <Button 
-                    variant="outline"
-                    onClick={() => setShowUnpublishDialog(true)}
-                    disabled={isUnpublishing || isPushingToFlex}
-                    className="text-destructive hover:text-destructive"
-                  >
-                    {isUnpublishing ? (
-                      <>
-                        <Loader2 className="h-4 w-4 mr-2 animate-spin" />
-                        Unpublishing...
-                      </>
-                    ) : (
-                      <>
-                        <CloudOff className="h-4 w-4 mr-2" />
-                        Unpublish from FLEx
-                      </>
-                    )}
-                  </Button>
-                </>
-              ) : isUnpublishedFromFlex ? (
-                <Button 
-                  variant="default"
-                  onClick={handleFlexButtonClick}
-                  disabled={isRepublishing}
-                >
-                  {isRepublishing ? (
-                    <>
-                      <Loader2 className="h-4 w-4 mr-2 animate-spin" />
-                      Re-publishing...
-                    </>
-                  ) : (
-                    <>
-                      <RefreshCw className="h-4 w-4 mr-2" />
-                      Re-publish to FLEx
-                    </>
-                  )}
-                </Button>
-              ) : (
-                <Button 
-                  variant="default"
-                  onClick={handleFlexButtonClick}
-                  disabled={isPushingToFlex}
-                >
-                  {isPushingToFlex ? (
-                    <>
-                      <Loader2 className="h-4 w-4 mr-2 animate-spin" />
-                      Pushing...
-                    </>
-                  ) : (
-                    <>
-                      <Send className="h-4 w-4 mr-2" />
-                      Push to FLEx
-                    </>
-                  )}
-                </Button>
+                </GrayedOut>
               ))}
             </div>
           </div>

@@ -5509,3 +5509,31 @@ html body table tr.sheet-conversion-start.sheet-conversion-start.sheet-conversio
 html body table tr.sheet-conversion-end.sheet-conversion-end.sheet-conversion-end.sheet-conversion-end.sheet-conversion-end > td {
   border-bottom: 2px solid var(--sheet-conversion-divider) !important;
 }
+
+/* ── Grayed-out controls (src/lib/grayedOutControls.ts) ──────────────────
+   One inactive look everywhere. !important and the doubled class beat the
+   page-specific button styles and inline colors. */
+.grayed-out-wrap { cursor: not-allowed; }
+.grayed-out-wrap > * { flex-grow: 1; }
+
+.grayed-out-control.grayed-out-control.grayed-out-control.grayed-out-control {
+  opacity: 0.5 !important;
+  filter: grayscale(1) !important;
+  background-color: transparent !important;
+  background-image: none !important;
+}
+
+.grayed-out-control.grayed-out-control.grayed-out-control.grayed-out-control,
+.grayed-out-control.grayed-out-control.grayed-out-control.grayed-out-control * {
+  /* Not --muted-foreground: the app theme makes that token nearly white. */
+  color: var(--text-secondary) !important;
+  -webkit-text-fill-color: var(--text-secondary) !important;
+  box-shadow: none !important;
+  text-shadow: none !important;
+  text-decoration: none !important;
+  pointer-events: none !important;
+  transition: none !important;
+}
+
+/* A disabled button inside a grayed block must not fade a second time. */
+.grayed-out-control :disabled { opacity: 1 !important; }

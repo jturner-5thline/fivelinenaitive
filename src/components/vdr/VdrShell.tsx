@@ -5,6 +5,8 @@ import { useDealsContext } from '@/contexts/DealsContext';
 import { useAuth } from '@/contexts/AuthContext';
 import { useCompany } from '@/hooks/useCompany';
 
+import { GrayedOut } from '@/components/shared/GrayedOut';
+import { useGrayedOutControl } from '@/hooks/useGrayedOutControl';
 import { useVdrDocuments } from '@/hooks/useVdrDocuments';
 import { usePageAccessFlags } from '@/hooks/useFeatureFlags';
 import { useDemoCapabilities } from '@/hooks/useDemoCapabilities';
@@ -60,6 +62,7 @@ export function VdrShell({ dealId, embedded = false }: VdrShellProps) {
   const { hasPageAccess } = usePageAccessFlags();
   const { canPushFlex: demoCanPushFlex } = useDemoCapabilities();
   const canPushToFlex = hasPageAccess('flex_push') && demoCanPushFlex;
+  const flexGrayed = useGrayedOutControl('pushToFlex');
   const [isPushingToFlex, setIsPushingToFlex] = useState(false);
 
   // Upload dialog state
@@ -306,7 +309,7 @@ export function VdrShell({ dealId, embedded = false }: VdrShellProps) {
   // --- existing handlers below ---
 
   const handlePushToFlex = useCallback(async () => {
-    if (isPushingToFlex) return;
+    if (flexGrayed || isPushingToFlex) return;
     setIsPushingToFlex(true);
     try {
       const files = vdrDocs.documents.filter(d => !d.is_folder && d.file_path);
@@ -347,7 +350,7 @@ export function VdrShell({ dealId, embedded = false }: VdrShellProps) {
     } finally {
       setIsPushingToFlex(false);
     }
-  }, [dealId, isPushingToFlex, vdrDocs.documents]);
+  }, [dealId, flexGrayed, isPushingToFlex, vdrDocs.documents]);
 
   const handlePreview = useCallback((doc: VdrDocument) => {
     setPreviewDoc(doc);

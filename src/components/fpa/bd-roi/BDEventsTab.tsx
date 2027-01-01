@@ -1,3 +1,5 @@
+import { GrayedOut } from '@/components/shared/GrayedOut';
+import { useGrayedOutControl } from '@/hooks/useGrayedOutControl';
 import { useBDRoiStore } from './useBDRoiStore';
 import { INITIAL_EVENT_BUDGET } from './bdRoiData';
 import { formatBDCurrency } from './bdRoiFormatters';
@@ -6,6 +8,7 @@ const BUDGET_QUARTERS = ['Q1-26', 'Q2-26', 'Q3-26', 'Q4-26'];
 
 export function BDEventsTab() {
   const { events, updateEvent } = useBDRoiStore();
+  const readOnly = useGrayedOutControl('bdRoiEditing');
 
   const cols: { key: keyof typeof events[0]; label: string; type: 'text' | 'number' }[] = [
     { key: 'quarter', label: 'Quarter', type: 'text' },
@@ -46,13 +49,15 @@ export function BDEventsTab() {
                 <tr key={ei} className="border-b border-border/30 hover:bg-muted/20">
                   {cols.map(col => (
                     <td key={col.key} className="px-2 py-1">
-                      <input
-                        type={col.type === 'number' ? 'number' : 'text'}
-                        value={event[col.key]}
-                        onChange={e => updateEvent(ei, col.key, col.type === 'number' ? parseFloat(e.target.value) || 0 : e.target.value)}
-                        className="w-full bg-transparent border-0 outline-none text-[11px] text-primary hover:bg-muted/30 focus:bg-muted/30 rounded px-1 py-0.5"
-                        style={{ minWidth: col.type === 'number' ? '70px' : '100px' }}
-                      />
+                      <GrayedOut when={readOnly} className="flex w-full">
+                        <input
+                          type={col.type === 'number' ? 'number' : 'text'}
+                          value={event[col.key]}
+                          onChange={e => { if (!readOnly) updateEvent(ei, col.key, col.type === 'number' ? parseFloat(e.target.value) || 0 : e.target.value); }}
+                          className="w-full bg-transparent border-0 outline-none text-[11px] text-primary hover:bg-muted/30 focus:bg-muted/30 rounded px-1 py-0.5"
+                          style={{ minWidth: col.type === 'number' ? '70px' : '100px' }}
+                        />
+                      </GrayedOut>
                     </td>
                   ))}
                 </tr>

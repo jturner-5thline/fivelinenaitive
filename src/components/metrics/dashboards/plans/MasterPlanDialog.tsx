@@ -26,6 +26,8 @@ import {
 import { Link2 } from 'lucide-react';
 import { supabase } from '@/integrations/supabase/client';
 import { useAuth } from '@/contexts/AuthContext';
+import { GrayedOut } from '@/components/shared/GrayedOut';
+import { useGrayedOutControl } from '@/hooks/useGrayedOutControl';
 import { useCompany } from '@/hooks/useCompany';
 import { monthHeaderLabel, FINANCIAL_YEARS, financialPeriods, deriveQuarterValue, computeYtdSum, formatFinancial, YTD_CALC_TITLE } from './financialsPlan';
 import { PlanPeriodToggles } from './PlanPeriodToggles';
@@ -80,6 +82,7 @@ function RowBulkMenu({
 }) {
   const [open, setOpen] = useState(false);
   const [sourceIdx, setSourceIdx] = useState(0);
+  const copyYearGrayed = useGrayedOutControl('masterPlanCopyFullYear');
 
   function apply(fill: (i: number) => number | null) {
     const src = values[`${widgetKey}|${periods[sourceIdx].key}`] ?? '';
@@ -120,6 +123,7 @@ function RowBulkMenu({
   }
 
   function copyYearToNextYear() {
+    if (copyYearGrayed) return;
     // Take the full 12-month plan and write it into the same months of the
     // following year so users can roll a plan forward in one click.
     const filled = periods.filter((p) => (values[`${widgetKey}|${p.key}`] ?? '').trim() !== '');
@@ -179,9 +183,11 @@ function RowBulkMenu({
           <Button size="sm" variant="secondary" className="justify-start h-8" onClick={copyToNextQuarter}>
             Copy to next quarter (3 mo)
           </Button>
-          <Button size="sm" variant="secondary" className="justify-start h-8" onClick={copyYearToNextYear}>
-            Copy full year → next year
-          </Button>
+          <GrayedOut when={copyYearGrayed} className="flex">
+            <Button size="sm" variant="secondary" className="justify-start h-8" onClick={copyYearToNextYear}>
+              Copy full year → next year
+            </Button>
+          </GrayedOut>
           <Button size="sm" variant="ghost" className="justify-start h-8 text-destructive hover:text-destructive" onClick={clearRow}>
             Clear row
           </Button>

@@ -4,6 +4,7 @@ import { useIsFetching } from '@tanstack/react-query';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
 import { Button } from '@/components/ui/button';
 import { cn } from '@/lib/utils';
+import { GrayedOut } from '@/components/shared/GrayedOut';
 import {
   reportingPeriodHelpers,
   useInsightsTimeframe,
@@ -30,7 +31,7 @@ const MONTH_ABBR = ['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct',
 
 function pad(n: number) { return String(n).padStart(2, '0'); }
 
-export function InsightsTimeframePicker({ className }: { className?: string }) {
+export function InsightsTimeframePicker({ className, disabled }: { className?: string; disabled?: boolean }) {
   const { timeframe, setTimeframe, reportingPeriod, setReportingPeriod } = useInsightsTimeframe();
   const [open, setOpen] = useState(false);
 
@@ -136,16 +137,17 @@ export function InsightsTimeframePicker({ className }: { className?: string }) {
     return isFutureMonth(year, firstMonth1);
   };
 
-  return (
+  const picker = (
     <div className={cn('flex items-center gap-2', className)}>
       {isRefreshing ? (
         <Loader2 className="h-4 w-4 text-primary animate-spin" aria-label="Refreshing dashboards" />
       ) : (
         <CalendarIcon className="h-4 w-4 text-muted-foreground" />
       )}
-      <Popover open={open} onOpenChange={setOpen}>
+      <Popover open={open && !disabled} onOpenChange={(next) => { if (!disabled) setOpen(next); }}>
         <PopoverTrigger asChild>
           <Button
+            disabled={disabled}
             variant="outline"
             size="sm"
             aria-label="Dashboard timeframe"
@@ -309,6 +311,8 @@ export function InsightsTimeframePicker({ className }: { className?: string }) {
       </Popover>
     </div>
   );
+
+  return disabled ? <GrayedOut when className="min-w-0 shrink">{picker}</GrayedOut> : picker;
 }
 
 function YearTabs({

@@ -4,8 +4,10 @@ import { MemoryRouter } from 'react-router-dom';
 import type { Deal } from '@/types/deal';
 import { PreferencesProvider, usePreferences } from '@/contexts/PreferencesContext';
 
+const grayedRef = vi.hoisted(() => ({ current: false }));
 const pipelinesRef = vi.hoisted(() => ({ current: [] as Array<{ id: string; name: string }> }));
 
+vi.mock('@/hooks/useGrayedOutControl', () => ({ useGrayedOutControl: () => grayedRef.current }));
 vi.mock('@/hooks/useDealEngagementOptions', () => ({ useDealEngagementOptions: () => ({ labelFor: (v: string) => v }) }));
 vi.mock('@/contexts/DealsContext', () => ({ useDealsContext: () => ({ updateDeal: vi.fn() }) }));
 vi.mock('@/hooks/useAdminRole', () => ({ useAdminRole: () => ({ isAdmin: true }) }));
@@ -50,6 +52,7 @@ function renderRow() {
 }
 
 beforeEach(() => {
+  grayedRef.current = false;
   localStorage.clear();
   pipelinesRef.current = [{ id: 'p1', name: 'Active Pipeline' }, { id: 'p2', name: 'In Development' }];
 });
@@ -59,6 +62,13 @@ describe('DealListCardRow — Draft status report setting', () => {
     renderRow();
     expect(screen.queryByRole('button', { name: 'Draft status report' })).not.toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Email client contact' })).toBeInTheDocument();
+  });
+
+  it('keeps the button visible but inactive when Status Report is grayed out', () => {
+    grayedRef.current = true;
+    renderRow();
+    fireEvent.click(screen.getByRole('button', { name: 'turn on' }));
+    expect(screen.getByRole('button', { name: 'Draft status report' })).toBeDisabled();
   });
 
   it('stays hidden for someone with older saved settings that lack the new option', () => {

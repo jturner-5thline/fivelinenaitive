@@ -12,6 +12,8 @@ import {
 import { supabase } from '@/integrations/supabase/client';
 import { toast } from '@/hooks/use-toast';
 import { differenceInDays, formatDistanceToNowStrict } from 'date-fns';
+import { GrayedOut } from '@/components/shared/GrayedOut';
+import { useGrayedOutControl } from '@/hooks/useGrayedOutControl';
 import { searchLenderDealThreads, type LenderThreadMatch } from '@/lib/deal/lenderThreadSearch';
 
 interface LenderContactRow {
@@ -63,6 +65,7 @@ export function LenderFollowUpPopover({
   onSent,
   className,
 }: Props) {
+  const grayedOut = useGrayedOutControl('lenderFollowUpEmail');
   const [open, setOpen] = useState(false);
   const [contacts, setContacts] = useState<LenderContactRow[]>([]);
   const [contactsLoading, setContactsLoading] = useState(false);
@@ -284,6 +287,7 @@ export function LenderFollowUpPopover({
   };
 
   const handleOpenChange = (v: boolean) => {
+    if (grayedOut) return;
     setOpen(v);
     if (!v) resetState();
   };
@@ -305,6 +309,7 @@ export function LenderFollowUpPopover({
     : subject.trim();
 
   const handleSend = async () => {
+    if (grayedOut) return;
     if (!recipientEmail) {
       toast({ title: 'Recipient required', description: 'Pick a contact or enter an email.', variant: 'destructive' });
       return;
@@ -390,6 +395,22 @@ export function LenderFollowUpPopover({
       setSending(false);
     }
   };
+
+  if (grayedOut) {
+    // The passed-in className is ignored on purpose: it carries hover styles.
+    // The default (card) button floats over the lender name, so it keeps a solid backing.
+    return (
+      <GrayedOut when className={className ? undefined : 'rounded-md bg-card'}>
+        <button
+          type="button"
+          aria-label="Follow Up"
+          className="inline-flex items-center justify-center h-8 w-8 rounded-md border border-border/60"
+        >
+          <Mail className="h-4 w-4" />
+        </button>
+      </GrayedOut>
+    );
+  }
 
   return (
     <Popover open={open} onOpenChange={handleOpenChange}>

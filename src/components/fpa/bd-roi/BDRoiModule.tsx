@@ -7,6 +7,8 @@ import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/u
 import { Input } from '@/components/ui/input';
 import { Textarea } from '@/components/ui/textarea';
 import { ClipboardList, MessageSquare, Download, User, Trash2, CheckSquare, Square } from 'lucide-react';
+import { GrayedOut } from '@/components/shared/GrayedOut';
+import { useGrayedOutControl } from '@/hooks/useGrayedOutControl';
 import { useBDRoiStore } from './useBDRoiStore';
 import { BDDashboardTab } from './BDDashboardTab';
 import { BDPartnerTab } from './BDPartnerTab';
@@ -18,6 +20,7 @@ import { QuarterFilter } from './QuarterFilter';
 import { QUARTERS_16 } from './bdRoiData';
 
 export function BDRoiModule() {
+  const readOnly = useGrayedOutControl('bdRoiEditing');
   const [auditOpen, setAuditOpen] = useState(false);
   const [commentsOpen, setCommentsOpen] = useState(false);
   const [userEditOpen, setUserEditOpen] = useState(false);
@@ -58,12 +61,14 @@ export function BDRoiModule() {
             {comments.length > 0 && <Badge variant="secondary" className="h-4 min-w-4 px-1 text-[9px]">{comments.length}</Badge>}
           </Button>
         </div>
-        <button
-          className="flex items-center gap-1.5 text-[11px] text-primary hover:underline"
-          onClick={() => { setTempUser(userName); setUserEditOpen(true); }}
-        >
-          <User className="h-3.5 w-3.5" /> {userName}
-        </button>
+        <GrayedOut when={readOnly}>
+          <button
+            className="flex items-center gap-1.5 text-[11px] text-primary hover:underline"
+            onClick={() => { if (readOnly) return; setTempUser(userName); setUserEditOpen(true); }}
+          >
+            <User className="h-3.5 w-3.5" /> {userName}
+          </button>
+        </GrayedOut>
       </div>
 
       {/* Internal Tabs */}
@@ -95,9 +100,11 @@ export function BDRoiModule() {
                 <Button variant="outline" size="sm" className="h-7 text-[10px] gap-1" onClick={exportAuditCSV}>
                   <Download className="h-3 w-3" /> Export CSV
                 </Button>
-                <Button variant="destructive" size="sm" className="h-7 text-[10px] gap-1" onClick={clearAuditLog}>
-                  <Trash2 className="h-3 w-3" /> Clear
-                </Button>
+                <GrayedOut when={readOnly}>
+                  <Button variant="destructive" size="sm" className="h-7 text-[10px] gap-1" onClick={() => { if (!readOnly) clearAuditLog(); }}>
+                    <Trash2 className="h-3 w-3" /> Clear
+                  </Button>
+                </GrayedOut>
               </div>
             </SheetTitle>
           </SheetHeader>
@@ -131,9 +138,11 @@ export function BDRoiModule() {
             {comments.length === 0 && <p className="text-[12px] text-muted-foreground">No comments yet.</p>}
             {comments.map(c => (
               <div key={c.id} className="flex items-start gap-2 p-2 border border-border/50 rounded">
-                <button onClick={() => toggleComment(c.id)} className="mt-0.5">
-                  {c.completed ? <CheckSquare className="h-4 w-4 text-emerald-400" /> : <Square className="h-4 w-4 text-muted-foreground/40" />}
-                </button>
+                <GrayedOut when={readOnly} className="self-start">
+                  <button onClick={() => { if (!readOnly) toggleComment(c.id); }} className="mt-0.5">
+                    {c.completed ? <CheckSquare className="h-4 w-4 text-emerald-400" /> : <Square className="h-4 w-4 text-muted-foreground/40" />}
+                  </button>
+                </GrayedOut>
                 <div className="flex-1 min-w-0">
                   <p className={`text-[12px] ${c.completed ? 'line-through text-muted-foreground/60' : 'text-foreground'}`}>{c.text}</p>
                   <div className="text-[10px] text-muted-foreground/60 mt-0.5">
@@ -144,20 +153,24 @@ export function BDRoiModule() {
             ))}
           </div>
           <div className="flex gap-2 mt-2">
-            <Textarea
-              value={newComment}
-              onChange={e => setNewComment(e.target.value)}
-              placeholder="Add a comment..."
-              className="text-[12px] min-h-[60px]"
-            />
-            <Button
-              size="sm"
-              className="self-end"
-              disabled={!newComment.trim()}
-              onClick={() => { addComment(newComment.trim()); setNewComment(''); }}
-            >
-              Add
-            </Button>
+            <GrayedOut when={readOnly} className="flex flex-1">
+              <Textarea
+                value={newComment}
+                onChange={e => setNewComment(e.target.value)}
+                placeholder="Add a comment..."
+                className="text-[12px] min-h-[60px]"
+              />
+            </GrayedOut>
+            <GrayedOut when={readOnly} className="self-end">
+              <Button
+                size="sm"
+                className="self-end"
+                disabled={!newComment.trim()}
+                onClick={() => { if (readOnly) return; addComment(newComment.trim()); setNewComment(''); }}
+              >
+                Add
+              </Button>
+            </GrayedOut>
           </div>
         </DialogContent>
       </Dialog>
@@ -166,8 +179,12 @@ export function BDRoiModule() {
       <Dialog open={userEditOpen} onOpenChange={setUserEditOpen}>
         <DialogContent className="max-w-xs">
           <DialogHeader><DialogTitle>Change User Name</DialogTitle></DialogHeader>
-          <Input value={tempUser} onChange={e => setTempUser(e.target.value)} className="text-sm" />
-          <Button size="sm" onClick={() => { setUserName(tempUser); setUserEditOpen(false); }}>Save</Button>
+          <GrayedOut when={readOnly} className="flex">
+            <Input value={tempUser} onChange={e => setTempUser(e.target.value)} className="text-sm" />
+          </GrayedOut>
+          <GrayedOut when={readOnly} className="flex">
+            <Button size="sm" onClick={() => { if (readOnly) return; setUserName(tempUser); setUserEditOpen(false); }}>Save</Button>
+          </GrayedOut>
         </DialogContent>
       </Dialog>
     </div>

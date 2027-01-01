@@ -1,4 +1,6 @@
 import * as React from 'react';
+import { GrayedOut } from '@/components/shared/GrayedOut';
+import { useGrayedOutControl } from '@/hooks/useGrayedOutControl';
 import { SEED_YEAR, SEED_MONTH_INDEXES, ROW_ORDER, PLAN, PLAN_OVERLAY_MAP, type MetricKey, type RowDef } from '@/lib/dashboardTiles/salesModelPlan';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useNavigate, useSearchParams } from 'react-router-dom';
@@ -2954,6 +2956,7 @@ function SalesModelSheet() {
   const drill = useDrilldown();
   const E = view.elapsed;
   const [editorOpen, setEditorOpen] = React.useState(false);
+  const editForecastGrayed = useGrayedOutControl('salesModelEditForecast');
 
   // Forecast draft is owned at the dashboard level so PerformancePanel and
   // the Sales Model editor share the same source of truth. `view.plan` is
@@ -3144,22 +3147,24 @@ function SalesModelSheet() {
       </div>
 
       <div className="mt-3 flex items-center justify-end">
-        <button
-          type="button"
-          onClick={() => setEditorOpen(true)}
-          className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md text-[11px] font-medium transition-colors"
-          style={{
-            color: C.textPrimary,
-            background: 'rgba(157,162,245,0.10)',
-            border: `1px solid ${C.surfaceBorder}`,
-          }}
-        >
-          <Table2 size={12} style={{ color: C.periwinkle }} />
-          Edit Forecast
-        </button>
+        <GrayedOut when={editForecastGrayed}>
+          <button
+            type="button"
+            onClick={() => setEditorOpen(true)}
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md text-[11px] font-medium transition-colors"
+            style={{
+              color: C.textPrimary,
+              background: 'rgba(157,162,245,0.10)',
+              border: `1px solid ${C.surfaceBorder}`,
+            }}
+          >
+            <Table2 size={12} style={{ color: C.periwinkle }} />
+            Edit Forecast
+          </button>
+        </GrayedOut>
       </div>
 
-      {editorOpen && (
+      {editorOpen && !editForecastGrayed && (
         <SalesModelForecastEditor
           initialDraft={fullDraft}
           onClose={() => setEditorOpen(false)}

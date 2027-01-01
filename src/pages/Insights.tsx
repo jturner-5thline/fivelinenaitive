@@ -31,6 +31,7 @@ import { DndContext, closestCenter, KeyboardSensor, PointerSensor, TouchSensor, 
 import { arrayMove, SortableContext, sortableKeyboardCoordinates, rectSortingStrategy } from '@dnd-kit/sortable';
 import { DraggableGridLayout } from "@/components/metrics/DraggableGridLayout";
 import { InsightsTimeframePicker } from "@/components/metrics/InsightsTimeframePicker";
+import { useGrayedOutControl } from "@/hooks/useGrayedOutControl";
 import { DebtAdvisoryComparisonToggle } from "@/components/metrics/DebtAdvisoryComparisonToggle";
 import { InsightsTimeframeProvider, useInsightsTimeframe } from "@/contexts/InsightsTimeframeContext";
 import { StickyDashboardHeader } from "@/components/layout/StickyDashboardHeader";
@@ -1494,6 +1495,7 @@ function MetricsInner() {
   // user's allowlist, treat it as the first allowed dashboard immediately —
   // don't wait for the correcting useEffect below, otherwise the restricted
   // dashboard renders for a frame and the user can see (and interact with) it.
+  const rundownTimeframeGrayed = useGrayedOutControl('weeklyRundownTimeframe');
   const effectiveSelectedDashboard = useMemo(() => {
     if (!allowedDashboardIds) return selectedDashboard;
     if (allowedDashboardIds.has(selectedDashboard)) return selectedDashboard;
@@ -2567,7 +2569,10 @@ function MetricsInner() {
             <div className="flex flex-col items-stretch w-fit md:ml-auto justify-between gap-1.5">
             <div className="flex flex-nowrap items-center justify-end gap-2 min-w-0">
               {selectedDashboard !== 'management-review' && (
-                <InsightsTimeframePicker className="min-w-0 shrink [&>button]:min-w-0 [&>button]:truncate" />
+                <InsightsTimeframePicker
+                  className="min-w-0 shrink [&>button]:min-w-0 [&>button]:truncate"
+                  disabled={effectiveSelectedDashboard === 'management-snapshot' && rundownTimeframeGrayed}
+                />
               )}
               {selectedDashboard !== 'management-review' && <div className="shrink-0"><MasterPlanButton /></div>}
               <div className="shrink-0"><SyncStatusBar /></div>

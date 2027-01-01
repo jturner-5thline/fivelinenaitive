@@ -6,6 +6,8 @@ import { ScrollArea } from '@/components/ui/scroll-area';
 import { History, RotateCcw, Loader2 } from 'lucide-react';
 import { toast } from 'sonner';
 import { format } from 'date-fns';
+import { GrayedOut } from '@/components/shared/GrayedOut';
+import { useGrayedOutControl } from '@/hooks/useGrayedOutControl';
 
 interface Version {
   id: string;
@@ -29,6 +31,7 @@ interface Props {
  * snapshots and restore one back into the live report.
  */
 export function QirVersionHistoryButton({ companyId, configKey, onRestore, disabled }: Props) {
+  const grayedOut = useGrayedOutControl('reportVersionHistory');
   const [open, setOpen] = useState(false);
   const [loading, setLoading] = useState(false);
   const [versions, setVersions] = useState<Version[]>([]);
@@ -61,7 +64,7 @@ export function QirVersionHistoryButton({ companyId, configKey, onRestore, disab
   const selected = versions.find(v => v.id === selectedId) || null;
 
   const handleRestore = async () => {
-    if (!selected) return;
+    if (grayedOut || !selected) return;
     setRestoring(true);
     try {
       await onRestore(selected.content);
@@ -74,19 +77,21 @@ export function QirVersionHistoryButton({ companyId, configKey, onRestore, disab
 
   return (
     <>
-      <Button
-        type="button"
-        variant="outline"
-        size="sm"
-        className="h-7 gap-1.5 text-xs"
-        onClick={() => setOpen(true)}
-        disabled={disabled}
-        title="View saved versions of this report"
-      >
-        <History className="h-3.5 w-3.5" />
-        Version history
-      </Button>
-      <Dialog open={open} onOpenChange={setOpen}>
+      <GrayedOut when={grayedOut}>
+        <Button
+          type="button"
+          variant="outline"
+          size="sm"
+          className="h-7 gap-1.5 text-xs"
+          onClick={() => setOpen(true)}
+          disabled={disabled}
+          title="View saved versions of this report"
+        >
+          <History className="h-3.5 w-3.5" />
+          Version history
+        </Button>
+      </GrayedOut>
+      <Dialog open={open && !grayedOut} onOpenChange={setOpen}>
         <DialogContent className="max-w-3xl">
           <DialogHeader>
             <DialogTitle>Version history</DialogTitle>

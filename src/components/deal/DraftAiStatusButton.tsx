@@ -5,6 +5,8 @@ import { Button } from '@/components/ui/button';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
 import { Textarea } from '@/components/ui/textarea';
 import { draftStatusFromEmails } from '@/services/draftStatusFromEmails';
+import { GrayedOut } from '@/components/shared/GrayedOut';
+import { useGrayedOutControl } from '@/hooks/useGrayedOutControl';
 
 interface Props {
   dealId: string;
@@ -13,6 +15,7 @@ interface Props {
 
 /** Drafts a one-sentence status update from recent client emails; user reviews before applying. */
 export function DraftAiStatusButton({ dealId, onApply }: Props) {
+  const grayedOut = useGrayedOutControl('aiStatusNoteDraft');
   const [open, setOpen] = useState(false);
   const [loading, setLoading] = useState(false);
   const [text, setText] = useState('');
@@ -20,6 +23,7 @@ export function DraftAiStatusButton({ dealId, onApply }: Props) {
   const [calls, setCalls] = useState(0);
 
   const run = async () => {
+    if (grayedOut) return;
     setLoading(true);
     setText('');
     try {
@@ -43,6 +47,16 @@ export function DraftAiStatusButton({ dealId, onApply }: Props) {
       setLoading(false);
     }
   };
+
+  if (grayedOut) {
+    return (
+      <GrayedOut when>
+        <Button variant="ghost" size="icon" className="h-6 w-6" aria-label="Draft AI update">
+          <Sparkles className="h-3.5 w-3.5" />
+        </Button>
+      </GrayedOut>
+    );
+  }
 
   return (
     <Popover open={open} onOpenChange={(o) => { setOpen(o); if (o && !text && !loading) run(); }}>

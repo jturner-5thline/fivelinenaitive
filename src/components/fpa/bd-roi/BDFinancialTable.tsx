@@ -2,6 +2,8 @@ import { useState, useMemo, useRef, createContext, useContext, useCallback, useE
 import { ChevronDown, ChevronRight, ChevronsDownUp, ChevronsUpDown, Info, FunctionSquare, Database, Loader2, X } from 'lucide-react';
 import { formatBDValue } from './bdRoiFormatters';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
+import { GrayedOut } from '@/components/shared/GrayedOut';
+import { useGrayedOutControl } from '@/hooks/useGrayedOutControl';
 import { CellInspector } from './CellInspector';
 import type { CellConfig } from './useCellConfig';
 import type { QBOResolvedValues } from './useQBOCellValues';
@@ -69,6 +71,7 @@ const CellConfigContext = createContext<{
   isFillSource: (rowKey: string, colIdx: number) => boolean;
   onFillHandleDown: (rowKey: string, colIdx: number, colKey: string) => void;
   onCellMouseEnter: (rowKey: string, colIdx: number) => void;
+  readOnly: boolean;
 }>({
   inspecting: null,
   setInspecting: () => {},
@@ -80,10 +83,12 @@ const CellConfigContext = createContext<{
   isFillSource: () => false,
   onFillHandleDown: () => {},
   onCellMouseEnter: () => {},
+  readOnly: false,
 });
 
 export function BDFinancialTable({ sections, quarters, compact, visibleIndices, getCellConfig, onCellConfigSaved, qboResolvedValues }: Props) {
   const { user } = useAuth();
+  const readOnly = useGrayedOutControl('bdRoiEditing');
   const [collapsed, setCollapsed] = useState<Set<string>>(new Set());
   const [editingCell, setEditingCell] = useState<{ rowKey: string; col: number } | null>(null);
   const [editValue, setEditValue] = useState('');
@@ -106,7 +111,7 @@ export function BDFinancialTable({ sections, quarters, compact, visibleIndices, 
   // Apply fill when drag ends
   const applyFill = useCallback(async () => {
     const result = endDrag();
-    if (!result || !getCellConfig) return;
+    if (readOnly || !result || !getCellConfig) return;
 
     const sourceConfig = getCellConfig(result.source!.rowKey, result.source!.colKey);
     if (!sourceConfig) return;
@@ -200,7 +205,7 @@ export function BDFinancialTable({ sections, quarters, compact, visibleIndices, 
         }
       }
     }
-  }, [endDrag, getCellConfig, onCellConfigSaved, sections, user, indices]);
+  }, [endDrag, getCellConfig, onCellConfigSaved, sections, user, indices, readOnly]);
 
   // Global mouseup/mousemove to end drag and prevent scroll during fill
   useEffect(() => {
@@ -251,7 +256,7 @@ export function BDFinancialTable({ sections, quarters, compact, visibleIndices, 
   };
 
   const commitEdit = (row: TableRow) => {
-    if (!editingCell) return;
+    if (readOnly || !editingCell) return;
     const val = parseFloat(editValue) || 0;
     row.onEdit?.(editingCell.col, val);
     setEditingCell(null);
@@ -301,8 +306,9 @@ export function BDFinancialTable({ sections, quarters, compact, visibleIndices, 
 
   // Fill handle callbacks
   const onFillHandleDown = useCallback((rowKey: string, colIdx: number, colKey: string) => {
+    if (readOnly) return;
     startDrag(rowKey, colIdx, colKey);
-  }, [startDrag]);
+  }, [startDrag, readOnly]);
 
   const onCellMouseEnter = useCallback((rowKey: string, colIdx: number) => {
     if (fillState.isDragging) {
@@ -315,7 +321,7 @@ export function BDFinancialTable({ sections, quarters, compact, visibleIndices, 
       getCellConfig, inspecting, setInspecting, qboResolvedValues: mergedQbo,
       formulaMode, sections, formulaResolvedValues,
       fillIsDragging: fillState.isDragging, isFillTarget, isFillSource: isFillSource,
-      onFillHandleDown, onCellMouseEnter,
+      onFillHandleDown, onCellMouseEnter, readOnly,
     }}>
       <div className="flex gap-0">
         <div className={`border border-border/50 rounded-md overflow-hidden ${inspecting ? 'flex-1 min-w-0' : 'w-full'}`}>
@@ -470,7 +476,7 @@ function RowBlock({
 }) {
   const {
     getCellConfig, inspecting, setInspecting, qboResolvedValues, formulaMode, sections, formulaResolvedValues,
-    fillIsDragging, isFillTarget, isFillSource, onFillHandleDown, onCellMouseEnter,
+    fillIsDragging, isFillTarget, isFillSource, onFillHandleDown, onCellMouseEnter, readOnly,
   } = useContext(CellConfigContext);
   const totalClass = row.isTotal ? 'font-bold border-t-2 border-b-2 border-foreground/20' : '';
   const subtotalClass = row.isSubtotal ? 'font-semibold border-t border-border/50' : '';
@@ -564,6 +570,9 @@ function RowBlock({
         const showFillHandle = (isInspected || isFillSource(row.key, displayIdx)) && !fillIsDragging && !formulaMode.active;
         const isTarget = isFillTarget(row.key, displayIdx);
 
+        // Grayed: input cells and cells driven by a formula or QuickBooks setting.
+        const grayedCell = readOnly && !!(row.editable || isFormulaCell || isQboCell);
+
         return (
           <td
             key={origIdx}
@@ -571,9 +580,10 @@ function RowBlock({
               ${isInspected ? 'ring-1 ring-primary/50 bg-primary/5' : ''}
               ${formulaMode.active ? 'hover:ring-1 hover:ring-emerald-400/50 hover:bg-emerald-500/5' : ''}
               ${isTarget ? 'ring-1 ring-blue-400/60 bg-blue-500/10' : ''}
+              ${grayedCell ? '!cursor-not-allowed' : ''}
             `}
             style={{
-              color: row.editable && !formulaMode.active ? '#60a5fa' : isGreenDelta ? '#34d399' : isRedDelta ? '#f87171' : undefined,
+              color: row.editable && !readOnly && !formulaMode.active ? '#60a5fa' : isGreenDelta ? '#34d399' : isRedDelta ? '#f87171' : undefined,
             }}
             onClick={handleCellClick}
             onMouseEnter={() => onCellMouseEnter(row.key, displayIdx)}
@@ -597,19 +607,30 @@ function RowBlock({
                 <Loader2 className="h-2.5 w-2.5 animate-spin text-blue-500/60" />
               </span>
             ) : (
-              <span className={`inline-flex items-center gap-0.5 ${!row.editable && !isGreenDelta && !isRedDelta ? 'text-foreground' : ''}`}>
-                {cellConfig?.cell_type === 'formula' && (
-                  <FunctionSquare className="h-2.5 w-2.5 text-emerald-500/60 flex-shrink-0" />
-                )}
-                {cellConfig?.cell_type === 'qbo_metric' && (
-                  <Database className="h-2.5 w-2.5 text-blue-500/60 flex-shrink-0" />
-                )}
-                {formatBDValue(displayVal, row.format)}
-              </span>
+              <GrayedOut when={grayedCell} passClicks>
+                <span className={`inline-flex items-center gap-0.5 ${!row.editable && !isGreenDelta && !isRedDelta ? 'text-foreground' : ''}`}>
+                  {cellConfig?.cell_type === 'formula' && (
+                    <FunctionSquare className="h-2.5 w-2.5 text-emerald-500/60 flex-shrink-0" />
+                  )}
+                  {cellConfig?.cell_type === 'qbo_metric' && (
+                    <Database className="h-2.5 w-2.5 text-blue-500/60 flex-shrink-0" />
+                  )}
+                  {formatBDValue(displayVal, row.format)}
+                </span>
+              </GrayedOut>
             )}
 
             {/* Fill handle — small blue square at bottom-right */}
-            {showFillHandle && (
+            {showFillHandle && readOnly && (
+              <GrayedOut when className="absolute bottom-[-1px] right-[-1px] z-10">
+                <button
+                  type="button"
+                  aria-label="Fill handle"
+                  className="block w-[7px] h-[7px] border border-muted-foreground rounded-[1px]"
+                />
+              </GrayedOut>
+            )}
+            {showFillHandle && !readOnly && (
               <div
                 className="absolute bottom-[-1px] right-[-1px] w-[7px] h-[7px] bg-primary border border-background rounded-[1px] cursor-crosshair z-10 hover:scale-150 transition-transform"
                 onMouseDown={(e) => {

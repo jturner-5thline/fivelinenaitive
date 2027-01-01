@@ -97,6 +97,7 @@ import { Sheet, SheetContent } from '@/components/ui/sheet';
 import { usePipelineScrollPersistence } from '@/hooks/usePipelineScrollPersistence';
 import { useDealStages } from '@/contexts/DealStagesContext';
 import { NaitiveDealOverlay } from '@/components/naitive-pipeline/NaitiveDealOverlay';
+import { useGrayedOutControl } from '@/hooks/useGrayedOutControl';
 import { cn } from '@/lib/utils';
 import { useMediaQuery } from '@/hooks/useMediaQuery';
 import { DEALS_LG_QUERY, resolveDealDetailMode } from '@/lib/dealDetailMode';
@@ -192,6 +193,15 @@ export default function Dashboard() {
   // NaitiveDealOverlay popup (Deal Space, Deal Info, etc.) instead of
   // keeping just the side panel open.
   const [forceOverlayDealId, setForceOverlayDealId] = useState<string | null>(null);
+
+  // A `?dealAction=status-report` link must not linger while Status Report is grayed out.
+  const statusReportGrayed = useGrayedOutControl('statusReport');
+  useEffect(() => {
+    if (!statusReportGrayed || overlaySearchParams.get('dealAction') !== 'status-report') return;
+    const next = new URLSearchParams(overlaySearchParams);
+    next.delete('dealAction');
+    setOverlaySearchParams(next, { replace: true });
+  }, [statusReportGrayed, overlaySearchParams, setOverlaySearchParams]);
 
   // Persist board scroll position when the deal overlay opens/closes.
   const boardScrollContainerRef = useRef<HTMLDivElement | null>(null);

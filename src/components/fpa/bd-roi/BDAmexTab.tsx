@@ -1,8 +1,11 @@
+import { GrayedOut } from '@/components/shared/GrayedOut';
+import { useGrayedOutControl } from '@/hooks/useGrayedOutControl';
 import { useBDRoiStore } from './useBDRoiStore';
 import { formatBDCurrency } from './bdRoiFormatters';
 
 export function BDAmexTab() {
   const { amex, updateAmex } = useBDRoiStore();
+  const readOnly = useGrayedOutControl('bdRoiEditing');
   const total = amex.reduce((s, t) => s + t.amount, 0);
 
   return (
@@ -27,32 +30,40 @@ export function BDAmexTab() {
               {amex.map((txn, i) => (
                 <tr key={i} className="border-b border-border/30 hover:bg-muted/20">
                   <td className="px-3 py-1.5">
-                    <input
-                      type="text" value={txn.date}
-                      onChange={e => updateAmex(i, 'date', e.target.value)}
-                      className="bg-transparent border-0 outline-none text-[11px] text-primary hover:bg-muted/30 focus:bg-muted/30 rounded px-1"
-                    />
+                    <GrayedOut when={readOnly}>
+                      <input
+                        type="text" value={txn.date}
+                        onChange={e => { if (!readOnly) updateAmex(i, 'date', e.target.value); }}
+                        className="bg-transparent border-0 outline-none text-[11px] text-primary hover:bg-muted/30 focus:bg-muted/30 rounded px-1"
+                      />
+                    </GrayedOut>
                   </td>
                   <td className="px-3 py-1.5">
-                    <input
-                      type="text" value={txn.description}
-                      onChange={e => updateAmex(i, 'description', e.target.value)}
-                      className="w-full bg-transparent border-0 outline-none text-[11px] text-primary hover:bg-muted/30 focus:bg-muted/30 rounded px-1"
-                    />
+                    <GrayedOut when={readOnly} className="flex w-full">
+                      <input
+                        type="text" value={txn.description}
+                        onChange={e => { if (!readOnly) updateAmex(i, 'description', e.target.value); }}
+                        className="w-full bg-transparent border-0 outline-none text-[11px] text-primary hover:bg-muted/30 focus:bg-muted/30 rounded px-1"
+                      />
+                    </GrayedOut>
                   </td>
                   <td className="px-3 py-1.5 text-right">
-                    <input
-                      type="number" value={txn.amount}
-                      onChange={e => updateAmex(i, 'amount', parseFloat(e.target.value) || 0)}
-                      className="w-20 text-right bg-transparent border-0 outline-none text-[11px] text-primary hover:bg-muted/30 focus:bg-muted/30 rounded px-1"
-                    />
+                    <GrayedOut when={readOnly}>
+                      <input
+                        type="number" value={txn.amount}
+                        onChange={e => { if (!readOnly) updateAmex(i, 'amount', parseFloat(e.target.value) || 0); }}
+                        className="w-20 text-right bg-transparent border-0 outline-none text-[11px] text-primary hover:bg-muted/30 focus:bg-muted/30 rounded px-1"
+                      />
+                    </GrayedOut>
                   </td>
                   <td className="px-3 py-1.5">
-                    <input
-                      type="text" value={txn.category}
-                      onChange={e => updateAmex(i, 'category', e.target.value)}
-                      className="bg-transparent border-0 outline-none text-[11px] text-primary hover:bg-muted/30 focus:bg-muted/30 rounded px-1"
-                    />
+                    <GrayedOut when={readOnly}>
+                      <input
+                        type="text" value={txn.category}
+                        onChange={e => { if (!readOnly) updateAmex(i, 'category', e.target.value); }}
+                        className="bg-transparent border-0 outline-none text-[11px] text-primary hover:bg-muted/30 focus:bg-muted/30 rounded px-1"
+                      />
+                    </GrayedOut>
                   </td>
                 </tr>
               ))}

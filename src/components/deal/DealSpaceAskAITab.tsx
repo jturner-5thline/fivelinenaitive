@@ -18,6 +18,8 @@ import { useDealSpaceConversations } from '@/hooks/useDealSpaceConversations';
 import { useDealSpaceDocuments, type DealSpaceDocument } from '@/hooks/useDealSpaceDocuments';
 import { useDealSpaceFinancials } from '@/hooks/useDealSpaceFinancials';
 import { useDealAiInstructions } from '@/hooks/useDealAiInstructions';
+import { GrayedOut } from '@/components/shared/GrayedOut';
+import { useGrayedOutControl } from '@/hooks/useGrayedOutControl';
 import { Switch } from '@/components/ui/switch';
 import { Label } from '@/components/ui/label';
 import { Textarea } from '@/components/ui/textarea';
@@ -514,11 +516,13 @@ function DealSpaceAskAITabImpl({ dealId }: DealSpaceAskAITabProps) {
   const { documents, getDownloadUrl } = useDealSpaceDocuments(deferredDealId);
   const { financials } = useDealSpaceFinancials(deferredDealId);
 
+  const statusReportGrayed = useGrayedOutControl('statusReport');
   const openStatusReport = useCallback(() => {
+    if (statusReportGrayed) return;
     window.dispatchEvent(
       new CustomEvent('naitive:open-status-report', { detail: { dealId } }),
     );
-  }, [dealId]);
+  }, [dealId, statusReportGrayed]);
   const {
     messages, sendMessage, clearMessages, isLoading: isAILoading,
     setMessages, scope, setScope,
@@ -1435,14 +1439,16 @@ CRITICAL RULES:
                     {isDraftingEmail ? 'Drafting submission email…' : 'Draft Submission Email'}
                   </button>
 
-                  <button
-                    type="button"
-                    onClick={openStatusReportModal}
-                    className="w-full text-left text-sm p-3 rounded-lg transition-colors flex items-center gap-2.5 bg-primary/10 hover:bg-primary/20 border border-primary/20 font-medium text-primary"
-                  >
-                    <FileBarChart className="h-4 w-4 flex-shrink-0" />
-                    Generate Status Report
-                  </button>
+                  <GrayedOut when={statusReportGrayed} className="flex w-full">
+                    <button
+                      type="button"
+                      onClick={openStatusReportModal}
+                      className="w-full text-left text-sm p-3 rounded-lg transition-colors flex items-center gap-2.5 bg-primary/10 hover:bg-primary/20 border border-primary/20 font-medium text-primary"
+                    >
+                      <FileBarChart className="h-4 w-4 flex-shrink-0" />
+                      Generate Status Report
+                    </button>
+                  </GrayedOut>
 
                   <button
                     type="button"

@@ -1,6 +1,8 @@
 import { useMemo } from 'react';
 import { Tabs, TabsList, TabsTrigger, TabsContent } from '@/components/ui/tabs';
 import { Input } from '@/components/ui/input';
+import { GrayedOut } from '@/components/shared/GrayedOut';
+import { useGrayedOutControl } from '@/hooks/useGrayedOutControl';
 import { useBDRoiStore } from './useBDRoiStore';
 import { QUARTERS_16, PARTNER_EXPENSE_LABELS } from './bdRoiData';
 import { rollingSum, ytdSum, allTimeSum, safeDiv } from './bdRoiFormulas';
@@ -93,6 +95,7 @@ function buildSections(
 
 export function BDPartnerTab({ visibleQuarters }: { visibleQuarters: Set<string> }) {
   const store = useBDRoiStore();
+  const readOnly = useGrayedOutControl('bdRoiEditing');
   const { partnerAssumptions, partnerProjections, partnerActuals } = store;
   const vi = useMemo(() => getVisibleIndices(QUARTERS_16, visibleQuarters), [visibleQuarters]);
 
@@ -148,15 +151,18 @@ export function BDPartnerTab({ visibleQuarters }: { visibleQuarters: Set<string>
           ].map(({ key, label, pct }) => (
             <div key={key}>
               <label className="text-[10px] text-muted-foreground block mb-1">{label}</label>
-              <Input
-                type="number"
-                className="h-7 text-[11px]"
-                value={pct ? (assumptions as any)[key] * 100 : (assumptions as any)[key]}
-                onChange={e => {
-                  const v = parseFloat(e.target.value) || 0;
-                  store.updateAssumption('partnerAssumptions', key, pct ? v / 100 : v);
-                }}
-              />
+              <GrayedOut when={readOnly} className="flex w-full">
+                <Input
+                  type="number"
+                  className="h-7 text-[11px]"
+                  value={pct ? (assumptions as any)[key] * 100 : (assumptions as any)[key]}
+                  onChange={e => {
+                    if (readOnly) return;
+                    const v = parseFloat(e.target.value) || 0;
+                    store.updateAssumption('partnerAssumptions', key, pct ? v / 100 : v);
+                  }}
+                />
+              </GrayedOut>
             </div>
           ))}
         </div>

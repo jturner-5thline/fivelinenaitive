@@ -27,6 +27,8 @@ import { DocStylesOnce, DocSection, DocMetaRow, SourceDataDisclosure, InlineEdit
 import { InsightsDrilldownDrawer, type DrilldownColumn, type DrilldownContext } from '../insights/InsightsDrilldownDrawer';
 import { KpiDrillDownDialog, type KpiLike } from './qir/KpiDrillDownDialog';
 import { AddKpiDialog } from './qir/AddKpiDialog';
+import { GrayedOut } from '@/components/shared/GrayedOut';
+import { useGrayedOutControl } from '@/hooks/useGrayedOutControl';
 import { QirVersionHistoryButton } from './qir/QirVersionHistoryButton';
 import type { InsightsMetricOption } from './qir/insightsMetricRegistry';
 import { SalesClientsKpiCard } from './qir/SalesClientsKpiCard';
@@ -235,12 +237,14 @@ const selectStyle: React.CSSProperties = {
   colorScheme: 'dark',
 };
 
-function Btn({ children, onClick, variant = 'default', icon: Icon, ariaLabel }: {
+function Btn({ children, onClick, variant = 'default', icon: Icon, ariaLabel, disabled, className }: {
   children?: React.ReactNode;
   onClick?: () => void;
   variant?: 'default' | 'ghost' | 'danger';
   icon?: React.ElementType;
   ariaLabel?: string;
+  disabled?: boolean;
+  className?: string;
 }) {
   const variants: Record<string, React.CSSProperties> = {
     default: { background: 'rgba(40,90,150,0.35)', border: '1px solid rgba(80,150,220,0.25)', color: '#cfe6ff' },
@@ -252,6 +256,8 @@ function Btn({ children, onClick, variant = 'default', icon: Icon, ariaLabel }: 
     <button
       onClick={onClick}
       aria-label={ariaLabel}
+      disabled={disabled}
+      className={className}
       style={{
         display: 'inline-flex',
         alignItems: 'center',
@@ -268,6 +274,7 @@ function Btn({ children, onClick, variant = 'default', icon: Icon, ariaLabel }: 
         ...variants[variant],
       }}
       onMouseEnter={e => {
+        if (disabled) return;
         e.currentTarget.style.background = variant === 'default' ? 'rgba(40,110,180,0.55)' : 'rgba(255,255,255,0.04)';
       }}
       onMouseLeave={e => {
@@ -581,6 +588,7 @@ export function useQuarterlyReportState(
 ) {
   const { company } = useCompany();
   const { user } = useAuth();
+  const resetGrayed = useGrayedOutControl('reportReset');
   const seed = useMemo<ReportState>(
     () => (initialState ? createQuarterlyReportSeed(initialState) : cloneSeed()),
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -828,6 +836,7 @@ export function useQuarterlyReportState(
   };
 
   const reset = () => {
+    if (resetGrayed) return;
     setStateLocal(seed);
     latestStateRef.current = seed;
     setIsDirty(JSON.stringify(seed) !== lastLoadedSnapshotRef.current);
@@ -3781,6 +3790,7 @@ export function QuarterlyInsightsReportPage({ s, set, reset, save, print, canEdi
 }) {
   const rk = reportKey || 'naitive.quarterlyReport.adhoc';
   const { company: hdrCompany } = useCompany();
+  const resetButtonGrayed = useGrayedOutControl('reportReset');
   const handleRestoreVersion = useCallback((content: any) => {
     if (!content || typeof content !== 'object') return;
     set(() => ({ ...content } as ReportState));
@@ -3953,7 +3963,9 @@ export function QuarterlyInsightsReportPage({ s, set, reset, save, print, canEdi
         </div>
       </Card>
       <div className="qir-no-print" style={{ display: 'flex', justifyContent: 'flex-end', gap: 8, paddingTop: 4 }}>
-        <Btn icon={RotateCcw} variant="ghost" onClick={reset}>Reset</Btn>
+        <GrayedOut when={resetButtonGrayed}>
+          <Btn icon={RotateCcw} variant="ghost" onClick={reset}>Reset</Btn>
+        </GrayedOut>
         <span title={canEdit === false ? 'You do not have permission to save' : 'Save report for everyone'}>
           <Btn
             icon={isSaving ? Loader2 : justSaved ? Check : SaveIcon}

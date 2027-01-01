@@ -1,5 +1,10 @@
 # Roadmap
 
+## Grayed-out controls (5th Line)
+- [x] 12 controls inactive for 5th Line only, switches in src/lib/grayedOutControls.ts. Tests and preview with saves and syncs blocked pass.
+- [ ] Publish so the live site shows them grayed — James will publish.
+- [ ] "Published on FLEx" switch on Write Up is still active (not on the list) — needs James's decision.
+
 ## Master Plan Debt Schedule
 - [x] Debt Schedule under OPEX & Partner Comp (per plan), Debt Service calculated with manual override, connector 0.16.0, save rules live (0154); saved Debt Service rows unchanged. Tests, throwaway-database checks and preview at 1280x1800 and 390x844 with saves intercepted pass. No real save or live Claude request made.
 - [ ] Publish and refresh the Claude connector — James will publish.

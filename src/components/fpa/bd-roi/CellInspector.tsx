@@ -5,6 +5,8 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@
 import { FunctionSquare, Database, FileText, X, Calendar, Save, Loader2, Plus, Minus, Divide } from 'lucide-react';
 import { supabase } from '@/integrations/supabase/client';
 import { useAuth } from '@/contexts/AuthContext';
+import { GrayedOut } from '@/components/shared/GrayedOut';
+import { useGrayedOutControl } from '@/hooks/useGrayedOutControl';
 import type { CellConfig } from './useCellConfig';
 import { resolveSingleCell } from './useQBOCellValues';
 import { resolveFormula, rowKeyToRefLabel, displayFormulaToInternal, internalFormulaToDisplay } from './formulaEngine';
@@ -61,6 +63,7 @@ export function CellInspector({
   onFormulaResolved, enterFormulaMode, exitFormulaMode, formulaModeActive, sections,
 }: Props) {
   const { user } = useAuth();
+  const readOnly = useGrayedOutControl('bdRoiEditing');
   const [cellType, setCellType] = useState<CellConfig['cell_type']>(config.cell_type);
   const [qboEntity, setQboEntity] = useState(config.qbo_entity ?? '');
   const [qboAccount, setQboAccount] = useState(config.qbo_account ?? '');
@@ -91,7 +94,7 @@ export function CellInspector({
 
   // Activate/deactivate formula mode when cell type changes
   useEffect(() => {
-    if (cellType === 'formula') {
+    if (cellType === 'formula' && !readOnly) {
       enterFormulaMode?.((rowKey: string, label: string) => {
         const refLabel = sections
           ? rowKeyToRefLabel(rowKey, sections)
@@ -106,7 +109,7 @@ export function CellInspector({
     } else {
       exitFormulaMode?.();
     }
-  }, [cellType, enterFormulaMode, exitFormulaMode, sections]);
+  }, [cellType, enterFormulaMode, exitFormulaMode, sections, readOnly]);
 
   // Preview resolved formula value
   const formulaPreview = useMemo(() => {
@@ -159,6 +162,7 @@ export function CellInspector({
   }, []);
 
   const handleSave = async () => {
+    if (readOnly) return;
     setSaving(true);
     try {
       const { data: companyMember } = await supabase
@@ -266,10 +270,12 @@ export function CellInspector({
       {/* Cell Type Selector */}
       <div>
         <div className="text-[10px] text-muted-foreground mb-1">Cell Type</div>
-        <Select value={cellType} onValueChange={(v) => setCellType(v as CellConfig['cell_type'])}>
-          <SelectTrigger className="h-7 text-xs">
-            <SelectValue />
-          </SelectTrigger>
+        <Select value={cellType} onValueChange={(v) => { if (!readOnly) setCellType(v as CellConfig['cell_type']); }}>
+          <GrayedOut when={readOnly} className="flex w-full">
+            <SelectTrigger className="h-7 text-xs">
+              <SelectValue />
+            </SelectTrigger>
+          </GrayedOut>
           <SelectContent>
             <SelectItem value="static">Static</SelectItem>
             <SelectItem value="formula">Formula</SelectItem>
@@ -283,33 +289,38 @@ export function CellInspector({
         <div className="space-y-2">
           <div>
             <div className="text-[10px] text-muted-foreground mb-1">Formula</div>
-            <textarea
-              ref={formulaRef}
-              value={displayFormula}
-              onChange={e => setDisplayFormula(e.target.value)}
-              placeholder="Click cells in the grid or type references..."
-              className="w-full bg-muted/50 rounded px-2 py-1.5 font-mono text-[10px] text-emerald-400 border border-emerald-500/30 resize-none focus:outline-none focus:ring-1 focus:ring-emerald-500/50"
-              rows={3}
-            />
+            <GrayedOut when={readOnly} className="flex w-full">
+              <textarea
+                ref={formulaRef}
+                value={displayFormula}
+                onChange={e => { if (!readOnly) setDisplayFormula(e.target.value); }}
+                placeholder="Click cells in the grid or type references..."
+                className="w-full bg-muted/50 rounded px-2 py-1.5 font-mono text-[10px] text-emerald-400 border border-emerald-500/30 resize-none focus:outline-none focus:ring-1 focus:ring-emerald-500/50"
+                rows={3}
+              />
+            </GrayedOut>
           </div>
 
           {/* Operator toolbar */}
           <div className="flex items-center gap-1">
             {OPERATORS.map(op => (
-              <button
-                key={op.label}
-                onClick={() => insertOperator(op.value)}
-                className="w-7 h-7 flex items-center justify-center rounded border border-border/50 bg-muted/30 hover:bg-muted text-xs font-mono text-foreground hover:text-primary transition-colors"
-              >
-                {op.label}
-              </button>
+              <GrayedOut key={op.label} when={readOnly}>
+                <button
+                  onClick={() => { if (!readOnly) insertOperator(op.value); }}
+                  className="w-7 h-7 flex items-center justify-center rounded border border-border/50 bg-muted/30 hover:bg-muted text-xs font-mono text-foreground hover:text-primary transition-colors"
+                >
+                  {op.label}
+                </button>
+              </GrayedOut>
             ))}
-            <button
-              onClick={() => setDisplayFormula('')}
-              className="ml-auto text-[10px] text-muted-foreground hover:text-destructive px-1.5 py-0.5"
-            >
-              Clear
-            </button>
+            <GrayedOut when={readOnly} className="ml-auto">
+              <button
+                onClick={() => { if (!readOnly) setDisplayFormula(''); }}
+                className="ml-auto text-[10px] text-muted-foreground hover:text-destructive px-1.5 py-0.5"
+              >
+                Clear
+              </button>
+            </GrayedOut>
           </div>
 
           {/* Hint */}
@@ -354,10 +365,12 @@ export function CellInspector({
 
           <div>
             <div className="text-[10px] text-muted-foreground mb-1">Entity</div>
-            <Select value={qboEntity} onValueChange={setQboEntity}>
-              <SelectTrigger className="h-7 text-xs">
-                <SelectValue placeholder="Select entity..." />
-              </SelectTrigger>
+            <Select value={qboEntity} onValueChange={(v) => { if (!readOnly) setQboEntity(v); }}>
+              <GrayedOut when={readOnly} className="flex w-full">
+                <SelectTrigger className="h-7 text-xs">
+                  <SelectValue placeholder="Select entity..." />
+                </SelectTrigger>
+              </GrayedOut>
               <SelectContent>
                 {entities.map(e => (
                   <SelectItem key={e.realm_id} value={e.company_name}>{e.company_name}</SelectItem>
@@ -371,10 +384,12 @@ export function CellInspector({
 
           <div>
             <div className="text-[10px] text-muted-foreground mb-1">Account</div>
-            <Select value={qboAccount} onValueChange={setQboAccount}>
-              <SelectTrigger className="h-7 text-xs">
-                <SelectValue placeholder="Select account..." />
-              </SelectTrigger>
+            <Select value={qboAccount} onValueChange={(v) => { if (!readOnly) setQboAccount(v); }}>
+              <GrayedOut when={readOnly} className="flex w-full">
+                <SelectTrigger className="h-7 text-xs">
+                  <SelectValue placeholder="Select account..." />
+                </SelectTrigger>
+              </GrayedOut>
               <SelectContent>
                 {accounts.map(a => (
                   <SelectItem key={a.qb_id} value={a.name ?? a.qb_id}>{a.name}</SelectItem>
@@ -388,10 +403,12 @@ export function CellInspector({
 
           <div>
             <div className="text-[10px] text-muted-foreground mb-1">Aggregation</div>
-            <Select value={qboAggregation} onValueChange={setQboAggregation}>
-              <SelectTrigger className="h-7 text-xs">
-                <SelectValue />
-              </SelectTrigger>
+            <Select value={qboAggregation} onValueChange={(v) => { if (!readOnly) setQboAggregation(v); }}>
+              <GrayedOut when={readOnly} className="flex w-full">
+                <SelectTrigger className="h-7 text-xs">
+                  <SelectValue />
+                </SelectTrigger>
+              </GrayedOut>
               <SelectContent>
                 {AGGREGATION_OPTIONS.map(o => (
                   <SelectItem key={o.value} value={o.value}>{o.label}</SelectItem>
@@ -424,15 +441,17 @@ export function CellInspector({
       {isDirty && (
         <>
           <Separator />
-          <Button
-            size="sm"
-            className="w-full h-7 text-xs"
-            onClick={handleSave}
-            disabled={saving || (cellType === 'qbo_metric' && (!qboEntity || !qboAccount)) || (cellType === 'formula' && formulaPreview === null && displayFormula.trim().length > 0)}
-          >
-            {saving ? <Loader2 className="h-3 w-3 animate-spin mr-1" /> : <Save className="h-3 w-3 mr-1" />}
-            Save Configuration
-          </Button>
+          <GrayedOut when={readOnly} className="flex w-full">
+            <Button
+              size="sm"
+              className="w-full h-7 text-xs"
+              onClick={handleSave}
+              disabled={saving || (cellType === 'qbo_metric' && (!qboEntity || !qboAccount)) || (cellType === 'formula' && formulaPreview === null && displayFormula.trim().length > 0)}
+            >
+              {saving ? <Loader2 className="h-3 w-3 animate-spin mr-1" /> : <Save className="h-3 w-3 mr-1" />}
+              Save Configuration
+            </Button>
+          </GrayedOut>
         </>
       )}
     </div>

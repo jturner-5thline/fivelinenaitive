@@ -34,6 +34,8 @@ import {
   TooltipProvider,
   TooltipTrigger,
 } from '@/components/ui/tooltip';
+import { GrayedOut } from '@/components/shared/GrayedOut';
+import { useGrayedOutControl } from '@/hooks/useGrayedOutControl';
 import { InlineStatusDropdown } from './InlineStatusDropdown';
 import { InlineStageDropdown } from './InlineStageDropdown';
 import { FlagNoteDialog } from './FlagNoteDialog';
@@ -117,6 +119,7 @@ function DealListCardRowImpl({
   const { isAdmin } = useAdminRole();
   const { pipelines } = usePipelineContext();
   const showDraftStatusReport = preferences.showDraftStatusReportButton === true;
+  const statusReportGrayed = useGrayedOutControl('statusReport');
   // Hidden with a single pipeline, and for deals in a siloed pipeline
   // (Projects, Distressed Debt) that can never move elsewhere.
   const canMoveToPipeline =
@@ -353,9 +356,8 @@ function DealListCardRowImpl({
                     {deal.contactEmail ? `Email ${deal.contactEmail}` : 'Email client contact'}
                   </TooltipContent>
                 </Tooltip>
-                {showDraftStatusReport && (
-                <Tooltip>
-                  <TooltipTrigger asChild>
+                {showDraftStatusReport && (() => {
+                  const draftReportButton = (
                     <Button
                       variant="ghost"
                       size="icon"
@@ -363,6 +365,7 @@ function DealListCardRowImpl({
                       aria-label="Draft status report"
                       onClick={(e) => {
                         e.stopPropagation();
+                        if (statusReportGrayed) return;
                         const next = new URLSearchParams(searchParams);
                         next.set('deal', deal.id);
                         next.set('dealAction', 'status-report');
@@ -371,10 +374,14 @@ function DealListCardRowImpl({
                     >
                       <FileText className="h-3.5 w-3.5" />
                     </Button>
-                  </TooltipTrigger>
-                  <TooltipContent side="top">Draft status report</TooltipContent>
-                </Tooltip>
-                )}
+                  );
+                  return statusReportGrayed ? <GrayedOut when>{draftReportButton}</GrayedOut> : (
+                    <Tooltip>
+                      <TooltipTrigger asChild>{draftReportButton}</TooltipTrigger>
+                      <TooltipContent side="top">Draft status report</TooltipContent>
+                    </Tooltip>
+                  );
+                })()}
               </TooltipProvider>
             </div>
           )}

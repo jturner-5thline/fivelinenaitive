@@ -267,6 +267,8 @@ import { getDealInactiveReason, inactiveReasonLabel } from '@/utils/dealLifecycl
 import { exportDealToCSV, exportDealToPDF, exportDealToWord, exportStatusReportToPDF, exportStatusReportToWord, buildStatusReportPdfFile } from '@/utils/dealExport';
 import type { StatusReportEditableContent } from '@/utils/dealExport';
 import { StatusReportPreviewModal } from '@/components/deal/StatusReportPreviewModal';
+import { GrayedOut } from '@/components/shared/GrayedOut';
+import { useGrayedOutControl } from '@/hooks/useGrayedOutControl';
 import { LenderPipelineSnapshot } from '@/components/deal/LenderPipelineSnapshot';
 import { LenderRowBoundary } from '@/components/deal/LenderRowBoundary';
 import { DraftAndSendDialog, type DraftAndSendInitial } from '@/components/deal/DraftAndSendDialog';
@@ -715,7 +717,7 @@ export default function DealDetail() {
   const { user } = useAuth();
   // 5th Line-only surfaces (Analysis tab).
   const canSeeAnalysisTabBase = canUse5thLineProprietaryActions(user);
-  const { company, members, isAdmin: isCompanyAdmin } = useCompany();
+  const { company, members, isAdmin: isCompanyAdmin, isLoading: isCompanyLoading } = useCompany();
   const { visibility: widgetVis, setWidgetVisible, order: widgetOrder, setOrder: setWidgetOrder, orderIndex: wOrd } = useDealWidgetVisibility();
   const { features: companyFeatures } = useCompanyFeatures();
   const requestStatusChange = useRequestStatusChange();
@@ -743,6 +745,10 @@ export default function DealDetail() {
   const [statusEmailDraftInitial, setStatusEmailDraftInitial] =
     useState<DraftAndSendInitial | null>(null);
   const { profile } = useProfile();
+  const statusReportGrayed = useGrayedOutControl('statusReport');
+  const openStatusReport = useCallback(() => {
+    if (!statusReportGrayed) setShowStatusReportPreview(true);
+  }, [statusReportGrayed]);
 
   // Allow other deal-scoped components (e.g. the Deal Space Ask AI tab) to
   // open the Status Report Preview modal via a window event. This avoids
@@ -751,22 +757,24 @@ export default function DealDetail() {
     const handler = (e: Event) => {
       const detail = (e as CustomEvent<{ dealId?: string }>).detail;
       if (!detail?.dealId || detail.dealId === id) {
-        setShowStatusReportPreview(true);
+        openStatusReport();
       }
     };
     window.addEventListener('naitive:open-status-report', handler as EventListener);
     return () => window.removeEventListener('naitive:open-status-report', handler as EventListener);
-  }, [id]);
+  }, [id, openStatusReport]);
 
   // Deep-link support: `?dealAction=status-report` (used by the deals list
   // quick actions) opens the Status Report Preview right after mount.
+  // Waits until the company is known, so a grayed-out report never opens early.
   useEffect(() => {
     if (searchParams.get('dealAction') !== 'status-report') return;
-    setShowStatusReportPreview(true);
+    if (!company && isCompanyLoading) return;
+    openStatusReport();
     const next = new URLSearchParams(searchParams);
     next.delete('dealAction');
     setSearchParams(next, { replace: true });
-  }, [searchParams, setSearchParams]);
+  }, [searchParams, setSearchParams, openStatusReport, company, isCompanyLoading]);
 
   // Prefetch every tab's chunk on idle after DealDetail mounts. Tab switches
   // then render from the in-memory module cache instead of blocking on a
@@ -864,6 +872,7 @@ export default function DealDetail() {
   // Analysis & Write Up are 5th Line account-only: hidden entirely elsewhere.
   const canSeeAnalysisTab = canSeeAnalysisTabBase && hasNaitivePipelineAccess;
   const hasWriteUpTabAccess = hasWriteUpTabAccessFlag && hasNaitivePipelineAccess;
+  const analysisGrayed = useGrayedOutControl('analysisTab');
 
   // Fallback: if deal not in DealsContext and user is 5th Line member, fetch directly
   useEffect(() => {
@@ -1345,9 +1354,9 @@ export default function DealDetail() {
   // The Analysis tab is a 5th Line proprietary surface. Never expose it to
   // other company accounts, and snap back if a URL/persisted tab lands there.
   useEffect(() => {
-    if (dealInfoTab === 'analysis' && !canSeeAnalysisTab) setDealInfoTab('deal-info');
+    if (dealInfoTab === 'analysis' && (!canSeeAnalysisTab || analysisGrayed)) setDealInfoTab('deal-info');
     if (dealInfoTab === 'deal-writeup' && !hasWriteUpTabAccess) setDealInfoTab('deal-info');
-  }, [canSeeAnalysisTab, hasWriteUpTabAccess, dealInfoTab]);
+  }, [canSeeAnalysisTab, analysisGrayed, hasWriteUpTabAccess, dealInfoTab]);
   const [tabDirection, setTabDirection] = useState<'left' | 'right' | 'none'>('none');
   const { isHintVisible, dismissHint } = useFirstTimeHints();
   
@@ -3403,22 +3412,25 @@ export default function DealDetail() {
     <div className={cn(asWidget ? "grid grid-flow-col auto-cols-fr items-stretch gap-2 w-full h-full deal-actions-grid" : "flex flex-wrap items-center gap-2 w-full")}>
       {dealMemoButton}
       {hasNaitivePipelineAccess && <EmailPromptCenterButton dealId={id!} dealName={deal?.company} contactEmail={(deal as any)?.contactEmail ?? null} />}
-      {widgetVis.statusReport && (
-      <Tooltip>
-        <TooltipTrigger asChild>
+      {widgetVis.statusReport && (() => {
+        const statusReportButton = (
           <Button
             variant="outline"
             aria-label="Status Report"
-            onClick={() => setShowStatusReportPreview(true)}
+            onClick={openStatusReport}
             className="relative h-8 gap-2 transition-colors duration-200 hover:border-[hsl(292,46%,72%)]/60"
           >
             <FileText className="h-4 w-4" />
             <span className="text-sm">Status Report</span>
           </Button>
-        </TooltipTrigger>
-        <TooltipContent side="bottom">Status Report</TooltipContent>
-      </Tooltip>
-      )}
+        );
+        return statusReportGrayed ? <GrayedOut when>{statusReportButton}</GrayedOut> : (
+          <Tooltip>
+            <TooltipTrigger asChild>{statusReportButton}</TooltipTrigger>
+            <TooltipContent side="bottom">Status Report</TooltipContent>
+          </Tooltip>
+        );
+      })()}
       <DropdownMenu>
         <Tooltip>
           <TooltipTrigger asChild>
@@ -3538,12 +3550,14 @@ export default function DealDetail() {
                           </TabsTrigger>
                         )}
                         {canSeeAnalysisTab && !isSimplifiedDeal && !isProjectsDeal && (
-                          <TabsTrigger
-                            value="analysis"
-                            className="gap-1.5 relative whitespace-nowrap flex-shrink-0 px-0 pb-2.5 pt-1 h-auto text-[13px] leading-none rounded-none font-medium text-muted-foreground bg-transparent border-0 border-b-2 border-transparent shadow-none -mb-px hover:text-white transition-colors duration-150 data-[state=active]:bg-transparent data-[state=active]:shadow-none data-[state=active]:text-white data-[state=active]:font-semibold data-[state=active]:border-white"
-                          >
-                            Analysis
-                          </TabsTrigger>
+                          <GrayedOut when={analysisGrayed} className="flex-shrink-0">
+                            <TabsTrigger
+                              value="analysis"
+                              className="gap-1.5 relative whitespace-nowrap flex-shrink-0 px-0 pb-2.5 pt-1 h-auto text-[13px] leading-none rounded-none font-medium text-muted-foreground bg-transparent border-0 border-b-2 border-transparent shadow-none -mb-px hover:text-white transition-colors duration-150 data-[state=active]:bg-transparent data-[state=active]:shadow-none data-[state=active]:text-white data-[state=active]:font-semibold data-[state=active]:border-white"
+                            >
+                              Analysis
+                            </TabsTrigger>
+                          </GrayedOut>
                         )}
                         {/* Management tab removed per product decision. */}
                         {false && (
@@ -6513,7 +6527,7 @@ export default function DealDetail() {
 
                 </TabsContent>
 
-                {canSeeAnalysisTab && (
+                {canSeeAnalysisTab && !analysisGrayed && (
                 <TabsContent value="analysis" className={cn("mt-6", "deal-tab-fade")}>
                   <Suspense fallback={<div className="text-sm text-muted-foreground p-4">Loading…</div>}>
                     <SaaSModelTab dealId={id!} dealData={{ company: deal.company, value: deal.value, stage: deal.stage }} />
@@ -7693,7 +7707,7 @@ export default function DealDetail() {
 
       {deal && (
         <StatusReportPreviewModal
-          open={showStatusReportPreview}
+          open={showStatusReportPreview && !statusReportGrayed}
           onOpenChange={setShowStatusReportPreview}
           deal={deal}
           configuredStages={configuredStages}
@@ -7833,7 +7847,7 @@ export default function DealDetail() {
                 handleTabChange('deal-info');
                 break;
               case 'export-report':
-                setShowStatusReportPreview(true);
+                openStatusReport();
                 break;
               case 'add-lender':
                 handleTabChange('lenders');

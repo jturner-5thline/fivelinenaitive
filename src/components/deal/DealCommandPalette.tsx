@@ -10,6 +10,8 @@ import {
 } from 'lucide-react';
 import { NaitiveIcon as Sparkles } from '@/components/NaitiveIcon';
 import { cn } from '@/lib/utils';
+import { GrayedOut } from '@/components/shared/GrayedOut';
+import { useGrayedOutControl } from '@/hooks/useGrayedOutControl';
 
 interface DealCommandPaletteProps {
   isOpen: boolean;
@@ -30,6 +32,7 @@ export function DealCommandPalette({
   lenderCount = 0,
   milestoneCount = 0,
 }: DealCommandPaletteProps) {
+  const statusReportGrayed = useGrayedOutControl('statusReport');
   
   // Global keyboard shortcut
   useEffect(() => {
@@ -44,6 +47,7 @@ export function DealCommandPalette({
   }, [isOpen, onOpenChange]);
 
   const handleSelect = useCallback((value: string) => {
+    if (value === 'export-report' && statusReportGrayed) return;
     onOpenChange(false);
     
     // Tab navigation
@@ -54,7 +58,7 @@ export function DealCommandPalette({
     
     // Actions
     onAction(value);
-  }, [onOpenChange, onNavigateTab, onAction]);
+  }, [onOpenChange, onNavigateTab, onAction, statusReportGrayed]);
 
   return (
     <CommandDialog open={isOpen} onOpenChange={onOpenChange}>
@@ -113,10 +117,12 @@ export function DealCommandPalette({
               <Sparkles className="mr-2 h-4 w-4" />
               Ask AI Assistant
             </CommandItem>
-            <CommandItem value="export-report" onSelect={handleSelect}>
-              <BarChart3 className="mr-2 h-4 w-4" />
-              Export Status Report
-            </CommandItem>
+            <GrayedOut when={statusReportGrayed} className="flex">
+              <CommandItem value="export-report" onSelect={handleSelect}>
+                <BarChart3 className="mr-2 h-4 w-4" />
+                Export Status Report
+              </CommandItem>
+            </GrayedOut>
           </CommandGroup>
 
           <CommandSeparator />

@@ -14,6 +14,8 @@ import { useDemoCapabilities } from '@/hooks/useDemoCapabilities';
 import { ResizablePanelGroup, ResizablePanel, ResizableHandle } from '@/components/ui/resizable';
 
 import { useDataRoomChecklist, useDealChecklistStatus } from '@/hooks/useDataRoomChecklist';
+import { GrayedOut } from '@/components/shared/GrayedOut';
+import { useGrayedOutControl } from '@/hooks/useGrayedOutControl';
 import { useDealChecklistItems } from '@/hooks/useDealChecklistItems';
 import { useChecklistCategories } from '@/hooks/useChecklistCategories';
 import { useDealAttachments, type DealAttachment } from '@/hooks/useDealAttachments';
@@ -46,6 +48,7 @@ export function DataRoomV2({ dealId }: DataRoomV2Props) {
   const { hasPageAccess } = usePageAccessFlags();
   const { canPushFlex: demoCanPushFlex } = useDemoCapabilities();
   const canPushToFlex = hasPageAccess('flex_push') && demoCanPushFlex;
+  const flexGrayed = useGrayedOutControl('pushToFlex');
 
   // Data sources
   const { items: templateItems, loading: l1, addItem: addTemplateItem, updateItem: updateTemplateItem, deleteItem: deleteTemplateItem } = useDataRoomChecklist();
@@ -75,6 +78,7 @@ export function DataRoomV2({ dealId }: DataRoomV2Props) {
   const [isPushingToFlex, setIsPushingToFlex] = useState(false);
 
   const handlePushToFlex = useCallback(async () => {
+    if (flexGrayed) return;
     setIsPushingToFlex(true);
     try {
       const attachmentData = attachments && attachments.length > 0
@@ -111,7 +115,7 @@ export function DataRoomV2({ dealId }: DataRoomV2Props) {
     } finally {
       setIsPushingToFlex(false);
     }
-  }, [dealId, attachments, logAction]);
+  }, [dealId, attachments, logAction, flexGrayed]);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const dragCounterRef = useRef(0);
   const containerRef = useRef<HTMLDivElement>(null);
@@ -454,9 +458,8 @@ export function DataRoomV2({ dealId }: DataRoomV2Props) {
             <Upload className="h-3 w-3" />
             Upload
           </Button>
-          {canPushToFlex && (
-          <Tooltip>
-            <TooltipTrigger asChild>
+          {canPushToFlex && (() => {
+            const pushButton = (
               <Button
                 variant="outline"
                 size="sm"
@@ -467,10 +470,14 @@ export function DataRoomV2({ dealId }: DataRoomV2Props) {
                 {isPushingToFlex ? <Loader2 className="h-3 w-3 animate-spin" /> : <Send className="h-3 w-3" />}
                 Push to FLEx
               </Button>
-            </TooltipTrigger>
-            <TooltipContent>Push data room files to FLEx</TooltipContent>
-          </Tooltip>
-          )}
+            );
+            return flexGrayed ? <GrayedOut when>{pushButton}</GrayedOut> : (
+              <Tooltip>
+                <TooltipTrigger asChild>{pushButton}</TooltipTrigger>
+                <TooltipContent>Push data room files to FLEx</TooltipContent>
+              </Tooltip>
+            );
+          })()}
           <input
             ref={fileInputRef}
             type="file"
