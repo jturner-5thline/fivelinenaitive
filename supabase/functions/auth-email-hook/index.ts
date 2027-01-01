@@ -17,9 +17,8 @@ const corsHeaders = {
 // Configuration
 const SITE_NAME = "naitive"
 const SENDER_DOMAIN = "notify.noreply.naitive.co"
-const ROOT_DOMAIN = "noreply.naitive.co"
 const FROM_DOMAIN = "noreply.naitive.co"
-const SITE_URL = `https://${ROOT_DOMAIN}`
+const SITE_URL = "https://naitive.co"
 
 // Template mapping for preview mode
 const EMAIL_TEMPLATES: Record<string, React.ComponentType<any>> = {
