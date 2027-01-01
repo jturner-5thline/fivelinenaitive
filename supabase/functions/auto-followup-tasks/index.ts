@@ -9,6 +9,7 @@
 //      meetings live for the production tenant. Idempotency comes from
 //      `tasks.nylas_event_id` (never insert twice for the same event id).
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2.45.4";
+import { isPersonalEvent } from "./personalEvent.ts";
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
@@ -123,6 +124,12 @@ Deno.serve(async (req) => {
       }
       if (isSuppressedForOwner(ownerEmail, attendees)) {
         results.push({ event_id: ev.id, skipped: "owner_attendee_suppressed" });
+        await markProcessed(admin, ev.id);
+        continue;
+      }
+
+      if (await isPersonalEvent(admin, ev.user_id, ownerEmail, attendees)) {
+        results.push({ event_id: ev.id, skipped: "personal_event" });
         await markProcessed(admin, ev.id);
         continue;
       }
@@ -335,6 +342,11 @@ async function scanNylasForInternalUsers(
             .maybeSingle();
           if (existing?.id) {
             out.push({ nylas_event_id: ev.id, skipped: "already_created", task_id: existing.id });
+            continue;
+          }
+
+          if (await isPersonalEvent(admin, tok.user_id, ownerEmail, participants.map((p) => p?.email))) {
+            out.push({ nylas_event_id: ev.id, skipped: "personal_event" });
             continue;
           }
 
