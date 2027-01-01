@@ -49,23 +49,31 @@ export default defineTool({
       if (page.length < pageSize) break;
     }
 
-    let pnlQuery = sb
-      .from("qbo_pnl_snapshots")
-      .select(
-        "realm_id, period_start, period_end, accounting_method, fetched_at, income_total, cogs_total, gross_profit, operating_expenses, net_operating_income",
-      )
-      .order("period_start", { ascending: true })
-      .limit(500);
-    if (from) pnlQuery = pnlQuery.gte("period_start", from);
-    if (to) pnlQuery = pnlQuery.lt("period_end", to);
-    if (realm_id) pnlQuery = pnlQuery.eq("realm_id", realm_id);
-    const { data: pnl, error: pnlError } = await pnlQuery;
-    if (pnlError) return errorResult(pnlError.message);
+    // Read every matching snapshot: a capped oldest-first read would drop the newest.
+    const pnl: Record<string, unknown>[] = [];
+    for (let offset = 0; ; ) {
+      let q = sb
+        .from("qbo_pnl_snapshots")
+        .select(
+          "realm_id, period_start, period_end, accounting_method, fetched_at, income_total, cogs_total, gross_profit, operating_expenses, net_operating_income",
+        )
+        .order("period_start", { ascending: true })
+        .order("id")
+        .range(offset, offset + 999);
+      if (from) q = q.gte("period_start", from);
+      if (to) q = q.lt("period_end", to);
+      if (realm_id) q = q.eq("realm_id", realm_id);
+      const { data, error } = await q;
+      if (error) return errorResult(error.message);
+      if (!data?.length) break;
+      pnl.push(...(data as Record<string, unknown>[]));
+      offset += data.length;
+    }
 
     const amount = (i: Invoice) => Number(i.total_amt) || 0;
     // Revenue basis: every entity = QBO Accrual P&L Total Income
     // (Debt excludes Ramp Loans / Other Income); invoices are the billing view.
-    const revenueRows = withPnlRevenue(invoices, (pnl ?? []) as never[]);
+    const revenueRows = withPnlRevenue(invoices, pnl as never[]);
     const revAmount = (r: RevenueRowLike) => Number(r.total_amt) || 0;
     const payload = {
       timeframe: { from: from ?? null, to: to ?? null, realm_id: realm_id ?? null },
@@ -85,7 +93,7 @@ export default defineTool({
         by_month: groupAggregate(revenueRows, (r) => (r.txn_date ?? "").slice(0, 7) || "unknown", revAmount).sort((a, b) => a.key.localeCompare(b.key)),
         by_entity: groupAggregate(revenueRows, (r) => r.realm_id ?? "unknown", revAmount),
       },
-      pnl_snapshots: pnl ?? [],
+      pnl_snapshots: pnl,
       ...(include_invoices ? { invoices } : {}),
     };
 

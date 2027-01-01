@@ -4,6 +4,7 @@ import { supabase } from '@/integrations/supabase/client';
 import { useAuth } from '@/contexts/AuthContext';
 import { buildBuckets, type Granularity } from '@/lib/insightsTimeRange';
 import { QBO_ENTITIES } from '@/config/qboEntities';
+import { loadLatestPlReports } from '@/lib/latestPlReports';
 
 /**
  * Authoritative revenue series sourced from QuickBooks Online "ProfitAndLoss"
@@ -180,25 +181,10 @@ export function useQBTotalIncomeSeries(
     queryFn: async (): Promise<QBPLSeries> => {
       if (!period) return { totalIncome: 0, buckets: [], missingCount: 0, isSyncingMissing: false };
 
-      // Pull P&L rows covering [period.start - 1y, period.end + 1d] to allow
-      // enclosing reports to participate in allocation.
-      const { data: reports, error } = await supabase
-        .from('quickbooks_reports')
-        .select('realm_id, period_start, period_end, report_data, synced_at')
-        .eq('report_type', 'profit_and_loss')
-        .in('realm_id', realmIds)
-        .order('synced_at', { ascending: false });
-      if (error) throw error;
-
-      // Dedupe by (realm, period_start, period_end) keeping freshest synced_at.
-      const seen = new Set<string>();
-      const rows: RawPLRow[] = [];
-      for (const r of reports ?? []) {
-        const k = `${r.realm_id}|${r.period_start}|${r.period_end}`;
-        if (seen.has(k)) continue;
-        seen.add(k);
-        rows.push(r as RawPLRow);
-      }
+      // Freshest report per (realm, period) among those overlapping the period.
+      const rows = (await loadLatestPlReports(
+        supabase, realmIds, period.start, period.end,
+      )) as RawPLRow[];
 
       // Bucket totals.
       let missingCount = 0;

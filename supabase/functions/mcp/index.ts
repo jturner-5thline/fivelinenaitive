@@ -13582,16 +13582,22 @@ var get_revenue_metrics_default = defineTool101({
       invoices.push(...page4);
       if (page4.length < pageSize) break;
     }
-    let pnlQuery = sb.from("qbo_pnl_snapshots").select(
-      "realm_id, period_start, period_end, accounting_method, fetched_at, income_total, cogs_total, gross_profit, operating_expenses, net_operating_income"
-    ).order("period_start", { ascending: true }).limit(500);
-    if (from) pnlQuery = pnlQuery.gte("period_start", from);
-    if (to) pnlQuery = pnlQuery.lt("period_end", to);
-    if (realm_id) pnlQuery = pnlQuery.eq("realm_id", realm_id);
-    const { data: pnl, error: pnlError } = await pnlQuery;
-    if (pnlError) return errorResult(pnlError.message);
+    const pnl = [];
+    for (let offset = 0; ; ) {
+      let q = sb.from("qbo_pnl_snapshots").select(
+        "realm_id, period_start, period_end, accounting_method, fetched_at, income_total, cogs_total, gross_profit, operating_expenses, net_operating_income"
+      ).order("period_start", { ascending: true }).order("id").range(offset, offset + 999);
+      if (from) q = q.gte("period_start", from);
+      if (to) q = q.lt("period_end", to);
+      if (realm_id) q = q.eq("realm_id", realm_id);
+      const { data, error } = await q;
+      if (error) return errorResult(error.message);
+      if (!data?.length) break;
+      pnl.push(...data);
+      offset += data.length;
+    }
     const amount = (i) => Number(i.total_amt) || 0;
-    const revenueRows = withPnlRevenue(invoices, pnl ?? []);
+    const revenueRows = withPnlRevenue(invoices, pnl);
     const revAmount = (r) => Number(r.total_amt) || 0;
     const payload = {
       timeframe: { from: from ?? null, to: to ?? null, realm_id: realm_id ?? null },
@@ -13611,7 +13617,7 @@ var get_revenue_metrics_default = defineTool101({
         by_month: groupAggregate(revenueRows, (r) => (r.txn_date ?? "").slice(0, 7) || "unknown", revAmount).sort((a, b) => a.key.localeCompare(b.key)),
         by_entity: groupAggregate(revenueRows, (r) => r.realm_id ?? "unknown", revAmount)
       },
-      pnl_snapshots: pnl ?? [],
+      pnl_snapshots: pnl,
       ...include_invoices ? { invoices } : {}
     };
     return textResult(payload, payload);
