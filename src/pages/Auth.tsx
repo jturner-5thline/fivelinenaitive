@@ -578,63 +578,6 @@ const Auth = () => {
                   </Button>
                 </>
               )}
-              
-              {!isDemoAccess && mode === "login" && (
-                <Button
-                  type="button"
-                  variant="ghost"
-                  disabled={loading}
-                  onClick={async () => {
-                    setLoading(true);
-                    try {
-                      // Try to sign in first
-                      const { error: signInError } = await supabase.auth.signInWithPassword({
-                        email: "demo@example.com",
-                        password: "demo123456",
-                      });
-                      
-                      if (signInError) {
-                        // If login fails, create the demo account
-                        const { data: signUpData, error: signUpError } = await supabase.auth.signUp({
-                          email: "demo@example.com",
-                          password: "demo123456",
-                          options: {
-                            emailRedirectTo: `${window.location.origin}/pipeline`,
-                          },
-                        });
-                        if (signUpError) throw signUpError;
-                        // The demo address cannot receive a confirmation link
-                        if (!signUpData.session) {
-                          toast.error("The demo isn't available right now.");
-                          return;
-                        }
-                        toast.success("Demo account created! Welcome!");
-                      } else {
-                        toast.success("Welcome to the demo!");
-                      }
-                      
-                      // Seed demo data if needed
-                      const { data: { session } } = await supabase.auth.getSession();
-                      if (session) {
-                        try {
-                          await supabase.functions.invoke("seed-demo-data");
-                        } catch (seedError) {
-                          console.error("Failed to seed demo data:", seedError);
-                        }
-                      }
-                      
-                      navigate("/deals");
-                    } catch (error: any) {
-                      toast.error(error.message || "Demo login failed. Please try again.");
-                    } finally {
-                      setLoading(false);
-                    }
-                  }}
-                  className="w-full text-white/70 hover:text-white border border-white/10 bg-white/[0.02] hover:bg-white/[0.06] py-5 font-light tracking-wide"
-                >
-                  Try Demo
-                </Button>
-              )}
             </form>
             
             {!isDemoAccess && mode !== "reset" && mode !== "mfa" && (

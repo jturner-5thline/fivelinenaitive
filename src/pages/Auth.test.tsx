@@ -4,12 +4,11 @@ import { HelmetProvider } from 'react-helmet-async';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import Auth from './Auth';
 
-const { signUp, signInWithPassword, invoke, success, failure } = vi.hoisted(() => ({
-  signUp: vi.fn(), signInWithPassword: vi.fn(), invoke: vi.fn(), success: vi.fn(), failure: vi.fn(),
+const { signUp, signInWithPassword, success, failure } = vi.hoisted(() => ({
+  signUp: vi.fn(), signInWithPassword: vi.fn(), success: vi.fn(), failure: vi.fn(),
 }));
 vi.mock('@/integrations/supabase/client', () => ({
   supabase: {
-    functions: { invoke },
     auth: {
       signUp,
       signInWithPassword,
@@ -37,7 +36,7 @@ describe('Sign-up with email confirmation', () => {
   beforeEach(() => {
     // The "Remember me" checkbox measures itself, which jsdom cannot do.
     vi.stubGlobal('ResizeObserver', class { observe() {} unobserve() {} disconnect() {} });
-    [signUp, signInWithPassword, invoke, success, failure].forEach((m) => m.mockReset());
+    [signUp, signInWithPassword, success, failure].forEach((m) => m.mockReset());
   });
 
   it('asks an invited person to check their email and keeps the invitation in the link', async () => {
@@ -65,15 +64,5 @@ describe('Sign-up with email confirmation', () => {
     open();
     submit('Login');
     await waitFor(() => expect(failure).toHaveBeenCalledWith(expect.stringMatching(/^Please confirm your email first/), { duration: 10000 }));
-  });
-
-  it('does not seed or welcome a demo account that has no login yet', async () => {
-    signInWithPassword.mockResolvedValue({ error: new Error('Invalid login credentials') });
-    signUp.mockResolvedValue({ data: { session: null, user: { identities: [{}] } }, error: null });
-    open();
-    fireEvent.click(screen.getByRole('button', { name: 'Try Demo' }));
-    await waitFor(() => expect(failure).toHaveBeenCalledWith("The demo isn't available right now."));
-    expect(success).not.toHaveBeenCalled();
-    expect(invoke).not.toHaveBeenCalled();
   });
 });
