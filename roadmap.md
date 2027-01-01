@@ -3,7 +3,11 @@
 ## Master Plan Debt Schedule
 - [x] Debt Schedule under OPEX & Partner Comp (per plan), Debt Service calculated with manual override, connector 0.16.0, save rules live (0154); saved Debt Service rows unchanged. Tests, throwaway-database checks and preview at 1280x1800 and 390x844 with saves intercepted pass. No real save or live Claude request made.
 - [ ] Publish and refresh the Claude connector — James will publish.
-- [ ] Older gap, not changed: any signed-in user can add plan rows under another workspace (owner-only rule on plan targets) — needs James's yes to tighten.
+- [x] Plan targets now need workspace membership for every write and cannot be moved between workspaces (0155, live); 0 rows showed misuse. Test: supabase/tests/insights_metric_targets_workspace_access.sql.
+
+## Workspace access gaps found, not changed
+- [ ] Critical: any signed-in user can add themselves to an existing workspace as owner (company_members insert rule cannot see other members) — needs James's yes.
+- [ ] Other tables whose write rules check only the user, not the workspace (listed to James) — needs James's yes.
 
 ## Master Plan Brand Awareness tab
 - [x] Single-plan tab with 14 rows, editable cadence, rollups; connector read/write (0.15.0); cadence table and save rules live (0153). Tests, throwaway-database checks and preview at 1280x1800 and 390x844 with saves blocked pass; no targets written.
