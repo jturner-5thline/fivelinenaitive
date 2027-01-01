@@ -1,5 +1,9 @@
 # Roadmap
 
+## Insights report Submit
+- [x] Submit / Resubmit saves unsaved changes first and locks only if the save worked. Tests with mocked saving and email pass; no real Submit or Save clicked.
+- [ ] Publish so the live site gets the fix — James will publish.
+
 ## Grayed-out controls (5th Line)
 - [x] 12 controls inactive for 5th Line only, switches in src/lib/grayedOutControls.ts. Tests and preview with saves and syncs blocked pass.
 - [ ] Publish so the live site shows them grayed — James will publish.

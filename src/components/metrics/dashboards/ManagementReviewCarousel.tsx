@@ -65,7 +65,12 @@ function useSelectionFromGlobalPeriod(): { selection: ReportSelection; ready: bo
   }, [rp?.view, rp?.period]);
 }
 
-function QuarterlyReportSlot({ reportKey, defaultAuthor, persona, onSaveReady, locked = false, lockBanner }: { reportKey: string; defaultAuthor: string; persona: string; onSaveReady?: (save: (() => Promise<boolean>) | null, canEdit: boolean, hasUnsavedChanges: boolean, getSnapshot: () => any) => void; locked?: boolean; lockBanner?: JSX.Element | null }) {
+/** What Submit needs from the report on screen. */
+type ReportSubmitControl = Pick<ReturnType<typeof useQuarterlyReportState>, 'loadStatus' | 'prepareSubmit' | 'finishSubmit'> & {
+  isUploading: () => boolean;
+};
+
+function QuarterlyReportSlot({ reportKey, defaultAuthor, persona, onSaveReady, onSubmitControl, locked = false, lockBanner }: { reportKey: string; defaultAuthor: string; persona: string; onSaveReady?: (save: (() => Promise<boolean>) | null, canEdit: boolean, hasUnsavedChanges: boolean) => void; onSubmitControl?: (control: ReportSubmitControl | null) => void; locked?: boolean; lockBanner?: JSX.Element | null }) {
   // The active period is derived from the GLOBAL Insights reporting period
   // header (Month / Quarter + period dropdown). The composite key
   // `qir:<reportKey>:<period_type>:<period_value>` uniquely identifies each
@@ -95,7 +100,7 @@ function QuarterlyReportSlot({ reportKey, defaultAuthor, persona, onSaveReady, l
 
   const dataKey = `qir:${reportKey}:${periodSlug(selection)}`;
 
-  const { state, setState, reset, save, print, canEdit, isDirty, isSaving, activeCompositeKey, fetchedCompositeKey, unsavedChangesWarning } = useQuarterlyReportState(
+  const { state, setState, reset, save, print, canEdit, isDirty, isSaving, activeCompositeKey, fetchedCompositeKey, unsavedChangesWarning, loadStatus, prepareSubmit, finishSubmit, autosaveRef } = useQuarterlyReportState(
     initial,
     dataKey,
     // No onSelectionChange: the period is owned by the global header, not
@@ -109,17 +114,24 @@ function QuarterlyReportSlot({ reportKey, defaultAuthor, persona, onSaveReady, l
 
   // When the report is submitted/locked, neutralize edit/save: callers
   // get a no-op save and canEdit=false so the carousel Save button hides.
-  const stateRef = useRef(state);
-  useEffect(() => { stateRef.current = state; }, [state]);
-  const getSnapshot = useCallback(() => stateRef.current, []);
   useEffect(() => {
     if (locked) {
-      onSaveReady?.(null, false, false, getSnapshot);
+      onSaveReady?.(null, false, false);
     } else {
-      onSaveReady?.(save || null, canEdit !== false, isDirty, getSnapshot);
+      onSaveReady?.(save || null, canEdit !== false, isDirty);
     }
-    return () => onSaveReady?.(null, false, false, getSnapshot);
-  }, [save, canEdit, isDirty, onSaveReady, locked, getSnapshot]);
+    return () => onSaveReady?.(null, false, false);
+  }, [save, canEdit, isDirty, onSaveReady, locked]);
+
+  useEffect(() => {
+    onSubmitControl?.({
+      loadStatus,
+      prepareSubmit,
+      finishSubmit,
+      isUploading: () => autosaveRef?.current?.isUploading() ?? false,
+    });
+  });
+  useEffect(() => () => onSubmitControl?.(null), [onSubmitControl]);
 
   const noopSave = useCallback(async () => true, []);
 
@@ -159,6 +171,7 @@ function QuarterlyReportSlot({ reportKey, defaultAuthor, persona, onSaveReady, l
         isDirty={isDirty}
         isSaving={isSaving}
         unsavedChangesWarning={unsavedChangesWarning}
+        autosaveRef={autosaveRef}
       />
       </div>
     </>
@@ -182,14 +195,20 @@ export function ManagementReviewCarousel({ isEditMode = false, onExitEditMode }:
   const touchStartX = useRef<number | null>(null);
   const [reportSave, setReportSave] = useState<{ fn: (() => Promise<boolean>) | null; canEdit: boolean; hasUnsavedChanges: boolean }>({ fn: null, canEdit: false, hasUnsavedChanges: false });
   const [justSaved, setJustSaved] = useState(false);
-  const [submitting, setSubmitting] = useState(false);
+  const [busy, setBusy] = useState<'submit' | 'unsubmit' | null>(null);
+  // Set from the click until the work finishes, so nothing can start twice or
+  // move to another report meanwhile.
+  const busyRef = useRef<'submit' | 'unsubmit' | null>(null);
+  const startBusy = (kind: 'submit' | 'unsubmit' | null) => { busyRef.current = kind; setBusy(kind); };
+  const submitControlRef = useRef<ReportSubmitControl | null>(null);
+  const handleSubmitControl = useCallback((control: ReportSubmitControl | null) => {
+    submitControlRef.current = control;
+  }, []);
   // Always-current save fn lives in a ref so updates don't re-render
   // (the child's `save` callback gets a new identity every render).
   const saveFnRef = useRef<(() => Promise<boolean>) | null>(null);
-  const getSnapshotRef = useRef<(() => any) | null>(null);
-  const handleSaveReady = useCallback((fn: (() => Promise<boolean>) | null, canEdit: boolean, hasUnsavedChanges: boolean, getSnapshot?: () => any) => {
+  const handleSaveReady = useCallback((fn: (() => Promise<boolean>) | null, canEdit: boolean, hasUnsavedChanges: boolean) => {
     saveFnRef.current = fn;
-    getSnapshotRef.current = getSnapshot ?? null;
     // Dedupe to prevent an infinite render loop: the child's `save`
     // callback gets a new identity on each render, so blindly calling
     // setReportSave({...}) re-renders the parent, re-renders the child,
@@ -267,17 +286,30 @@ export function ManagementReviewCarousel({ isEditMode = false, onExitEditMode }:
 
   const handleSubmitForReview = async () => {
     const meta = activeMeta;
-    if (!meta || submitting) return;
-    setSubmitting(true);
+    if (!meta || busyRef.current) return;
+    const report = submitControlRef.current;
+    // A report that failed to load shows as empty; saving it would wipe the real one.
+    if (report?.loadStatus !== 'loaded') {
+      sonnerToast.error("Not submitted. The report didn't load. Refresh and try again.");
+      return;
+    }
+    if (report.isUploading()) {
+      sonnerToast.error('Not submitted. A file is still uploading. Try again when it finishes.');
+      return;
+    }
+    startBusy('submit');
+    let submitted = false;
     try {
       const isResubmit = (submission.row?.submit_count ?? 0) > 0;
-      // Snapshot the current report body so the submitted version is
-      // always viewable/recoverable, even if the live doc is later
-      // edited or cleared.
-      let snapshot: any = undefined;
-      try { snapshot = getSnapshotRef.current?.() ?? undefined; } catch { /* noop */ }
-      const result = await submission.submit(snapshot);
+      // Save first: the report must hold exactly what gets submitted.
+      const content = await report.prepareSubmit().catch(() => null);
+      if (!content) {
+        sonnerToast.error("Not submitted. Your changes didn't save. Try again.");
+        return;
+      }
+      const result = await submission.submit(content);
       if (!result) throw new Error('Submission state did not persist');
+      submitted = true;
       const actorName = result.submitted_by_name || 'A teammate';
       await sendReviewEmails(meta, isResubmit ? 'resubmitted' : 'submitted', actorName);
       sonnerToast.success(isResubmit ? 'Report resubmitted — review email sent' : 'Report submitted — review email sent');
@@ -285,18 +317,19 @@ export function ManagementReviewCarousel({ isEditMode = false, onExitEditMode }:
       console.error('Failed to submit insights report for review', err);
       sonnerToast.error('Could not submit report. Please try again.');
     } finally {
-      setSubmitting(false);
+      report.finishSubmit(submitted);
+      startBusy(null);
     }
   };
 
   const handleUnsubmit = async () => {
     const meta = activeMeta;
-    if (!meta || submitting) return;
+    if (!meta || busyRef.current) return;
     const ok = typeof window !== 'undefined'
       ? window.confirm('Unsubmit this report? It will be reopened for editing and reviewers will be notified.')
       : true;
     if (!ok) return;
-    setSubmitting(true);
+    startBusy('unsubmit');
     try {
       const result = await submission.unsubmit();
       if (!result) throw new Error('Unsubmit did not persist');
@@ -307,11 +340,12 @@ export function ManagementReviewCarousel({ isEditMode = false, onExitEditMode }:
       console.error('Failed to unsubmit insights report', err);
       sonnerToast.error('Could not unsubmit report. Please try again.');
     } finally {
-      setSubmitting(false);
+      startBusy(null);
     }
   };
 
   const attemptSetActiveIndex = useCallback((nextIndex: number | ((prev: number) => number)) => {
+    if (busyRef.current === 'submit') return;
     // A manual choice also cancels a pending custom-tab link during loading.
     handledLinkedTab.current = linkedTab;
     if (reportSave.hasUnsavedChanges) {
@@ -420,9 +454,9 @@ export function ManagementReviewCarousel({ isEditMode = false, onExitEditMode }:
         <KeyMetricsPage isEditMode={isEditMode} />
       </InsightsContextualSurface>
     ) },
-    { title: 'Quarterly Insights Report — JT', tabLabel: 'JT', render: () => <QuarterlyReportSlot key="qir-slot-JT" reportKey="report-1" defaultAuthor="James Turner"   persona={reportTabs.find(t=>t.id==='jt')?.label ?? 'JT'} onSaveReady={handleSaveReady} locked={activeIndex === 4 && isLocked} lockBanner={activeIndex === 4 ? lockBanner : null} /> },
-    { title: 'Quarterly Insights Report — JM', tabLabel: 'JM', render: () => <QuarterlyReportSlot key="qir-slot-JM" reportKey="report-2" defaultAuthor="John Moffitt"   persona={reportTabs.find(t=>t.id==='jm')?.label ?? 'JM'} onSaveReady={handleSaveReady} locked={activeIndex === 5 && isLocked} lockBanner={activeIndex === 5 ? lockBanner : null} /> },
-    { title: 'Quarterly Insights Report — SW', tabLabel: 'SW', render: () => <QuarterlyReportSlot key="qir-slot-SW" reportKey="report-3" defaultAuthor="Scott Williams" persona={reportTabs.find(t=>t.id==='sw')?.label ?? 'SW'} onSaveReady={handleSaveReady} locked={activeIndex === 6 && isLocked} lockBanner={activeIndex === 6 ? lockBanner : null} /> },
+    { title: 'Quarterly Insights Report — JT', tabLabel: 'JT', render: () => <QuarterlyReportSlot key="qir-slot-JT" reportKey="report-1" defaultAuthor="James Turner"   persona={reportTabs.find(t=>t.id==='jt')?.label ?? 'JT'} onSaveReady={handleSaveReady} onSubmitControl={handleSubmitControl} locked={activeIndex === 4 && isLocked} lockBanner={activeIndex === 4 ? lockBanner : null} /> },
+    { title: 'Quarterly Insights Report — JM', tabLabel: 'JM', render: () => <QuarterlyReportSlot key="qir-slot-JM" reportKey="report-2" defaultAuthor="John Moffitt"   persona={reportTabs.find(t=>t.id==='jm')?.label ?? 'JM'} onSaveReady={handleSaveReady} onSubmitControl={handleSubmitControl} locked={activeIndex === 5 && isLocked} lockBanner={activeIndex === 5 ? lockBanner : null} /> },
+    { title: 'Quarterly Insights Report — SW', tabLabel: 'SW', render: () => <QuarterlyReportSlot key="qir-slot-SW" reportKey="report-3" defaultAuthor="Scott Williams" persona={reportTabs.find(t=>t.id==='sw')?.label ?? 'SW'} onSaveReady={handleSaveReady} onSubmitControl={handleSubmitControl} locked={activeIndex === 6 && isLocked} lockBanner={activeIndex === 6 ? lockBanner : null} /> },
     ...customTabs.map(t=>({title:`Insights Report — ${t.label}`,tabLabel:t.label,render:()=> <QuarterlyReportSlot key={t.id} reportKey={reportKeyForTab(t.id)} defaultAuthor={t.owner || 'James Turner'} persona={t.label} onSaveReady={handleSaveReady} /> })),
   ];
 
@@ -511,6 +545,8 @@ export function ManagementReviewCarousel({ isEditMode = false, onExitEditMode }:
       style={{ position: 'relative' }}
       onTouchStart={onTouchStart}
       onTouchEnd={onTouchEnd}
+      // Hold all input while submitting, so nothing typed is left out of the copy.
+      {...(busy === 'submit' ? { inert: '' } : {})}
     >
       {/* Unified reporting bar with tabs on every Insights tab */}
       <InsightsReportingBar tabsSlot={tabsBarWithActions} actionsSlot={isReportTab ? (
@@ -546,7 +582,7 @@ export function ManagementReviewCarousel({ isEditMode = false, onExitEditMode }:
           <button
             type="button"
             onClick={() => { void (isLocked ? handleUnsubmit() : handleSubmitForReview()); }}
-            disabled={submitting || submission.working || !activeMeta || submission.loading}
+            disabled={!!busy || submission.working || !activeMeta || submission.loading}
             title={isLocked
               ? `Unsubmit ${activeMeta?.ownerName ?? "this owner"}'s Insights Report — reopens for editing and notifies reviewers`
               : `Notify reviewers that ${activeMeta?.ownerName ?? "this owner"}'s Insights Report is ready`}
@@ -561,20 +597,20 @@ export function ManagementReviewCarousel({ isEditMode = false, onExitEditMode }:
               border: isLocked
                 ? '1px solid hsl(var(--warning) / 0.45)'
                 : '1px solid hsl(var(--primary))',
-              cursor: submitting ? 'wait' : 'pointer',
+              cursor: busy ? 'wait' : 'pointer',
               color: isLocked ? 'hsl(var(--warning))' : 'hsl(var(--primary-foreground))',
               background: isLocked ? 'hsl(var(--warning) / 0.12)' : 'hsl(var(--primary))',
-              opacity: submitting ? 0.7 : 1,
+              opacity: busy ? 0.7 : 1,
               transition: 'opacity .15s',
             }}
           >
-            {submitting
+            {busy
               ? <Loader2 size={12} className="animate-spin" />
               : isLocked
                 ? <Unlock size={12} />
                 : <Send size={12} />}
-            {submitting
-              ? (isLocked ? 'Unsubmitting…' : 'Submitting…')
+            {busy
+              ? (busy === 'unsubmit' ? 'Unsubmitting…' : 'Submitting…')
               : (isLocked ? 'Unsubmit' : ((submission.row?.submit_count ?? 0) > 0 ? 'Resubmit' : 'Submit'))}
           </button>
         </div>

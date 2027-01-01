@@ -1,4 +1,4 @@
-import { useEffect, useState, useCallback } from 'react';
+import { useEffect, useState, useCallback, useRef } from 'react';
 import { supabase } from '@/integrations/supabase/client';
 import { useCompany } from '@/hooks/useCompany';
 import { useAuth } from '@/contexts/AuthContext';
@@ -36,6 +36,9 @@ export function useInsightsReportSubmission(reportKey: string | null, periodKey:
   const [working, setWorking] = useState(false);
 
   const enabled = !!(company?.id && reportKey && periodKey);
+  // A write can finish after the person moved to another report or period.
+  const shownRef = useRef('');
+  shownRef.current = `${company?.id}|${reportKey}|${periodKey}`;
 
   const fetchRow = useCallback(async () => {
     if (!enabled) { setRow(null); setLoading(false); return; }
@@ -119,7 +122,7 @@ export function useInsightsReportSubmission(reportKey: string | null, periodKey:
         .select('*')
         .single();
       if (error) throw error;
-      setRow(data as any);
+      if (shownRef.current === `${company!.id}|${reportKey}|${periodKey}`) setRow(data as any);
       return data as any;
     } finally {
       setWorking(false);

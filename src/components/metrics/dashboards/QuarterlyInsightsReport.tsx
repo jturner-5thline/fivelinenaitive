@@ -570,6 +570,27 @@ function resolveSharedKpisFromConfig(
   return anySavedSibling ? ((anySavedSibling[1] as { kpis?: KPI[] }).kpis ?? null) : null;
 }
 
+export interface ReportSaveOptions {
+  /** Write exactly this content instead of the latest state. */
+  content?: ReportState;
+  /** No "Failed to save" message (the caller already showed one). */
+  quiet?: boolean;
+  /** The save made by Submit: leaves the screen alone if another report is now showing. */
+  forSubmit?: boolean;
+}
+
+export type ReportSave = (overrideState?: ReportState, options?: ReportSaveOptions) => Promise<boolean>;
+
+/** Lets Submit see and pause the narrative autosave. */
+export interface ReportAutosaveControl {
+  /** An edit is still waiting on the autosave timer. */
+  isWaiting: () => boolean;
+  isUploading: () => boolean;
+  hold: () => void;
+  /** `discard` drops the waiting autosave; otherwise it is scheduled again. */
+  release: (discard: boolean) => void;
+}
+
 export function useQuarterlyReportState(
   initialState?: ReportState,
   storageKey?: string,
@@ -605,6 +626,17 @@ export function useQuarterlyReportState(
   const [unsavedChangesWarning, setUnsavedChangesWarning] = useState<string | null>(null);
   const lastLoadedSnapshotRef = useRef<string>(JSON.stringify(seed));
   const latestStateRef = useRef<ReportState>(seed);
+  const reportSource = `${company?.id ?? ''}|${configKey}`;
+  const reportSourceRef = useRef(reportSource);
+  reportSourceRef.current = reportSource;
+  const [loadResult, setLoadResult] = useState<{ source: string; ok: boolean } | null>(null);
+  const loadStatus: 'loading' | 'loaded' | 'failed' =
+    !company?.id || loadResult?.source !== reportSource ? 'loading' : loadResult.ok ? 'loaded' : 'failed';
+  const autosaveRef = useRef<ReportAutosaveControl | null>(null);
+  const savesInFlightRef = useRef(new Set<Promise<boolean>>());
+  // A save finished while newer narrative edits weren't in it.
+  const aheadOfSavedRef = useRef(false);
+  const submitSavingRef = useRef(false);
 
   useEffect(() => {
     latestStateRef.current = state;
@@ -624,6 +656,8 @@ export function useQuarterlyReportState(
     let cancelled = false;
 
     const hydrate = async () => {
+      setLoadResult(null);
+      aheadOfSavedRef.current = false;
       if (!company?.id) {
         const next = seed;
         if (cancelled) return;
@@ -680,6 +714,7 @@ export function useQuarterlyReportState(
         lastLoadedSnapshotRef.current = JSON.stringify(next);
         setFetchedCompositeKey(exactRow !== undefined ? configKey : null);
         setIsDirty(false);
+        setLoadResult({ source: `${company.id}|${configKey}`, ok: true });
       } catch (err) {
         console.error('[QIR] Error loading report config:', err);
         if (cancelled) return;
@@ -688,6 +723,7 @@ export function useQuarterlyReportState(
         lastLoadedSnapshotRef.current = JSON.stringify(seed);
         setFetchedCompositeKey(null);
         setIsDirty(false);
+        setLoadResult({ source: `${company.id}|${configKey}`, ok: false });
       } finally {
         if (!cancelled) setIsLoaded(true);
       }
@@ -727,13 +763,15 @@ export function useQuarterlyReportState(
     });
   };
 
-  const save = async (overrideState?: ReportState) => {
+  const runSave = async (overrideState: ReportState | undefined, options: ReportSaveOptions) => {
     if (!canEdit || !company?.id) {
-      sonnerToast.error('You do not have permission to save this report');
+      if (!options.quiet && !submitSavingRef.current) {
+        sonnerToast.error('You do not have permission to save this report');
+      }
       return false;
     }
 
-    const payload = overrideState ?? latestStateRef.current;
+    const payload = options.content ?? overrideState ?? latestStateRef.current;
     console.log('[QIR] Save key:', configKey);
     setIsSaving(true);
 
@@ -784,7 +822,8 @@ export function useQuarterlyReportState(
       // they aren't clobbered by the (now-stale) reload. This is what was
       // causing the narrative editor to "delete" or "reorder" characters
       // and the screen to jump after Enter triggered an autosave.
-      const live = latestStateRef.current;
+      const movedOn = !!options.forSubmit && reportSourceRef.current !== reportSource;
+      const live = movedOn ? payload : latestStateRef.current;
       if (live.narrative !== payload.narrative) {
         next = { ...next, narrative: live.narrative };
       }
@@ -795,12 +834,16 @@ export function useQuarterlyReportState(
         next = { ...next, narrativeAttachments: live.narrativeAttachments };
       }
 
-      setStateLocal(next);
-      latestStateRef.current = next;
-      lastLoadedSnapshotRef.current = JSON.stringify(next);
-      setFetchedCompositeKey(exactRow !== undefined ? configKey : null);
-      setIsDirty(false);
-      setUnsavedChangesWarning(null);
+      if (!movedOn) {
+        aheadOfSavedRef.current = live.narrative !== payload.narrative
+          || JSON.stringify(live.narrativeAttachments ?? []) !== JSON.stringify(payload.narrativeAttachments ?? []);
+        setStateLocal(next);
+        latestStateRef.current = next;
+        lastLoadedSnapshotRef.current = JSON.stringify(next);
+        setFetchedCompositeKey(exactRow !== undefined ? configKey : null);
+        setIsDirty(false);
+        setUnsavedChangesWarning(null);
+      }
       sonnerToast.success('Report saved');
 
       // Immutable version history: every successful save (manual OR
@@ -828,11 +871,60 @@ export function useQuarterlyReportState(
       return true;
     } catch (err) {
       console.error('[QIR] Error saving report config:', err);
-      sonnerToast.error('Failed to save report');
+      if (!options.quiet && !submitSavingRef.current) sonnerToast.error('Failed to save report');
       return false;
     } finally {
       setIsSaving(false);
     }
+  };
+
+  const save: ReportSave = (overrideState, options = {}) => {
+    const run = runSave(overrideState, options);
+    savesInFlightRef.current.add(run);
+    const done = () => { savesInFlightRef.current.delete(run); };
+    void run.then(done, done);
+    return run;
+  };
+
+  /**
+   * Called on Submit, before the report locks. Writes any unsaved edits with
+   * the ordinary save and returns exactly what the report then holds, or null
+   * if they could not be saved. Always follow with finishSubmit().
+   */
+  const prepareSubmit = async (): Promise<ReportState | null> => {
+    const autosave = autosaveRef.current;
+    const content = JSON.parse(JSON.stringify(latestStateRef.current)) as ReportState;
+    const inFlight = [...savesInFlightRef.current];
+    const unsaved = isDirty || aheadOfSavedRef.current || !!autosave?.isWaiting() || inFlight.length > 0;
+    autosave?.hold();
+    // Nothing to save: writing anyway could overwrite someone else's newer save.
+    if (!unsaved) return content;
+
+    submitSavingRef.current = true;
+    try {
+      // An earlier save must not land after this one.
+      await Promise.allSettled(inFlight);
+      if (await save(undefined, { content, forSubmit: true })) return content;
+    } catch (err) {
+      console.error('[QIR] Save before submit failed:', err);
+    } finally {
+      submitSavingRef.current = false;
+    }
+    if (reportSourceRef.current === reportSource) {
+      // An earlier save may have reloaded over newer edits; put them back.
+      if (inFlight.length) {
+        setStateLocal(content);
+        latestStateRef.current = content;
+      }
+      setIsDirty(true);
+    }
+    return null;
+  };
+
+  const finishSubmit = (submitted: boolean) => {
+    // A waiting autosave belongs to the clicked report: drop it once that report
+    // is submitted, or if another one is now on screen.
+    autosaveRef.current?.release(submitted || reportSourceRef.current !== reportSource);
   };
 
   const reset = () => {
@@ -852,6 +944,10 @@ export function useQuarterlyReportState(
     save,
     print,
     isLoaded,
+    loadStatus,
+    prepareSubmit,
+    finishSubmit,
+    autosaveRef,
     canEdit,
     isSaving,
     isDirty,
@@ -1642,11 +1738,12 @@ function ReportKpisSection({ s, set, reportLabel, sliceKey = 'kpis', title = 'KP
   );
 }
 
-function ReportNarrativeSection({ s, set, scopeKey, save, isSaving, reportLabel, readOnly }: {
+function ReportNarrativeSection({ s, set, scopeKey, save, isSaving, reportLabel, readOnly, autosaveRef }: {
   s: ReportState;
   set: ReportSetState;
   scopeKey: string;
-  save?: () => Promise<boolean>;
+  save?: ReportSave;
+  autosaveRef?: React.MutableRefObject<ReportAutosaveControl | null>;
   isSaving?: boolean;
   reportLabel: string;
   readOnly?: boolean;
@@ -1659,16 +1756,42 @@ function ReportNarrativeSection({ s, set, scopeKey, save, isSaving, reportLabel,
 
   // Debounced autosave that triggers the existing report save() so narrative
   // changes + attachments persist without a manual "Save" click.
-  const scheduleSave = React.useCallback(() => {
+  const waitingRef = useRef(false);
+  const heldRef = useRef(false);
+  const uploadingRef = useRef(false);
+  const scheduleSave = React.useCallback((quiet = false) => {
     if (!save) return;
     if (saveTimerRef.current) clearTimeout(saveTimerRef.current);
+    waitingRef.current = true;
+    if (heldRef.current) return; // Submit is running; release() decides.
     saveTimerRef.current = setTimeout(async () => {
-      const ok = await save();
+      waitingRef.current = false;
+      const ok = quiet ? await save(undefined, { quiet: true }) : await save();
       if (ok) setSavedAt(Date.now());
     }, 1200);
   }, [save]);
+  const scheduleSaveRef = useRef(scheduleSave);
+  scheduleSaveRef.current = scheduleSave;
 
   useEffect(() => () => { if (saveTimerRef.current) clearTimeout(saveTimerRef.current); }, []);
+
+  useEffect(() => {
+    if (!autosaveRef) return;
+    autosaveRef.current = {
+      isWaiting: () => waitingRef.current,
+      isUploading: () => uploadingRef.current,
+      hold: () => {
+        heldRef.current = true;
+        if (saveTimerRef.current) clearTimeout(saveTimerRef.current);
+      },
+      release: (discard) => {
+        heldRef.current = false;
+        if (discard) waitingRef.current = false;
+        else if (waitingRef.current) scheduleSaveRef.current(true);
+      },
+    };
+    return () => { autosaveRef.current = null; };
+  }, [autosaveRef]);
 
   /** Insert a KPI as an inline `kpiEmbed` node at the current caret. */
   const insertKpiNode = React.useCallback((attrs: {
@@ -1698,6 +1821,7 @@ function ReportNarrativeSection({ s, set, scopeKey, save, isSaving, reportLabel,
           chromeless
           readOnly={readOnly}
           onEditorReady={(ed) => { editorRef.current = ed; }}
+          onUploadingChange={(uploading) => { uploadingRef.current = uploading; }}
           onRequestInsertKpi={() => setAddKpiOpen(true)}
           onChange={(html) => {
             set(prev => ({ ...prev, narrative: html }));
@@ -3772,11 +3896,11 @@ function CollapsibleReportSection({ title, children, defaultOpen = false }: { ti
   );
 }
 
-export function QuarterlyInsightsReportPage({ s, set, reset, save, print, canEdit, reportKey, titlePrefix, ownerName, activeCompositeKey, fetchedCompositeKey, isDirty = false, isSaving = false, unsavedChangesWarning }: {
+export function QuarterlyInsightsReportPage({ s, set, reset, save, print, canEdit, reportKey, titlePrefix, ownerName, activeCompositeKey, fetchedCompositeKey, isDirty = false, isSaving = false, unsavedChangesWarning, autosaveRef }: {
   s: ReportState;
   set: ReportSetState;
   reset: () => void;
-  save?: () => Promise<boolean>;
+  save?: ReportSave;
   print: () => void;
   canEdit?: boolean;
   reportKey?: string;
@@ -3787,6 +3911,7 @@ export function QuarterlyInsightsReportPage({ s, set, reset, save, print, canEdi
   isDirty?: boolean;
   isSaving?: boolean;
   unsavedChangesWarning?: string | null;
+  autosaveRef?: React.MutableRefObject<ReportAutosaveControl | null>;
 }) {
   const rk = reportKey || 'naitive.quarterlyReport.adhoc';
   const { company: hdrCompany } = useCompany();
@@ -3926,6 +4051,7 @@ export function QuarterlyInsightsReportPage({ s, set, reset, save, print, canEdi
               isSaving={isSaving}
               reportLabel={reportLabel}
               readOnly={canEdit === false}
+              autosaveRef={autosaveRef}
             />
           </div>
           <div id="qir-section-financials" className="qir-unified-section">

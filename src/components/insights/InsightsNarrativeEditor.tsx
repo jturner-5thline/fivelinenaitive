@@ -47,6 +47,8 @@ interface Props {
   scopeKey: string;
   /** Called when narrative HTML changes. Parent should debounce-save. */
   onChange: (html: string) => void;
+  /** Called when a file upload starts or finishes. */
+  onUploadingChange?: (uploading: boolean) => void;
   /** Called when attachments list changes (add/remove). Parent should persist. */
   onAttachmentsChange: (next: NarrativeAttachment[]) => void;
   /** Optional autosave indicator (true while save in flight). */
@@ -143,7 +145,7 @@ const TbBtn = ({
  */
 export function InsightsNarrativeEditor({
   value, attachments, scopeKey,
-  onChange, onAttachmentsChange,
+  onChange, onAttachmentsChange, onUploadingChange,
   isSaving, savedAt, readOnly, chromeless,
   onRequestInsertKpi, onEditorReady,
 }: Props) {
@@ -153,6 +155,7 @@ export function InsightsNarrativeEditor({
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const pendingFileModeRef = useRef<'file' | 'image' | 'auto'>('file');
   const [uploading, setUploading] = useState(false);
+  useEffect(() => { onUploadingChange?.(uploading); }, [uploading, onUploadingChange]);
   const [focused, setFocused] = useState(false);
   // Attach dialog (paperclip): keep the file input mounted persistently and
   // trigger it only from an immediate user click (toolbar or Browse files).
