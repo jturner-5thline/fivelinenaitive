@@ -4331,7 +4331,7 @@ export function SalesDashboardV2({ reportMode = false }: { reportMode?: boolean 
     if (next === DEFAULT_PLAN_SCENARIO) p.delete('plan'); else p.set('plan', next);
     return p;
   }, { replace: true });
-  const masterPlanSaved = useMasterPlanMonthly(MASTER_PLAN_WIDGET_KEYS, planScenario);
+  const masterPlanSaved = useMasterPlanMonthly(MASTER_PLAN_WIDGET_KEYS, planScenario, { preferMasterPlan: true });
   // Operating and Reach start blank, so their unset months read 0 instead of the Conservative seed.
   const masterPlanMonthly = React.useMemo(
     () => ({ ...masterPlanSaved, values: blankUnsetPlanMonths(masterPlanSaved.values, planScenario, MASTER_PLAN_WIDGET_KEYS, FINANCIAL_YEARS) }),

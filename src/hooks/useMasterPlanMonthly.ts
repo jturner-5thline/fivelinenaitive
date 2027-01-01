@@ -9,13 +9,18 @@ import { DEFAULT_PLAN_SCENARIO, readAllPlanRows, type PlanScenario } from '@/lib
  * Master Plan monthly values, keyed as `${YYYY}-${MM}` (month is 1-12,
  * zero-padded to match the storage format used by the Master Plan writer).
  *
- * Merges targets from both `plan:sales-dashboard-v2:*` (preferred / newer)
- * and `plan:consolidated-debt-pipeline:*` (fallback), so a widget key
- * authored on either tab of the Master Plan popup surfaces here.
+ * Merges targets from both `plan:sales-dashboard-v2:*` (legacy) and
+ * `plan:consolidated-debt-pipeline:*` (what the Master Plan popup saves).
+ * Legacy wins by default; `preferMasterPlan` reverses that per metric and year
+ * (see `mergeMasterPlanRows`).
  */
 type Row = { metric_key: string; period_month: string | null; target_value: number };
 
-export function useMasterPlanMonthly(widgetKeys: string[], scenario: PlanScenario = DEFAULT_PLAN_SCENARIO): {
+export function useMasterPlanMonthly(
+  widgetKeys: string[],
+  scenario: PlanScenario = DEFAULT_PLAN_SCENARIO,
+  { preferMasterPlan = false }: { preferMasterPlan?: boolean } = {},
+): {
   isLoaded: boolean;
   values: Record<string, Record<string, number>>; // widgetKey -> YYYY-MM -> value
 } {
@@ -41,7 +46,11 @@ export function useMasterPlanMonthly(widgetKeys: string[], scenario: PlanScenari
     staleTime: 30_000,
   });
 
-  const values = useMemo(() => mergeMasterPlanRows(data ?? [], keySet), [data, keySet]);
+  // Applied after the fetch: the cached rows are the same for every caller.
+  const values = useMemo(
+    () => mergeMasterPlanRows(data ?? [], keySet, { preferMasterPlan }),
+    [data, keySet, preferMasterPlan],
+  );
 
   return { isLoaded: isSuccess, values };
 }

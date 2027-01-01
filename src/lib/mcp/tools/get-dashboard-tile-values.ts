@@ -112,7 +112,7 @@ async function salesDashboardV2(sb: AnySupabase, companyId: string, p: ResolvedP
     sb.from("insights_metric_targets").select("metric_key, period_month, target_value")
       .or("metric_key.like.plan:sales-dashboard-v2:%,metric_key.like.plan:consolidated-debt-pipeline:%")
       .eq("company_id", companyId).eq("scenario", "operating").order("id").range(from, to));
-  const master = mergeMasterPlanRows((planRows ?? []) as Array<{ metric_key: string; period_month: string | null; target_value: number }>, new Set(MASTER_PLAN_KEYS));
+  const master = mergeMasterPlanRows((planRows ?? []) as Array<{ metric_key: string; period_month: string | null; target_value: number }>, new Set(MASTER_PLAN_KEYS), { preferMasterPlan: true });
   const live: Partial<Record<MetricKey, Record<string, number>>> = {
     salesCalls: countByMonth(debtCalls.map((e) => e.start as string)),
     dealsOnBoard: lenMap(dob.byMonthKey),
@@ -141,7 +141,7 @@ async function salesDashboardV2(sb: AnySupabase, companyId: string, p: ResolvedP
   });
   tiles.push({
     tile_key: "sales_model", tile_label: "Sales Model", value: null, unit: "table", subtitle: "Forecast · Actuals · Variance",
-    definition: "Forecast = saved Master Plan target for the month (plan:sales-dashboard-v2 preferred over plan:consolidated-debt-pipeline; currency ÷ 1,000,000 → $MM), else the authored 2026 Jan–Sep seed, else 0; unsaved on-screen forecast edits are not included. Actuals are live only for Sales Calls, Deals on Board, Proposals Issued and Dollars Signed; every other row shows \"—\" in the UI and returns actual = null with no_data_reason. Dollars Signed = first entry per deal into Final Credit Items or any later stage (Terms Issued, In Due Diligence, Funded/Invoiced) on the Active Pipeline, collapsed by company name, in $MM; it does not use deals.terms_signed_at. Clients Signed has no live actual.",
+    definition: "Forecast = saved Master Plan target for the month (plan:consolidated-debt-pipeline; legacy plan:sales-dashboard-v2 only for a metric and calendar year with no Master Plan rows; currency ÷ 1,000,000 → $MM), else the authored 2026 Jan–Sep seed, else 0; unsaved on-screen forecast edits are not included. Actuals are live only for Sales Calls, Deals on Board, Proposals Issued and Dollars Signed; every other row shows \"—\" in the UI and returns actual = null with no_data_reason. Dollars Signed = first entry per deal into Final Credit Items or any later stage (Terms Issued, In Due Diligence, Funded/Invoiced) on the Active Pipeline, collapsed by company name, in $MM; it does not use deals.terms_signed_at. Clients Signed has no live actual.",
     details: { rows: modelRows },
   });
   return tiles;

@@ -79,12 +79,24 @@ export const PLAN_OVERLAY_MAP: Partial<Record<MetricKey, { widgetKey: string; di
 };
 
 
-/** Merge Master Plan rows (plan:sales-dashboard-v2:* preferred over plan:consolidated-debt-pipeline:*). */
+/**
+ * Merge the two plan namespaces into widgetKey -> period -> value.
+ *
+ * Default: the legacy `plan:sales-dashboard-v2:*` row wins over
+ * `plan:consolidated-debt-pipeline:*`, the one the Master Plan dialog saves.
+ *
+ * `preferMasterPlan` (Sales Dashboard): a metric and calendar year with any
+ * Master Plan row uses only Master Plan rows, so a cleared month never falls
+ * back to a legacy value. Legacy rows apply only to a metric-year with none.
+ * Pass rows of a single scenario.
+ */
 export function mergeMasterPlanRows(
   rows: Array<{ metric_key: string; period_month: string | null; target_value: number | string }>,
   keySet: Set<string>,
+  { preferMasterPlan = false }: { preferMasterPlan?: boolean } = {},
 ): Record<string, Record<string, number>> {
   const out: Record<string, Record<string, { v2?: number; cdp?: number }>> = {};
+  const masterPlanYears = new Set<string>(); // `${widgetKey}|${YYYY}`
   for (const row of rows) {
     if (!row.period_month) continue;
     const parts = row.metric_key.split(':');
@@ -94,13 +106,17 @@ export function mergeMasterPlanRows(
     const monthMap = out[widgetKey] ?? (out[widgetKey] = {});
     const bucket = monthMap[row.period_month] ?? (monthMap[row.period_month] = {});
     if (namespace === 'sales-dashboard-v2') bucket.v2 = Number(row.target_value) || 0;
-    else if (namespace === 'consolidated-debt-pipeline') bucket.cdp = Number(row.target_value) || 0;
+    else if (namespace === 'consolidated-debt-pipeline') {
+      bucket.cdp = Number(row.target_value) || 0;
+      masterPlanYears.add(`${widgetKey}|${row.period_month.slice(0, 4)}`);
+    }
   }
   const flat: Record<string, Record<string, number>> = {};
   for (const [wk, months] of Object.entries(out)) {
     const m: Record<string, number> = {};
     for (const [ym, b] of Object.entries(months)) {
-      const v = b.v2 ?? b.cdp;
+      const masterPlanOnly = preferMasterPlan && masterPlanYears.has(`${wk}|${ym.slice(0, 4)}`);
+      const v = masterPlanOnly ? b.cdp : b.v2 ?? b.cdp;
       if (v !== undefined) m[ym] = v;
     }
     flat[wk] = m;

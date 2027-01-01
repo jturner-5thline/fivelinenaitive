@@ -4625,8 +4625,9 @@ var PLAN_OVERLAY_MAP = {
   finservProposalsIssued: { widgetKey: "finserv-proposals-issued", divisor: 1 },
   finservDollarsProposed: { widgetKey: "finserv-dollars-proposed", divisor: 1e6 }
 };
-function mergeMasterPlanRows(rows, keySet) {
+function mergeMasterPlanRows(rows, keySet, { preferMasterPlan = false } = {}) {
   const out = {};
+  const masterPlanYears = /* @__PURE__ */ new Set();
   for (const row2 of rows) {
     if (!row2.period_month) continue;
     const parts = row2.metric_key.split(":");
@@ -4636,13 +4637,17 @@ function mergeMasterPlanRows(rows, keySet) {
     const monthMap = out[widgetKey] ?? (out[widgetKey] = {});
     const bucket2 = monthMap[row2.period_month] ?? (monthMap[row2.period_month] = {});
     if (namespace === "sales-dashboard-v2") bucket2.v2 = Number(row2.target_value) || 0;
-    else if (namespace === "consolidated-debt-pipeline") bucket2.cdp = Number(row2.target_value) || 0;
+    else if (namespace === "consolidated-debt-pipeline") {
+      bucket2.cdp = Number(row2.target_value) || 0;
+      masterPlanYears.add(`${widgetKey}|${row2.period_month.slice(0, 4)}`);
+    }
   }
   const flat = {};
   for (const [wk, months] of Object.entries(out)) {
     const m = {};
     for (const [ym, b] of Object.entries(months)) {
-      const v = b.v2 ?? b.cdp;
+      const masterPlanOnly = preferMasterPlan && masterPlanYears.has(`${wk}|${ym.slice(0, 4)}`);
+      const v = masterPlanOnly ? b.cdp : b.v2 ?? b.cdp;
       if (v !== void 0) m[ym] = v;
     }
     flat[wk] = m;
@@ -7463,7 +7468,7 @@ async function salesDashboardV2(sb, companyId, p, inc, off, lim, dealTypeScope =
     }
   ];
   const planRows = await readAllPlanRows((from, to) => sb.from("insights_metric_targets").select("metric_key, period_month, target_value").or("metric_key.like.plan:sales-dashboard-v2:%,metric_key.like.plan:consolidated-debt-pipeline:%").eq("company_id", companyId).eq("scenario", "operating").order("id").range(from, to));
-  const master = mergeMasterPlanRows(planRows ?? [], new Set(MASTER_PLAN_KEYS));
+  const master = mergeMasterPlanRows(planRows ?? [], new Set(MASTER_PLAN_KEYS), { preferMasterPlan: true });
   const live = {
     salesCalls: countByMonth(debtCalls.map((e) => e.start)),
     dealsOnBoard: lenMap(dob.byMonthKey),
@@ -7500,7 +7505,7 @@ async function salesDashboardV2(sb, companyId, p, inc, off, lim, dealTypeScope =
     value: null,
     unit: "table",
     subtitle: "Forecast \xB7 Actuals \xB7 Variance",
-    definition: 'Forecast = saved Master Plan target for the month (plan:sales-dashboard-v2 preferred over plan:consolidated-debt-pipeline; currency \xF7 1,000,000 \u2192 $MM), else the authored 2026 Jan\u2013Sep seed, else 0; unsaved on-screen forecast edits are not included. Actuals are live only for Sales Calls, Deals on Board, Proposals Issued and Dollars Signed; every other row shows "\u2014" in the UI and returns actual = null with no_data_reason. Dollars Signed = first entry per deal into Final Credit Items or any later stage (Terms Issued, In Due Diligence, Funded/Invoiced) on the Active Pipeline, collapsed by company name, in $MM; it does not use deals.terms_signed_at. Clients Signed has no live actual.',
+    definition: 'Forecast = saved Master Plan target for the month (plan:consolidated-debt-pipeline; legacy plan:sales-dashboard-v2 only for a metric and calendar year with no Master Plan rows; currency \xF7 1,000,000 \u2192 $MM), else the authored 2026 Jan\u2013Sep seed, else 0; unsaved on-screen forecast edits are not included. Actuals are live only for Sales Calls, Deals on Board, Proposals Issued and Dollars Signed; every other row shows "\u2014" in the UI and returns actual = null with no_data_reason. Dollars Signed = first entry per deal into Final Credit Items or any later stage (Terms Issued, In Due Diligence, Funded/Invoiced) on the Active Pipeline, collapsed by company name, in $MM; it does not use deals.terms_signed_at. Clients Signed has no live actual.',
     details: { rows: modelRows }
   });
   return tiles;
