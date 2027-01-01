@@ -7,7 +7,10 @@
 
 ## Workspace access gaps found, not changed
 - [x] Self-add to another workspace closed (0156, live): only the creator of a memberless workspace can add themselves, as owner. Test: supabase/tests/company_members_self_add.sql.
-- [ ] Critical: sign-ups need no email confirmation, and several rules trust any `@5thline.co` address (contacts, client companies, rundown recipients and more) — fix described to James, needs his yes.
+- [x] Step 1: new password sign-ups must confirm their email (live setting); sign-up and sign-in messages and the late-confirmation admin notice updated in the app.
+- [ ] Publish so the live site shows the new messages and notifies admins of late confirmations — James will publish.
+- [ ] Step 2: several rules still trust any `@5thline.co` address; base them on 5th Line membership — needs James's yes, not started.
+- [ ] Try Demo can no longer create its own demo account; ask James whether to remove the button.
 - [ ] Other tables whose write rules check only the user, not the workspace (listed to James) — needs James's yes.
 
 ## Master Plan Brand Awareness tab

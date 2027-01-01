@@ -2,6 +2,7 @@ import { createContext, useContext, useEffect, useState, ReactNode, useRef } fro
 import { User, Session } from '@supabase/supabase-js';
 import { supabase } from '@/integrations/supabase/client';
 import { isBlockedEmailDomain } from '@/lib/blocked-email-domains';
+import { ACCESS_REQUESTED_FLAG, needsAccessNotice } from '@/lib/accessRequest';
 import { DEMO_PRIMARY_EMAIL, clearDemoResetFlag, resetDemoUiState } from '@/lib/demoAccount';
 
 interface AuthContextType {
@@ -146,12 +147,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
           // Check if this is a new user who needs approval (non-5thline.co)
           if (userEmail && !userEmail.endsWith('@5thline.co')) {
-            // Check if user was just created (within last minute) - indicates new signup
-            const createdAt = new Date(session.user.created_at);
-            const now = new Date();
-            const isNewUser = (now.getTime() - createdAt.getTime()) < 60000; // 1 minute
-
-            if (isNewUser && !sessionStorage.getItem('naitive_approval_requested')) {
+            // First sign-in of a new account, which for email sign-ups is after confirmation
+            if (needsAccessNotice(session.user) && !sessionStorage.getItem('naitive_approval_requested')) {
               sessionStorage.setItem('naitive_approval_requested', 'true');
               // Demo/pilot users provisioned via "Create Demo Access" are
               // pre-approved (profiles.approved_at is set by the edge
@@ -165,7 +162,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
                     .eq('user_id', session.user.id)
                     .maybeSingle();
                   if (prof?.approved_at) return;
-                  await supabase.functions.invoke('notify-admin-approval', {
+                  const { error } = await supabase.functions.invoke('notify-admin-approval', {
                     body: {
                       user_id: session.user.id,
                       user_email: userEmail,
@@ -174,6 +171,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
                         session.user.user_metadata?.name,
                     },
                   });
+                  if (error) throw error;
+                  await supabase.auth.updateUser({ data: { [ACCESS_REQUESTED_FLAG]: true } });
                 } catch (err) {
                   console.error('notify-admin-approval failed', err);
                 }

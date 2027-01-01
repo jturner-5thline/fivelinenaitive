@@ -236,15 +236,24 @@ const Auth = () => {
           
           toast.success("Welcome back!");
         } else {
-          const { error } = await supabase.auth.signUp({
+          const { data, error } = await supabase.auth.signUp({
             email: email.trim(),
             password,
             options: {
+              // Where the confirmation link returns to, invitation token included
               emailRedirectTo: `${window.location.origin}${redirectUrl}`,
             },
           });
           if (error) throw error;
-          toast.success("Account created successfully!");
+          if (data.session) {
+            toast.success("Account created successfully!");
+          } else if (data.user?.identities?.length === 0) {
+            // An address that already has an account comes back with no error and no identity
+            toast.error("This email is already registered. Please login instead.");
+          } else {
+            toast.success("Check your email and click the link to confirm your account.", { duration: 10000 });
+            setMode("login");
+          }
         }
       }
     } catch (error: any) {
@@ -252,6 +261,11 @@ const Auth = () => {
         toast.error("This email is already registered. Please login instead.");
       } else if (error.message.includes("Invalid login credentials")) {
         toast.error("Invalid email or password.");
+      } else if (error.message.includes("Email not confirmed")) {
+        toast.error(
+          "Please confirm your email first. Click the link we sent you, or sign up again with the same email to get a new one.",
+          { duration: 10000 },
+        );
       } else {
         toast.error(error.message);
       }
@@ -581,7 +595,7 @@ const Auth = () => {
                       
                       if (signInError) {
                         // If login fails, create the demo account
-                        const { error: signUpError } = await supabase.auth.signUp({
+                        const { data: signUpData, error: signUpError } = await supabase.auth.signUp({
                           email: "demo@example.com",
                           password: "demo123456",
                           options: {
@@ -589,6 +603,11 @@ const Auth = () => {
                           },
                         });
                         if (signUpError) throw signUpError;
+                        // The demo address cannot receive a confirmation link
+                        if (!signUpData.session) {
+                          toast.error("The demo isn't available right now.");
+                          return;
+                        }
                         toast.success("Demo account created! Welcome!");
                       } else {
                         toast.success("Welcome to the demo!");
