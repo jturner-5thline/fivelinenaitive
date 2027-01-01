@@ -1093,6 +1093,13 @@
       "when": 1798827178699,
       "tag": "0155_plan_targets_require_workspace_membership",
       "breakpoints": true
+    },
+    {
+      "idx": 156,
+      "version": "7",
+      "when": 1798830929864,
+      "tag": "0156_close_workspace_self_add",
+      "breakpoints": true
     }
   ]
 }

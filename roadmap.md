@@ -6,7 +6,8 @@
 - [x] Plan targets now need workspace membership for every write and cannot be moved between workspaces (0155, live); 0 rows showed misuse. Test: supabase/tests/insights_metric_targets_workspace_access.sql.
 
 ## Workspace access gaps found, not changed
-- [ ] Critical: any signed-in user can add themselves to an existing workspace as owner (company_members insert rule cannot see other members) — needs James's yes.
+- [x] Self-add to another workspace closed (0156, live): only the creator of a memberless workspace can add themselves, as owner. Test: supabase/tests/company_members_self_add.sql.
+- [ ] Critical: sign-ups need no email confirmation, and several rules trust any `@5thline.co` address (contacts, client companies, rundown recipients and more) — fix described to James, needs his yes.
 - [ ] Other tables whose write rules check only the user, not the workspace (listed to James) — needs James's yes.
 
 ## Master Plan Brand Awareness tab

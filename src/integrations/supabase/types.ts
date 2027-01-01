@@ -33515,6 +33515,10 @@ export type Database = {
         Returns: boolean
       }
       can_access_task: { Args: { _task_id: string }; Returns: boolean }
+      can_claim_company_as_owner: {
+        Args: { _company_id: string }
+        Returns: boolean
+      }
       can_delete_lenders: { Args: { _user_id: string }; Returns: boolean }
       can_use_approval_queue: { Args: { _user_id: string }; Returns: boolean }
       can_user_use_agent: {
