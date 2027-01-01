@@ -128,7 +128,7 @@ Deno.serve(async (req) => {
         continue;
       }
 
-      if (await isPersonalEvent(admin, ev.user_id, ownerEmail, attendees)) {
+      if (await isPersonalEvent(admin, ev.user_id, ownerEmail, attendees, ev.title)) {
         results.push({ event_id: ev.id, skipped: "personal_event" });
         await markProcessed(admin, ev.id);
         continue;
@@ -345,7 +345,7 @@ async function scanNylasForInternalUsers(
             continue;
           }
 
-          if (await isPersonalEvent(admin, tok.user_id, ownerEmail, participants.map((p) => p?.email))) {
+          if (await isPersonalEvent(admin, tok.user_id, ownerEmail, participants.map((p) => p?.email), ev.title)) {
             out.push({ nylas_event_id: ev.id, skipped: "personal_event" });
             continue;
           }
