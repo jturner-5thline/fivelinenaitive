@@ -167,3 +167,52 @@ export function planMonthEndBackfill(
   const dates = missing.slice(0, Math.max(0, limit));
   return { dates, remaining: missing.length - dates.length };
 }
+
+/** Months before the current one whose P&L is refreshed, as late bookkeeping changes them. */
+export const PNL_PRIOR_MONTHS = 3;
+
+export interface PnlPeriod {
+  start_date: string;
+  end_date: string;
+}
+
+const isoDate = (year: number, monthIndex: number, day: number) =>
+  new Date(Date.UTC(year, monthIndex, day)).toISOString().slice(0, 10);
+
+/**
+ * Full calendar months from `fromMonth` through `throughMonth` (YYYY-MM),
+ * followed by every full calendar quarter those months fall in.
+ */
+export function pnlPeriodsBetween(fromMonth: string, throughMonth: string): PnlPeriod[] {
+  const months: PnlPeriod[] = [];
+  const quarters = new Map<string, PnlPeriod>();
+  let [year, month] = fromMonth.split("-").map(Number);
+  for (;;) {
+    if (`${year}-${String(month).padStart(2, "0")}` > throughMonth) break;
+    months.push({ start_date: isoDate(year, month - 1, 1), end_date: isoDate(year, month, 0) });
+    const first = Math.floor((month - 1) / 3) * 3;
+    const quarter = { start_date: isoDate(year, first, 1), end_date: isoDate(year, first + 3, 0) };
+    quarters.set(quarter.start_date, quarter);
+    month += 1;
+    if (month > 12) { month = 1; year += 1; }
+  }
+  return [...months, ...quarters.values()];
+}
+
+/** The daily P&L refresh: the current month, the months before it, and their quarters. */
+export function planPnlPeriods(now: Date, timeZone: string = BUSINESS_TIME_ZONE): PnlPeriod[] {
+  const current = localDate(now, timeZone).slice(0, 7);
+  const [year, month] = current.split("-").map(Number);
+  const from = isoDate(year, month - 1 - PNL_PRIOR_MONTHS, 1).slice(0, 7);
+  return pnlPeriodsBetween(from, current);
+}
+
+/** Periods with no snapshot among `stored`, i.e. rows fetched during this run. */
+export function missingPnlPeriods(
+  wanted: PnlPeriod[],
+  stored: Array<{ period_start: string | null; period_end: string | null }>,
+): PnlPeriod[] {
+  return wanted.filter(
+    (p) => !stored.some((row) => row.period_start === p.start_date && row.period_end === p.end_date),
+  );
+}

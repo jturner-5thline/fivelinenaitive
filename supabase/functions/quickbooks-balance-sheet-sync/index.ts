@@ -1,8 +1,10 @@
-// Stores QuickBooks reports for every connected realm: a balance sheet for
+// Daily QuickBooks report sync for every connected realm: a balance sheet for
 // today and for the previous month-end once that month has closed, AR and AP
-// aging as of now, and year-to-date cash flow for the same two dates. Runs on the managed
-// `quickbooks-balance-sheet-daily` schedule; platform admins may run it by hand.
-// It only asks quickbooks-sync to add new report rows and never edits stored ones.
+// aging as of now, year-to-date cash flow for the same two dates, and a refresh
+// of the Accrual P&L for the current month, the prior months and their quarters.
+// Runs on the managed `quickbooks-balance-sheet-daily` schedule; platform admins
+// may run it by hand. Through quickbooks-sync it only reads from QuickBooks;
+// stored report rows are only added, while P&L snapshots are overwritten.
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2.49.4";
 import { corsHeaders } from "npm:@supabase/supabase-js@2/cors";
 import { z } from "npm:zod@3.23.8";
@@ -12,12 +14,16 @@ import {
   CATCH_UP_PER_RUN,
   MONTH_END_HISTORY_START,
   localDate,
+  missingPnlPeriods,
   monthEndsBetween,
   planMonthEndBackfill,
   needsAgingReport,
   planBalanceSheetDates,
   planCashFlowPeriods,
+  planPnlPeriods,
+  pnlPeriodsBetween,
   previousMonthEnd,
+  type PnlPeriod,
 } from "./logic.ts";
 
 const SUPABASE_URL = Deno.env.get("SUPABASE_URL")!;
@@ -25,13 +31,20 @@ const SUPABASE_SERVICE_ROLE_KEY = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!;
 
 // `backfill` runs only the month-end balance sheets missing since `from`, at
 // most `max_per_realm` per realm per call; call again while `remaining` > 0.
+// `pnl` refreshes only the P&L, for the months `from` through `through`
+// (YYYY-MM) and their quarters.
+const MonthSchema = z.string().regex(/^\d{4}-(0[1-9]|1[0-2])$/);
 const BodySchema = z.object({
   dry_run: z.boolean().optional(),
   backfill: z.object({
     from: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
     max_per_realm: z.number().int().min(1).max(12).optional(),
   }).strict().optional(),
-}).strict();
+  pnl: z.object({ from: MonthSchema, through: MonthSchema }).strict()
+    .refine((p) => p.from <= p.through, "from must not be after through")
+    .refine((p) => Number(p.through.slice(0, 4)) - Number(p.from.slice(0, 4)) <= 1, "range is too long")
+    .optional(),
+}).strict().refine((b) => !(b.backfill && b.pnl), "use backfill or pnl, not both");
 
 const BACKFILL_DEFAULT_PER_REALM = 6;
 const BACKFILL_PAUSE_MS = 400;
@@ -56,6 +69,7 @@ Deno.serve(async (req) => {
   if (!parsed.success) return json({ error: parsed.error.flatten() }, 400);
   const dryRun = parsed.data.dry_run === true;
   const backfill = parsed.data.backfill;
+  const pnl = parsed.data.pnl;
 
   try {
     const supabase = createClient(SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY, {
@@ -71,9 +85,10 @@ Deno.serve(async (req) => {
     if (tokenError) throw tokenError;
 
     type Task = {
-      report: "balance_sheet" | "ar_aging" | "ap_aging" | "cash_flow";
+      report: "balance_sheet" | "ar_aging" | "ap_aging" | "cash_flow" | "profit_and_loss";
       start_date?: string;
       end_date?: string;
+      periods?: PnlPeriod[];
     };
 
     const reportRows = (realmId: string, reportType: Task["report"]) =>
@@ -87,6 +102,10 @@ Deno.serve(async (req) => {
     const remaining = new Map<string, number>();
 
     const planFor = async (realmId: string): Promise<Task[]> => {
+      if (pnl) {
+        return [{ report: "profit_and_loss", periods: pnlPeriodsBetween(pnl.from, pnl.through) }];
+      }
+
       const tasks: Task[] = [];
 
       const bs = await reportRows(realmId, "balance_sheet")
@@ -133,11 +152,15 @@ Deno.serve(async (req) => {
           tasks.push({ report: "cash_flow", ...period });
         }
       }
+      // Refreshed on every run: bookkeeping for recent months keeps changing.
+      tasks.push({ report: "profit_and_loss", periods: planPnlPeriods(now) });
       return tasks;
     };
 
     const label = (task: Task) =>
-      task.report === "cash_flow"
+      task.periods
+        ? `${task.report} ${task.periods.map((p) => `${p.start_date}..${p.end_date}`).join(", ")}`
+        : task.report === "cash_flow"
         ? `cash_flow ${task.start_date}..${task.end_date}`
         : task.end_date
           ? `${task.report} ${task.end_date}`
@@ -145,7 +168,22 @@ Deno.serve(async (req) => {
 
     // quickbooks-sync reports success even when a row was not saved, so
     // confirm rows newer than this run exist.
-    const confirmStored = async (realmId: string, task: Task): Promise<string | null> => {
+    const confirmStored = async (realmId: string, companyId: string | null, task: Task): Promise<string | null> => {
+      if (task.periods) {
+        let snapshots = supabase
+          .from("qbo_pnl_snapshots")
+          .select("period_start, period_end")
+          .eq("realm_id", realmId)
+          .eq("accounting_method", "Accrual")
+          .gte("fetched_at", now.toISOString());
+        if (companyId) snapshots = snapshots.eq("company_id", companyId);
+        const { data, error } = await snapshots;
+        if (error) return error.message;
+        const missing = missingPnlPeriods(task.periods, data ?? []);
+        return missing.length
+          ? `P&L not refreshed for ${missing.map((p) => `${p.start_date}..${p.end_date}`).join(", ")}`
+          : null;
+      }
       let query = supabase
         .from("quickbooks_reports")
         .select("id", { count: "exact", head: true })
@@ -202,6 +240,7 @@ Deno.serve(async (req) => {
               realmId: token.realm_id,
               ...(token.company_id ? { company_id: token.company_id } : {}),
               ...(task.start_date ? { start_date: task.start_date, end_date: task.end_date } : {}),
+              ...(task.periods ? { periods: task.periods } : {}),
               ...(task.report === "cash_flow" ? { accounting_method: "Accrual" } : {}),
             }),
           });
@@ -210,7 +249,7 @@ Deno.serve(async (req) => {
             failed.push({ report: label(task), error: `HTTP ${res.status}: ${text.slice(0, 200)}` });
             continue;
           }
-          const problem = await confirmStored(token.realm_id, task);
+          const problem = await confirmStored(token.realm_id, token.company_id, task);
           if (problem) failed.push({ report: label(task), error: problem });
           else stored.push(label(task));
           if (backfill) await pause(BACKFILL_PAUSE_MS);

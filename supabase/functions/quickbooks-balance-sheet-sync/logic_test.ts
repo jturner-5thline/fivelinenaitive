@@ -2,12 +2,15 @@ import { assertEquals } from "https://deno.land/std@0.224.0/assert/mod.ts";
 import {
   isClosedMonthEnd,
   localDate,
+  missingPnlPeriods,
   monthEndsBetween,
   planMonthEndBackfill,
   monthEndOf,
   needsAgingReport,
   planBalanceSheetDates,
   planCashFlowPeriods,
+  planPnlPeriods,
+  pnlPeriodsBetween,
   previousMonthEnd,
 } from "./logic.ts";
 
@@ -137,4 +140,48 @@ Deno.test("backfill skips stored closed month-ends, stops at the last closed mon
   assertEquals(all.dates.length, 22);
   assertEquals(all.dates[0], "2025-01-31");
   assertEquals(all.dates.includes("2026-12-31"), false);
+});
+
+const span = (p: { start_date: string; end_date: string }) => `${p.start_date}..${p.end_date}`;
+
+Deno.test("daily P&L refresh covers the current month, three prior months and their quarters", () => {
+  // Jan 1 2027 in Chicago.
+  assertEquals(planPnlPeriods(new Date("2027-01-01T22:00:00Z")).map(span), [
+    "2026-10-01..2026-10-31",
+    "2026-11-01..2026-11-30",
+    "2026-12-01..2026-12-31",
+    "2027-01-01..2027-01-31",
+    "2026-10-01..2026-12-31",
+    "2027-01-01..2027-03-31",
+  ]);
+});
+
+Deno.test("P&L months follow the business time zone, not UTC", () => {
+  // 04:36 UTC on Jan 1 is still Dec 31 in Chicago.
+  assertEquals(planPnlPeriods(new Date("2027-01-01T04:36:00Z")).map(span), [
+    "2026-09-01..2026-09-30",
+    "2026-10-01..2026-10-31",
+    "2026-11-01..2026-11-30",
+    "2026-12-01..2026-12-31",
+    "2026-07-01..2026-09-30",
+    "2026-10-01..2026-12-31",
+  ]);
+});
+
+Deno.test("an explicit P&L range returns those months and quarters only", () => {
+  assertEquals(pnlPeriodsBetween("2026-10", "2026-12").map(span), [
+    "2026-10-01..2026-10-31",
+    "2026-11-01..2026-11-30",
+    "2026-12-01..2026-12-31",
+    "2026-10-01..2026-12-31",
+  ]);
+});
+
+Deno.test("a period that was not refreshed is reported", () => {
+  const wanted = pnlPeriodsBetween("2026-10", "2026-11");
+  const missing = missingPnlPeriods(wanted, [
+    { period_start: "2026-10-01", period_end: "2026-10-31" },
+    { period_start: "2026-11-01", period_end: "2026-11-30" },
+  ]);
+  assertEquals(missing.map(span), ["2026-10-01..2026-12-31"]);
 });
