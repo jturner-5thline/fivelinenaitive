@@ -17,7 +17,7 @@ interface SplitViewPanelProps {
 export function SplitViewPanel({ dealId, file, onClose }: SplitViewPanelProps) {
   const [signedUrl, setSignedUrl] = useState<string | null>(null);
   const [isLoading, setIsLoading] = useState(false);
-  const { notes, isLoading: notesLoading, createNote, updateNote, deleteNote, fetchVersions, restoreVersion } = useDealSpaceNotes(dealId);
+  const { notes, isLoading: notesLoading, createNote, updateNote, saveNoteContent, deleteNote, fetchVersions, restoreVersion } = useDealSpaceNotes(dealId);
   const [selectedNoteId, setSelectedNoteId] = useState<string | null>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
 
@@ -114,6 +114,7 @@ export function SplitViewPanel({ dealId, file, onClose }: SplitViewPanelProps) {
                 <DealSpaceNoteEditor
                   note={selectedNote}
                   onUpdate={updateNote}
+                  onSaveContent={saveNoteContent}
                   onDownload={handleDownloadNote}
                   dealId={dealId}
                   isFullscreen={false}

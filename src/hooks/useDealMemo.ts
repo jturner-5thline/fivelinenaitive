@@ -1,4 +1,4 @@
-import { useState, useEffect, useCallback } from 'react';
+import { useState, useEffect, useCallback, useRef } from 'react';
 import { supabase } from '@/integrations/supabase/client';
 import { useAuth } from '@/contexts/AuthContext';
 import { toast } from '@/hooks/use-toast';
@@ -18,16 +18,28 @@ export interface DealMemo {
   updated_by: string | null;
 }
 
+export type DealMemoUpdates = Partial<Omit<DealMemo, 'id' | 'deal_id' | 'created_at' | 'updated_at' | 'created_by' | 'updated_by'>>;
+
 export function useDealMemo(dealId: string | undefined) {
   const { user } = useAuth();
   const [memo, setMemo] = useState<DealMemo | null>(null);
   const [isLoading, setIsLoading] = useState(true);
+  const [loadError, setLoadError] = useState(false);
+  /** Goes up on every successful load, so the dialog knows to fill its boxes. */
+  const [loadCount, setLoadCount] = useState(0);
   const [isSaving, setIsSaving] = useState(false);
+  const memoRef = useRef<DealMemo | null>(null);
+  /** Nothing is written until we know what is already saved. */
+  const loadedRef = useRef(false);
+  const requestRef = useRef(0);
 
   const fetchMemo = useCallback(async () => {
     if (!dealId) return;
-    
+
+    const request = ++requestRef.current;
+    loadedRef.current = false;
     setIsLoading(true);
+    setLoadError(false);
     try {
       const { data, error } = await supabase
         .from('deal_memos')
@@ -36,11 +48,16 @@ export function useDealMemo(dealId: string | undefined) {
         .maybeSingle();
 
       if (error) throw error;
+      if (request !== requestRef.current) return;
+      memoRef.current = data;
+      loadedRef.current = true;
       setMemo(data);
+      setLoadCount((count) => count + 1);
     } catch (error) {
       console.error('Error fetching memo:', error);
+      if (request === requestRef.current) setLoadError(true);
     } finally {
-      setIsLoading(false);
+      if (request === requestRef.current) setIsLoading(false);
     }
   }, [dealId]);
 
@@ -48,48 +65,40 @@ export function useDealMemo(dealId: string | undefined) {
     fetchMemo();
   }, [fetchMemo]);
 
-  const saveMemo = useCallback(async (updates: Partial<Omit<DealMemo, 'id' | 'deal_id' | 'created_at' | 'updated_at' | 'created_by' | 'updated_by'>>, options?: { silent?: boolean }): Promise<boolean> => {
-    if (!dealId || !user) return false;
+  /** Writes only the fields given. Returns the saved row, or null if nothing was saved. */
+  const saveMemo = useCallback(async (updates: DealMemoUpdates, options?: { silent?: boolean }): Promise<DealMemo | null> => {
+    if (!dealId || !user || !loadedRef.current) return null;
 
     setIsSaving(true);
     try {
-      if (memo) {
-        // Update existing memo
-        const { error } = await supabase
-          .from('deal_memos')
-          .update({
-            ...updates,
-            updated_by: user.id,
-          })
-          .eq('id', memo.id);
-
-        if (error) throw error;
-      } else {
+      const existing = memoRef.current;
+      const { data, error } = existing
+        ? await supabase
+            .from('deal_memos')
+            .update({ ...updates, updated_by: user.id })
+            .eq('id', existing.id)
+            .select()
+            .single()
         // Create new memo — use upsert to avoid duplicate insert errors
-        const { data: inserted, error } = await supabase
-          .from('deal_memos')
-          .upsert({
-            deal_id: dealId,
-            ...updates,
-            created_by: user.id,
-            updated_by: user.id,
-          }, { onConflict: 'deal_id' })
-          .select()
-          .maybeSingle();
+        : await supabase
+            .from('deal_memos')
+            .upsert({
+              deal_id: dealId,
+              ...updates,
+              created_by: user.id,
+              updated_by: user.id,
+            }, { onConflict: 'deal_id' })
+            .select()
+            .single();
 
-        if (error) throw error;
-
-        // Update local memo state so subsequent saves use UPDATE instead of INSERT
-        if (inserted) {
-          setMemo(inserted as DealMemo);
-        }
-      }
+      if (error) throw error;
+      memoRef.current = data as DealMemo;
+      setMemo(data as DealMemo);
 
       if (!options?.silent) {
-        await fetchMemo();
         toast({ title: 'Saved', description: 'Memo updated successfully' });
       }
-      return true;
+      return data as DealMemo;
     } catch (error) {
       console.error('Error saving memo:', error);
       if (!options?.silent) {
@@ -99,15 +108,17 @@ export function useDealMemo(dealId: string | undefined) {
           variant: 'destructive',
         });
       }
-      return false;
+      return null;
     } finally {
       setIsSaving(false);
     }
-  }, [dealId, user, memo, fetchMemo]);
+  }, [dealId, user]);
 
   return {
     memo,
     isLoading,
+    loadError,
+    loadCount,
     isSaving,
     saveMemo,
     refetch: fetchMemo,

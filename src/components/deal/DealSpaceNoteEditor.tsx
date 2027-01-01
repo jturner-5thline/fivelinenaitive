@@ -36,6 +36,8 @@ import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSepara
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from '@/components/ui/dialog';
 import { Label } from '@/components/ui/label';
 import { DealSpaceNote, NoteVersion } from '@/hooks/useDealSpaceNotes';
+import { useNoteContentSync } from '@/hooks/useNoteContentSync';
+import { openNoteSession, releaseNoteSession, type NoteVersionRef, type SaveContentResult } from '@/lib/noteSessions';
 import { cn } from '@/lib/utils';
 import { supabase } from '@/integrations/supabase/client';
 import { NoteTOC } from './notes/NoteTOC';
@@ -156,7 +158,8 @@ function sanitizePastedHtml(html: string): string {
 // ─── Main Editor ───
 interface DealSpaceNoteEditorProps {
   note: DealSpaceNote;
-  onUpdate: (noteId: string, updates: any) => Promise<void>;
+  onUpdate: (noteId: string, updates: any) => Promise<boolean>;
+  onSaveContent: (noteId: string, content: string, base: NoteVersionRef | null) => Promise<SaveContentResult>;
   onDownload: (note: DealSpaceNote) => void;
   dealId: string;
   isFullscreen: boolean;
@@ -168,16 +171,22 @@ interface DealSpaceNoteEditorProps {
   onRequestComment?: (quoteText: string) => void;
 }
 
-export function DealSpaceNoteEditor({
-  note, onUpdate, onDownload, dealId,
+export function DealSpaceNoteEditor(props: DealSpaceNoteEditorProps) {
+  // One editor per note, so waiting text can only ever save to the note it was typed in.
+  return <NoteEditorForNote key={props.note.id} {...props} />;
+}
+
+function NoteEditorForNote({
+  note, onUpdate, onSaveContent, onDownload, dealId,
   isFullscreen, onToggleFullscreen,
   showComments, onToggleComments,
   fetchVersions, restoreVersion,
   onRequestComment,
 }: DealSpaceNoteEditorProps) {
   const { user } = useAuth();
-  const [title, setTitle] = useState(note.title);
-  const [isSaving, setIsSaving] = useState(false);
+  const [session] = useState(() => openNoteSession(user?.id, note));
+  const [title, setTitle] = useState(session.leftTitle ?? note.title);
+  const [titleFailed, setTitleFailed] = useState(session.leftTitle !== null);
   const [showFindReplace, setShowFindReplace] = useState(false);
   const [findText, setFindText] = useState('');
   const [replaceText, setReplaceText] = useState('');
@@ -189,8 +198,6 @@ export function DealSpaceNoteEditor({
   const [lenders, setLenders] = useState<any[]>([]);
   const [mentionDialogOpen, setMentionDialogOpen] = useState(false);
   const [pendingMention, setPendingMention] = useState<{ userId: string; userName: string } | null>(null);
-  const saveTimerRef = useRef<NodeJS.Timeout | null>(null);
-  const lastSavedContentRef = useRef(note.content);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const seenMentionIdsRef = useRef<Set<string>>(new Set());
   const [selectionToolbar, setSelectionToolbar] = useState<{ top: number; left: number; text: string } | null>(null);
@@ -198,12 +205,12 @@ export function DealSpaceNoteEditor({
 
   // Initialize seen mentions from existing content
   useEffect(() => {
-    const existing = note.content?.match(/data-id="([^"]+)"/g) || [];
+    const existing = session.base.content.match(/data-id="([^"]+)"/g) || [];
     existing.forEach((m) => {
       const id = m.match(/data-id="([^"]+)"/)?.[1];
       if (id) seenMentionIdsRef.current.add(id);
     });
-  }, [note.id]);
+  }, [session]);
 
   // Fetch deal data for slash commands
   useEffect(() => {
@@ -257,7 +264,7 @@ export function DealSpaceNoteEditor({
       CharacterCount,
       mentionExtension,
     ],
-    content: note.content || '',
+    content: session.base.content,
     editorProps: {
       attributes: {
         class: cn(
@@ -315,6 +322,49 @@ export function DealSpaceNoteEditor({
       }
     },
   }, [note.id, mentionExtension]);
+
+  // Re-sign note images with short-lived URLs so access follows current storage
+  // permissions. A new link is not a change to the note.
+  const resignImages = useCallback(async () => {
+    if (!editor) return;
+    const pathOf = (node: { type: { name: string }; attrs: Record<string, any> }) =>
+      node.type.name === 'image' ? noteImageStoragePath(node.attrs.src, node.attrs.storagePath) : null;
+    const paths = new Set<string>();
+    editor.state.doc.descendants((node) => {
+      const path = pathOf(node);
+      if (path) paths.add(path);
+    });
+    if (!paths.size) return;
+    const { data } = await supabase.storage.from(NOTE_IMAGE_BUCKET)
+      .createSignedUrls([...paths], NOTE_IMAGE_URL_TTL);
+    if (!data || editor.isDestroyed) return;
+    const urls = new Map(data.filter(d => d.signedUrl && d.path).map(d => [d.path as string, d.signedUrl]));
+    const wasSaved = editor.getHTML() === session.savedHtml;
+    const tr = editor.state.tr;
+    editor.state.doc.descendants((node, pos) => {
+      const path = pathOf(node);
+      const url = path ? urls.get(path) : undefined;
+      if (url) tr.setNodeMarkup(pos, undefined, { ...node.attrs, src: url, storagePath: path });
+    });
+    if (!tr.docChanged) return;
+    editor.view.dispatch(tr.setMeta('addToHistory', false).setMeta('preventUpdate', true));
+    if (wasSaved) session.savedHtml = editor.getHTML();
+  }, [editor, session]);
+
+  const handleDocumentShown = useCallback(() => {
+    // A teammate's existing mentions aren't new ones typed here.
+    editor?.state.doc.descendants((node) => {
+      if (node.type.name === 'mention') seenMentionIdsRef.current.add(String(node.attrs.id ?? ''));
+    });
+    void resignImages();
+  }, [editor, resignImages]);
+
+  const sync = useNoteContentSync({
+    editor, note, userId: user?.id, session, onSaveContent, onDocumentShown: handleDocumentShown,
+  });
+
+  // Declared after the sync hook so the saved copy is recorded before images are re-signed.
+  useEffect(() => { void resignImages(); }, [resignImages]);
 
   // Handle mention notification
   const handleMentionNotify = async () => {
@@ -439,57 +489,53 @@ export function DealSpaceNoteEditor({
     } catch (err) { console.error('Image upload error:', err); }
   };
 
-  // Re-sign note images with short-lived URLs on load so access follows current storage permissions.
-  useEffect(() => {
-    if (!editor) return;
-    let cancelled = false;
-    (async () => {
-      const targets: { pos: number; path: string }[] = [];
-      editor.state.doc.descendants((node, pos) => {
-        if (node.type.name !== 'image') return;
-        const path = noteImageStoragePath(node.attrs.src, node.attrs.storagePath);
-        if (path) targets.push({ pos, path });
-      });
-      if (!targets.length) return;
-      const { data } = await supabase.storage.from(NOTE_IMAGE_BUCKET)
-        .createSignedUrls([...new Set(targets.map(t => t.path))], NOTE_IMAGE_URL_TTL);
-      if (cancelled || !data || editor.isDestroyed) return;
-      const urls = new Map(data.filter(d => d.signedUrl && d.path).map(d => [d.path as string, d.signedUrl]));
-      const tr = editor.state.tr;
-      for (const t of targets) {
-        const url = urls.get(t.path);
-        const node = tr.doc.nodeAt(t.pos);
-        if (url && node?.type.name === 'image') tr.setNodeMarkup(t.pos, undefined, { ...node.attrs, src: url, storagePath: t.path });
-      }
-      if (tr.docChanged) editor.view.dispatch(tr.setMeta('addToHistory', false));
-    })();
-    return () => { cancelled = true; };
-  }, [editor, note.id]);
+  // ─── Title ───
+  const titleRef = useRef(title);
+  titleRef.current = title;
+  const noteTitleRef = useRef(note.title);
+  const sendingTitleRef = useRef<string | null>(null);
 
-  // Serialize the document only once the user pauses, not on every change.
+  // A newer saved title shows unless this person is part way through their own.
   useEffect(() => {
-    if (!editor) return;
-    const handler = () => {
-      if (saveTimerRef.current) clearTimeout(saveTimerRef.current);
-      saveTimerRef.current = setTimeout(async () => {
-        const content = editor.getHTML();
-        if (content === lastSavedContentRef.current) return;
-        setIsSaving(true);
-        try {
-          await onUpdate(note.id, { content });
-          lastSavedContentRef.current = content;
-        } finally {
-          setIsSaving(false);
-        }
-      }, 1000);
-    };
-    editor.on('update', handler);
-    return () => { editor.off('update', handler); };
-  }, [editor, note.id, onUpdate]);
+    if (titleRef.current === noteTitleRef.current) setTitle(note.title);
+    noteTitleRef.current = note.title;
+  }, [note.title]);
 
-  const handleTitleBlur = useCallback(() => { if (title !== note.title) onUpdate(note.id, { title }); }, [title, note.id, note.title, onUpdate]);
-  useEffect(() => { setTitle(note.title); }, [note.id, note.title]);
-  useEffect(() => { return () => { if (saveTimerRef.current) clearTimeout(saveTimerRef.current); }; }, []);
+  const saveTitle = useCallback(async () => {
+    const next = titleRef.current;
+    if (next === noteTitleRef.current) {
+      session.leftTitle = null;
+      setTitleFailed(false);
+      return;
+    }
+    if (sendingTitleRef.current === next) return;
+    sendingTitleRef.current = next;
+    session.leftTitle = next;
+    const saved = await onUpdate(note.id, { title: next });
+    sendingTitleRef.current = null;
+    if (saved && session.leftTitle === next) session.leftTitle = null;
+    setTitleFailed(!saved);
+    releaseNoteSession(user?.id, note.id);
+  }, [note.id, onUpdate, session, user?.id]);
+
+  const saveTitleRef = useRef(saveTitle);
+  saveTitleRef.current = saveTitle;
+  useEffect(() => () => { void saveTitleRef.current(); }, []);
+
+  const notSaved = sync.status === 'failed' || sync.status === 'conflict' || titleFailed;
+  const handleRetry = () => {
+    if (sync.status === 'failed') void sync.saveNow();
+    if (titleFailed) void saveTitle();
+  };
+
+  // Typing is saved first, so it is kept in version history under the restored one.
+  const handleRestore = async (noteId: string, version: NoteVersion) => {
+    if (!(await sync.flush())) {
+      toast({ title: 'Version not restored', description: "Your text in this note isn't saved yet.", variant: 'destructive' });
+      return;
+    }
+    await restoreVersion(noteId, version);
+  };
 
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
@@ -654,10 +700,25 @@ export function DealSpaceNoteEditor({
           {isFullscreen ? <Minimize2 className="h-3.5 w-3.5" /> : <Maximize2 className="h-3.5 w-3.5" />}
         </button>
 
-        <span className="text-muted-foreground text-[11px] mr-1">
-          {isSaving ? <span className="flex items-center gap-1"><Save className="h-3 w-3 animate-pulse" /> Saving…</span> : 'All changes saved'}
+        <span className="text-muted-foreground text-[11px] mr-1" role="status">
+          {sync.status === 'saving' ? <span className="flex items-center gap-1"><Save className="h-3 w-3 animate-pulse" /> Saving…</span>
+            : notSaved ? (
+              <button type="button" className="text-destructive" onClick={handleRetry} title="Try saving again">
+                {user?.id && note.user_id !== user.id ? "Not saved — only the note's creator can change it" : 'Not saved'}
+              </button>
+            )
+            : sync.status === 'dirty' || title !== note.title ? 'Unsaved changes'
+            : 'All changes saved'}
         </span>
       </div>
+
+      {sync.status === 'conflict' && (
+        <div role="alert" className="flex flex-wrap items-center gap-2 px-3 py-1.5 border-b border-amber-500/40 bg-amber-500/10 text-xs">
+          <span className="mr-auto">Someone else changed this note. Your text isn't saved yet.</span>
+          <Button size="sm" variant="outline" className="h-7 text-xs" onClick={sync.loadTheirs}>Load their version</Button>
+          <Button size="sm" variant="outline" className="h-7 text-xs" onClick={sync.keepMine}>Keep mine</Button>
+        </div>
+      )}
 
       {/* ═══ Toolbar Ribbon ═══ */}
       <div className="flex items-center gap-0.5 px-2 py-1 border-b border-border/40 bg-muted/20 flex-wrap">
@@ -776,7 +837,7 @@ export function DealSpaceNoteEditor({
         <Input
           value={title}
           onChange={(e) => setTitle(e.target.value)}
-          onBlur={handleTitleBlur}
+          onBlur={() => { void saveTitle(); }}
           onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); editor?.commands.focus('start'); } }}
           placeholder="Untitled document"
           className="border-none text-2xl font-semibold px-0 h-auto focus-visible:ring-0 focus-visible:ring-offset-0 bg-transparent"
@@ -846,7 +907,7 @@ export function DealSpaceNoteEditor({
         onOpenChange={setShowVersionHistory}
         noteId={note.id}
         fetchVersions={fetchVersions}
-        onRestore={restoreVersion}
+        onRestore={handleRestore}
       />
 
       <MentionTaskDialog

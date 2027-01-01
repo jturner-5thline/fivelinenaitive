@@ -127,30 +127,50 @@ export function useRemoveDealClientContact() {
 
 /**
  * Mark one linked contact as the "primary" (preferred) contact for a deal.
- * All other rows for the deal have their role cleared so there is exactly
- * one preferred contact at a time. Downstream features (lender submissions,
- * email drafts, automatic reminders) read the primary via
- * `usePrimaryDealContact`, which prioritises role='primary'.
+ * Only the previous primary loses its role; every other role stays. Downstream
+ * features (lender submissions, email drafts, automatic reminders) read the
+ * primary via `usePrimaryDealContact`, which prioritises role='primary'.
  */
 export function useSetPreferredDealContact() {
   const qc = useQueryClient();
   return useMutation({
     mutationFn: async ({ dealId, contactId }: { dealId: string; contactId: string }) => {
-      // Clear primary from everyone else on this deal.
+      const { data: link, error: readErr } = await supabase
+        .from('contact_deals')
+        .select('role')
+        .eq('deal_id', dealId)
+        .eq('contact_id', contactId)
+        .maybeSingle();
+      if (readErr) throw readErr;
+      if (!link) throw new Error('That contact is no longer linked to this deal');
+
+      // Set the new primary first, so a failure leaves the old one in place.
+      const { data: updated, error: setErr } = await supabase
+        .from('contact_deals')
+        .update({ role: 'primary' })
+        .eq('deal_id', dealId)
+        .eq('contact_id', contactId)
+        .select('contact_id');
+      if (setErr) throw setErr;
+      if (!updated?.length) throw new Error('Failed to set preferred contact');
+
       const { error: clearErr } = await supabase
         .from('contact_deals')
-        .update({ role: null } as any)
+        .update({ role: null })
         .eq('deal_id', dealId)
-        .neq('contact_id', contactId);
-      if (clearErr) throw clearErr;
-      const { error: setErr } = await supabase
-        .from('contact_deals')
-        .update({ role: 'primary' } as any)
-        .eq('deal_id', dealId)
-        .eq('contact_id', contactId);
-      if (setErr) throw setErr;
+        .neq('contact_id', contactId)
+        .ilike('role', 'primary');
+      if (clearErr) {
+        // Don't leave two primaries: put the new contact's role back.
+        await supabase
+          .from('contact_deals')
+          .update({ role: link.role })
+          .eq('deal_id', dealId)
+          .eq('contact_id', contactId);
+        throw clearErr;
+      }
     },
-    onSuccess: (_res, vars) => {
+    onSettled: (_res, _err, vars) => {
       qc.invalidateQueries({ queryKey: ['deal-client-contacts', vars.dealId] });
       qc.invalidateQueries({ queryKey: ['primary-deal-contact', vars.dealId] });
     },

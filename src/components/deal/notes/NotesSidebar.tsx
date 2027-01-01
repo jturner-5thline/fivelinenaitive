@@ -20,7 +20,7 @@ interface NotesSidebarProps {
   onSelectNote: (id: string) => void;
   onCreateNote: (title?: string, content?: string) => Promise<any>;
   onDeleteNote: (id: string) => void;
-  onUpdateNote: (id: string, updates: any) => Promise<void>;
+  onUpdateNote: (id: string, updates: any) => Promise<unknown>;
   onDownload: (note: DealSpaceNote) => void;
   onUpload: () => void;
   fileInputRef: React.RefObject<HTMLInputElement>;

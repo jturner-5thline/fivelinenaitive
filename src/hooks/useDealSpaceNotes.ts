@@ -6,6 +6,7 @@ import { useAuth } from '@/contexts/AuthContext';
 import { toast } from '@/hooks/use-toast';
 import { isDemoEmail } from '@/lib/demoLenderContact';
 import { buildDemoSeedNotes, isDemoSeedNoteId } from '@/lib/demoDealSeedContent';
+import { setNoteDiscarded, type NoteVersionRef, type SaveContentResult } from '@/lib/noteSessions';
 
 export interface DealSpaceNote {
   id: string;
@@ -142,22 +143,84 @@ export function useDealSpaceNotes(dealId: string | undefined) {
     }
   }, [dealId, user]);
 
-  const updateNote = useCallback(async (noteId: string, updates: Partial<Pick<DealSpaceNote, 'title' | 'content' | 'is_pinned' | 'folder' | 'tags' | 'position' | 'linked_lender_id' | 'is_shared'>>) => {
+  /** True only when the database confirms the note was changed. */
+  const updateNote = useCallback(async (noteId: string, updates: Partial<Pick<DealSpaceNote, 'title' | 'content' | 'is_pinned' | 'folder' | 'tags' | 'position' | 'linked_lender_id' | 'is_shared'>>): Promise<boolean> => {
     // Seeded demo notes are visual-only — mutate local state, never DB.
     if (isDemoSeedNoteId(noteId)) {
       setNotes(prev => prev.map(n => n.id === noteId ? { ...n, ...updates, updated_at: new Date().toISOString() } : n));
-      return;
+      return true;
     }
     try {
-      const { error } = await supabase
+      const { data, error } = await supabase
         .from('deal_space_notes')
         .update(updates)
-        .eq('id', noteId);
+        .eq('id', noteId)
+        .select('content, updated_at')
+        .maybeSingle();
       if (error) throw error;
-      setNotes(prev => prev.map(n => n.id === noteId ? { ...n, ...updates, updated_at: new Date().toISOString() } : n));
+      // No row back means the database changed nothing (e.g. not your note).
+      if (!data) throw new Error('Note was not saved');
+      // Take text and timestamp together, so the editor never pairs old text with a new time.
+      setNotes(prev => prev.map(n => n.id === noteId ? { ...n, ...updates, content: data.content, updated_at: data.updated_at } : n));
+      return true;
     } catch (error) {
       console.error('Error updating note:', error);
       toast({ title: 'Failed to save note', variant: 'destructive' });
+      return false;
+    }
+  }, []);
+
+  /**
+   * Save the editor's text. With a `base`, writes only if nobody has changed the
+   * text since that version; with null, writes over whatever is there.
+   */
+  const saveNoteContent = useCallback(async (noteId: string, content: string, base: NoteVersionRef | null): Promise<SaveContentResult> => {
+    const show = (row: { content: string; updated_at: string }) =>
+      setNotes(prev => prev.map(n => n.id === noteId ? { ...n, content: row.content, updated_at: row.updated_at } : n));
+    const versionOf = (row: { content: string | null; updated_at: string }): NoteVersionRef =>
+      ({ content: row.content ?? '', updatedAt: row.updated_at });
+
+    if (isDemoSeedNoteId(noteId)) {
+      const row = { content, updated_at: new Date().toISOString() };
+      show(row);
+      return { status: 'saved', base: versionOf(row) };
+    }
+    try {
+      let expected = base?.updatedAt ?? null;
+      for (let attempt = 0; attempt < 3; attempt++) {
+        let write = supabase.from('deal_space_notes').update({ content }).eq('id', noteId);
+        if (expected !== null) write = write.eq('updated_at', expected);
+        const { data, error } = await write.select('content, updated_at').maybeSingle();
+        if (error) throw error;
+        if (data) {
+          show(data);
+          return { status: 'saved', base: versionOf(data) };
+        }
+
+        const { data: current, error: readError } = await supabase
+          .from('deal_space_notes')
+          .select('content, updated_at')
+          .eq('id', noteId)
+          .maybeSingle();
+        if (readError) throw readError;
+        if (!current || !base) break;
+        if ((current.content ?? '') === content) {
+          show(current);
+          return { status: 'saved', base: versionOf(current) };
+        }
+        if ((current.content ?? '') !== base.content) {
+          show(current);
+          return { status: 'conflict', theirs: versionOf(current) };
+        }
+        // Same time and same text, yet nothing was written: the database refused.
+        if (current.updated_at === expected) break;
+        expected = current.updated_at; // only the title, pin or folder changed
+      }
+      throw new Error('Note was not saved');
+    } catch (error) {
+      console.error('Error saving note:', error);
+      toast({ title: 'Failed to save note', variant: 'destructive' });
+      return { status: 'failed' };
     }
   }, []);
 
@@ -167,6 +230,7 @@ export function useDealSpaceNotes(dealId: string | undefined) {
       toast({ title: 'Note deleted' });
       return;
     }
+    setNoteDiscarded(user?.id, noteId, true);
     try {
       const { error } = await supabase
         .from('deal_space_notes')
@@ -176,10 +240,11 @@ export function useDealSpaceNotes(dealId: string | undefined) {
       setNotes(prev => prev.filter(n => n.id !== noteId));
       toast({ title: 'Note deleted' });
     } catch (error) {
+      setNoteDiscarded(user?.id, noteId, false);
       console.error('Error deleting note:', error);
       toast({ title: 'Failed to delete note', variant: 'destructive' });
     }
-  }, []);
+  }, [user]);
 
   // Version history
   const fetchVersions = useCallback(async (noteId: string) => {
@@ -193,8 +258,9 @@ export function useDealSpaceNotes(dealId: string | undefined) {
   }, []);
 
   const restoreVersion = useCallback(async (noteId: string, version: NoteVersion) => {
-    await updateNote(noteId, { content: version.content, title: version.title });
-    toast({ title: 'Version restored' });
+    if (await updateNote(noteId, { content: version.content, title: version.title })) {
+      toast({ title: 'Version restored' });
+    }
   }, [updateNote]);
 
   // Comments
@@ -246,7 +312,7 @@ export function useDealSpaceNotes(dealId: string | undefined) {
   }, []);
 
   return {
-    notes, isLoading, createNote, updateNote, deleteNote, refetch: fetchNotes,
+    notes, isLoading, createNote, updateNote, saveNoteContent, deleteNote, refetch: fetchNotes,
     fetchVersions, restoreVersion,
     fetchComments, addComment, resolveComment, deleteComment,
   };

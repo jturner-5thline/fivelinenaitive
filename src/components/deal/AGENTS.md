@@ -3,3 +3,4 @@
 - Hours & Fees uses agreementTotalFee with whole percentage points and a nullable minimum, matching the generated database total; the minimum input commits on blur — why: derived fee displays must reconcile and typing must remain local.
 
 - Qualifier counts/groups share UI/MCP validation and RPC enforcement; metadata stays in agreement storage and criteria stay in the existing list — why: preserve atomicity, RLS and consistent threshold semantics.
+- Deal Memo saves only fields changed since the last load; deal-note text saves are conditional on `updated_at`, with unsaved typing kept in `src/lib/noteSessions.ts` — why: autosave must never overwrite newer saved work or drop typing.

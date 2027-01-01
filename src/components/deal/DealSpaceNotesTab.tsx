@@ -19,7 +19,7 @@ interface DealSpaceNotesTabProps {
 
 export function DealSpaceNotesTab({ dealId }: DealSpaceNotesTabProps) {
   const {
-    notes, isLoading, createNote, updateNote, deleteNote,
+    notes, isLoading, createNote, updateNote, saveNoteContent, deleteNote,
     fetchVersions, restoreVersion,
     fetchComments, addComment, resolveComment, deleteComment,
   } = useDealSpaceNotes(dealId);
@@ -192,6 +192,7 @@ export function DealSpaceNotesTab({ dealId }: DealSpaceNotesTabProps) {
               <DealSpaceNoteEditor
               note={selectedNote}
               onUpdate={updateNote}
+              onSaveContent={saveNoteContent}
               onDownload={handleDownloadDocx}
               dealId={dealId}
               isFullscreen={isFullscreen}

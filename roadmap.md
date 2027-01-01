@@ -1,5 +1,10 @@
 # Roadmap
 
+## Deal page lost work
+- [x] Deal Memo, calendar edit, starred contact and open notes no longer overwrite saved work. Mocked tests pass; no real record edited.
+- [ ] Publish so the live site gets the fix — James will publish.
+- [ ] Same problem seen in Deal write-up autosave, call Q&A redraft, email-suggested note updates, memo approval after a failed save — needs James's decision.
+
 ## Insights report Submit
 - [x] Submit / Resubmit saves unsaved changes first and locks only if the save worked. Tests with mocked saving and email pass; no real Submit or Save clicked.
 - [ ] Publish so the live site gets the fix — James will publish.

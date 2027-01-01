@@ -281,15 +281,10 @@ export function CalendarPanel({ deal, tasks = [], onOpenDeal, listOnly = false }
   const submitForm = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!formTitle.trim() || !formDate) return;
-    const payload = {
-      title: formTitle.trim(),
-      date: formDate,
-      time: null,
-      notes: null,
-      type: 'note' as DealCalendarItemType,
-    };
-    if (editingId) await updateItem({ id: editingId, updates: payload });
-    else await addItem(payload);
+    // The form only holds a title and a date, so an edit changes only those.
+    const edited = { title: formTitle.trim(), date: formDate };
+    if (editingId) await updateItem({ id: editingId, updates: edited });
+    else await addItem({ ...edited, time: null, notes: null, type: 'note' });
     setFormOpen(false);
   };
 

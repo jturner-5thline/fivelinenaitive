@@ -258,7 +258,8 @@ export function SuggestedDealUpdatesSection({ dealId, dealName, threadId }: Prop
                       const newContent = existing.content
                         ? `${existing.content}\n\n${noteEntry}`
                         : noteEntry;
-                      await updateNote(existing.id, { content: newContent });
+                      // Keep the suggestion if the note didn't save.
+                      if (!(await updateNote(existing.id, { content: newContent }))) throw new Error('Note not saved');
                       noteId = existing.id;
                     } else {
                       const created = await createNote(QA_NOTE_TITLE, noteEntry!);
@@ -333,7 +334,7 @@ export function SuggestedDealUpdatesSection({ dealId, dealName, threadId }: Prop
                   const newContent = existing.content
                     ? `${existing.content}\n\n${noteEntry}`
                     : noteEntry;
-                  await updateNote(existing.id, { content: newContent });
+                  if (!(await updateNote(existing.id, { content: newContent }))) throw new Error('Note not saved');
                   noteId = existing.id;
                 } else {
                   const created = await createNote(CONTACTS_NOTE_TITLE, noteEntry);

@@ -1,4 +1,4 @@
-import { useState, useEffect, useCallback, useRef, useMemo } from 'react';
+import { useState, useEffect, useLayoutEffect, useCallback, useRef } from 'react';
 import { useAuth } from '@/contexts/AuthContext';
 import { FileText, Save, Loader2, Plus, X, FolderOpen, Check, Send, CheckCircle2, XCircle, Clock, ShieldCheck } from 'lucide-react';
 import { useFinancialComments } from '@/hooks/useFinancialComments';
@@ -6,13 +6,16 @@ import { FinancialCommentsSection } from './saas-model/FinancialCommentsSection'
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogTrigger } from '@/components/ui/dialog';
 import { Button } from '@/components/ui/button';
 import { Textarea } from '@/components/ui/textarea';
-import { useAutoSave, AutoSaveStatus } from '@/hooks/useAutoSave';
 import { Input } from '@/components/ui/input';
 import { ScrollArea } from '@/components/ui/scroll-area';
 import { Separator } from '@/components/ui/separator';
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@/components/ui/tooltip';
 import { Badge } from '@/components/ui/badge';
-import { useDealMemo } from '@/hooks/useDealMemo';
+import { useDealMemo, type DealMemoUpdates } from '@/hooks/useDealMemo';
+import {
+  applySavedMemo, changedMemoFields, emptyMemoDraft, loadMemoDraft,
+  type MemoDraft, type MemoField, type MemoText,
+} from '@/lib/memoDraft';
 import { useDealMemoNotification } from '@/hooks/useDealMemoNotification';
 import { useDealMemoAuditLog } from '@/hooks/useDealMemoAuditLog';
 import { useDealMemoApproval } from '@/hooks/useDealMemoApproval';
@@ -52,11 +55,99 @@ const MEMO_SECTIONS: MemoSection[] = [
   },
 ];
 
-export function DealMemoDialog({ dealId, companyName, dealNarrative, onGoToDataRoom }: DealMemoDialogProps) {
+type Hurdle = { hurdle: string; remedy: string; resolved: boolean; resolvedBy: string };
+
+// Helper to convert list string to array
+const parseList = (str: string | null): string[] => {
+  if (!str) return [];
+  return str.split('\n').filter(h => h.trim() !== '');
+};
+
+// Parse hurdles with remedies (stored as "hurdle||remedy")
+const parseHurdles = (str: string | null): Hurdle[] => {
+  if (!str) return [];
+  return str.split('\n').filter(h => h.trim() !== '').map(line => {
+    const parts = line.split('||');
+    return { hurdle: parts[0] || '', remedy: parts[1] || '', resolved: parts[2] === 'true', resolvedBy: parts[3] || '' };
+  });
+};
+
+const stringifyHurdles = (items: Hurdle[]): string => {
+  return items.map(h => {
+    const parts = [h.hurdle, h.remedy, h.resolved ? 'true' : 'false', h.resolvedBy];
+    return parts.join('||');
+  }).join('\n');
+};
+
+// Helper to convert list array to string
+const stringifyList = (items: string[]): string => {
+  return items.join('\n');
+};
+
+// Delay after typing before auto-save fires (ms).
+const AUTOSAVE_DEBOUNCE_MS = 1500;
+
+export function DealMemoDialog(props: DealMemoDialogProps) {
+  // One instance per deal, so text typed for one deal can never save to another.
+  return <DealMemoDialogForDeal key={props.dealId} {...props} />;
+}
+
+function DealMemoDialogForDeal({ dealId, companyName, dealNarrative, onGoToDataRoom }: DealMemoDialogProps) {
   const { user } = useAuth();
-  const { memo, isLoading, isSaving, saveMemo } = useDealMemo(dealId);
+  const { memo, isLoading, loadError, loadCount, isSaving, saveMemo, refetch } = useDealMemo(dealId);
   const { hasUnreadUpdates, markAsViewed } = useDealMemoNotification(dealId);
   const { entries: auditEntries, isLoading: auditLoading, logChanges } = useDealMemoAuditLog(dealId);
+  const [highlightsList, setHighlightsList] = useState<string[]>([]);
+  const [hurdlesList, setHurdlesList] = useState<Hurdle[]>([]);
+
+  // The ref is always current, including while a save is still running.
+  const draftRef = useRef<MemoDraft>(emptyMemoDraft());
+  const [draft, setDraft] = useState<MemoDraft>(draftRef.current);
+  const updateDraft = useCallback((change: (current: MemoDraft) => MemoDraft) => {
+    draftRef.current = change(draftRef.current);
+    setDraft(draftRef.current);
+  }, []);
+  const saveQueueRef = useRef<Promise<unknown>>(Promise.resolve());
+  const [isWriting, setIsWriting] = useState(false);
+  const [saveFailed, setSaveFailed] = useState(false);
+  const [justSaved, setJustSaved] = useState(false);
+
+  // One save at a time, each writing only what differs from the last saved copy.
+  const persist = useCallback((options?: { silent?: boolean }): Promise<boolean> => {
+    const run = saveQueueRef.current.then(async () => {
+      const { values, row } = draftRef.current;
+      const changed = changedMemoFields(draftRef.current);
+      if (!changed.length) return true;
+      const sent: Partial<MemoText> = {};
+      const updates: DealMemoUpdates = {};
+      const oldValues: Record<string, string | null> = {};
+      for (const field of changed) {
+        sent[field] = values[field];
+        updates[field] = values[field] || null;
+        oldValues[field] = row[field] || null;
+      }
+      setIsWriting(true);
+      setSaveFailed(false);
+      const savedRow = await saveMemo(updates, { silent: options?.silent ?? true });
+      setIsWriting(false);
+      if (!savedRow) {
+        setSaveFailed(true);
+        return false;
+      }
+      const before = draftRef.current.values;
+      updateDraft((current) => applySavedMemo(current, sent, savedRow, dealNarrative));
+      // A teammate's edit to a list this person hasn't touched shows up too.
+      const after = draftRef.current.values;
+      if (after.highlights !== before.highlights) setHighlightsList(parseList(after.highlights));
+      if (after.hurdles !== before.hurdles) setHurdlesList(parseHurdles(after.hurdles));
+      setJustSaved(true);
+      await logChanges(dealId, oldValues, updates as Record<string, string | null>);
+      return true;
+    });
+    saveQueueRef.current = run.catch(() => undefined);
+    return run;
+  }, [saveMemo, updateDraft, dealNarrative, logChanges, dealId]);
+
   const {
     approvalInfo,
     userRole,
@@ -68,49 +159,9 @@ export function DealMemoDialog({ dealId, companyName, dealNarrative, onGoToDataR
     nextApproverLabel,
     isApprovalEnabled,
   } = useDealMemoApproval(dealId, memo?.id, {
+    // Submitting saves only what this person changed, like every other save.
     saveMemo: async () => {
-      // CRITICAL: never blank an existing memo on submit. Only persist when
-      // the user actually has unsaved edits AND we have a populated localValues
-      // snapshot. Otherwise this closure would write all-empty fields and
-      // (via upsert onConflict=deal_id) wipe the entire memo.
-      if (!hasChanges) return;
-      const newValues = {
-        narrative: localValues.narrative || null,
-        highlights: localValues.highlights || null,
-        hurdles: localValues.hurdles || null,
-        lender_notes: localValues.lender_notes || null,
-        analyst_notes: localValues.analyst_notes || null,
-        other_notes: localValues.other_notes || null,
-      };
-      // Extra safety: if the memo already has content but localValues looks
-      // empty across the board, refuse to save — almost certainly a stale
-      // closure from before the memo finished loading.
-      const localHasAnyContent = Object.values(newValues).some(
-        (v) => typeof v === 'string' && v.trim().length > 0,
-      );
-      const memoHasAnyContent = !!memo && (
-        (memo.narrative && memo.narrative.trim()) ||
-        (memo.highlights && memo.highlights.trim()) ||
-        (memo.hurdles && memo.hurdles.trim()) ||
-        (memo.lender_notes && memo.lender_notes.trim()) ||
-        (memo.analyst_notes && memo.analyst_notes.trim()) ||
-        (memo.other_notes && memo.other_notes.trim())
-      );
-      if (!localHasAnyContent && memoHasAnyContent) {
-        console.warn('[DealMemo] Skipped pre-submit save: localValues empty while memo has content (would have blanked memo).');
-        return;
-      }
-      const oldValues: Record<string, string | null> = {
-        narrative: memo?.narrative || null,
-        highlights: memo?.highlights || null,
-        hurdles: memo?.hurdles || null,
-        lender_notes: memo?.lender_notes || null,
-        analyst_notes: memo?.analyst_notes || null,
-        other_notes: memo?.other_notes || null,
-      };
-      await saveMemo(newValues);
-      await logChanges(dealId, oldValues, newValues);
-      setHasChanges(false);
+      await persist({ silent: false });
     },
   });
   const {
@@ -126,136 +177,57 @@ export function DealMemoDialog({ dealId, companyName, dealNarrative, onGoToDataR
   const [isOpen, setIsOpen] = useState(false);
   const [showRejectInput, setShowRejectInput] = useState(false);
   const [rejectReason, setRejectReason] = useState('');
-  const [localValues, setLocalValues] = useState<Record<string, string>>({
-    narrative: '',
-    highlights: '',
-    hurdles: '',
-    lender_notes: '',
-    analyst_notes: '',
-    other_notes: '',
-  });
-  const [highlightsList, setHighlightsList] = useState<string[]>([]);
+  const [isRefreshing, setIsRefreshing] = useState(false);
+  const localValues = draft.values;
+  const setLocalValues = (change: (values: MemoText) => MemoText) =>
+    updateDraft((current) => ({ ...current, values: change(current.values) }));
+  const hasChanges = changedMemoFields(draft).length > 0;
+  const isBusy = isLoading || isRefreshing;
+  const isReady = !isBusy && !loadError;
   const [newHighlight, setNewHighlight] = useState('');
-  const [hurdlesList, setHurdlesList] = useState<{ hurdle: string; remedy: string; resolved: boolean; resolvedBy: string }[]>([]);
   const [newHurdle, setNewHurdle] = useState('');
-  const [hasChanges, setHasChanges] = useState(false);
   const [editingHighlight, setEditingHighlight] = useState<number | null>(null);
   const [editingHurdle, setEditingHurdle] = useState<number | null>(null);
   const [editingRemedy, setEditingRemedy] = useState<number | null>(null);
-  const lastSavedMemoRef = useRef<string>('');
 
-  // --- Autosave integration ---
-  // Build the data object to auto-save (memoized to avoid unnecessary triggers)
-  const autoSaveData = useMemo(() => ({
-    narrative: localValues.narrative || null,
-    highlights: localValues.highlights || null,
-    hurdles: localValues.hurdles || null,
-    lender_notes: localValues.lender_notes || null,
-    analyst_notes: localValues.analyst_notes || null,
-    other_notes: localValues.other_notes || null,
-  }), [localValues]);
+  const memoRef = useRef(memo);
+  memoRef.current = memo;
 
-  const handleAutoSave = useCallback(async (data: typeof autoSaveData): Promise<boolean> => {
-    const oldValues: Record<string, string | null> = {
-      narrative: memo?.narrative || null,
-      highlights: memo?.highlights || null,
-      hurdles: memo?.hurdles || null,
-      lender_notes: memo?.lender_notes || null,
-      analyst_notes: memo?.analyst_notes || null,
-      other_notes: memo?.other_notes || null,
-    };
-    const success = await saveMemo(data, { silent: true });
-    if (success) {
-      await logChanges(dealId, oldValues, data);
-      setHasChanges(false);
-    }
-    return success;
-  }, [saveMemo, memo, logChanges, dealId]);
+  // Fill the boxes after each successful load. Saves update the draft
+  // themselves, so they never refill a box the person is typing in.
+  useLayoutEffect(() => {
+    if (!loadCount) return;
+    updateDraft((current) => loadMemoDraft(current, memoRef.current, dealNarrative));
+    const { highlights, hurdles } = draftRef.current.values;
+    setHighlightsList(parseList(highlights));
+    setHurdlesList(parseHurdles(hurdles));
+  }, [loadCount, dealNarrative, updateDraft]);
 
-  // Debounce delay: adjust this value (ms) to change how long after typing before auto-save fires
-  const AUTOSAVE_DEBOUNCE_MS = 1500;
-
-  const { status: autoSaveStatus, saveNow } = useAutoSave({
-    data: autoSaveData,
-    onSave: handleAutoSave,
-    delay: AUTOSAVE_DEBOUNCE_MS,
-    enabled: isOpen && hasChanges,
-  });
-
-  // Helper to convert list string to array
-  const parseList = (str: string | null): string[] => {
-    if (!str) return [];
-    return str.split('\n').filter(h => h.trim() !== '');
-  };
-
-  // Parse hurdles with remedies (stored as "hurdle||remedy")
-  const parseHurdles = (str: string | null): { hurdle: string; remedy: string; resolved: boolean; resolvedBy: string }[] => {
-    if (!str) return [];
-    return str.split('\n').filter(h => h.trim() !== '').map(line => {
-      const parts = line.split('||');
-      return { hurdle: parts[0] || '', remedy: parts[1] || '', resolved: parts[2] === 'true', resolvedBy: parts[3] || '' };
-    });
-  };
-
-  const stringifyHurdles = (items: { hurdle: string; remedy: string; resolved: boolean; resolvedBy: string }[]): string => {
-    return items.map(h => {
-      const parts = [h.hurdle, h.remedy, h.resolved ? 'true' : 'false', h.resolvedBy];
-      return parts.join('||');
-    }).join('\n');
-  };
-
-  // Helper to convert list array to string
-  const stringifyList = (items: string[]): string => {
-    return items.join('\n');
-  };
-
-  // Sync local values with memo data when dialog opens or memo changes
   useEffect(() => {
-    // CRITICAL: never blank localValues while the memo is still loading
-    // from the DB. Doing so would (a) flash empty inputs and (b) let an
-    // autosave/blur write those blanks over an existing persisted memo
-    // after the user navigates away and returns. Only initialise once the
-    // fetch has settled.
-    if (isLoading) return;
-    if (memo && !hasChanges) {
-      setLocalValues({
-        narrative: memo.narrative || dealNarrative || '',
-        highlights: memo.highlights || '',
-        hurdles: memo.hurdles || '',
-        lender_notes: memo.lender_notes || '',
-        analyst_notes: memo.analyst_notes || '',
-        other_notes: memo.other_notes || '',
-      });
-      setHighlightsList(parseList(memo.highlights));
-      setHurdlesList(parseHurdles(memo.hurdles));
-    } else if (!memo) {
-      setLocalValues({
-        narrative: dealNarrative || '',
-        highlights: '',
-        hurdles: '',
-        lender_notes: '',
-        analyst_notes: '',
-        other_notes: '',
-      });
-      setHighlightsList([]);
-      setHurdlesList([]);
-    }
-    setNewHighlight('');
-    setNewHurdle('');
-    setHasChanges(false);
-  }, [memo, isOpen, dealNarrative, isLoading]);
+    if (!isOpen || !isReady || !changedMemoFields(draft).length) return;
+    const timer = setTimeout(() => { void persist(); }, AUTOSAVE_DEBOUNCE_MS);
+    return () => clearTimeout(timer);
+  }, [draft, isOpen, isReady, persist]);
+
+  useEffect(() => {
+    if (!justSaved) return;
+    const timer = setTimeout(() => setJustSaved(false), 2000);
+    return () => clearTimeout(timer);
+  }, [justSaved]);
+
+  // Leaving the page with typing still waiting saves it.
+  const persistRef = useRef(persist);
+  persistRef.current = persist;
+  useEffect(() => () => { void persistRef.current(); }, []);
 
   const handleChange = (key: string, value: string) => {
     setLocalValues(prev => ({ ...prev, [key]: value }));
-    setHasChanges(true);
   };
 
   // Save immediately on blur for any textarea field
   const handleFieldBlur = useCallback(() => {
-    if (hasChanges) {
-      saveNow();
-    }
-  }, [hasChanges, saveNow]);
+    void persist();
+  }, [persist]);
 
   const handleAddHighlight = () => {
     if (newHighlight.trim()) {
@@ -263,7 +235,6 @@ export function DealMemoDialog({ dealId, companyName, dealNarrative, onGoToDataR
       setHighlightsList(updated);
       setLocalValues(prev => ({ ...prev, highlights: stringifyList(updated) }));
       setNewHighlight('');
-      setHasChanges(true);
     }
   };
 
@@ -272,7 +243,6 @@ export function DealMemoDialog({ dealId, companyName, dealNarrative, onGoToDataR
     setHighlightsList(updated);
     setLocalValues(prev => ({ ...prev, highlights: stringifyList(updated) }));
     setEditingHighlight(null);
-    setHasChanges(true);
   };
 
   const handleEditHighlight = (index: number, value: string) => {
@@ -280,7 +250,6 @@ export function DealMemoDialog({ dealId, companyName, dealNarrative, onGoToDataR
     updated[index] = value;
     setHighlightsList(updated);
     setLocalValues(prev => ({ ...prev, highlights: stringifyList(updated) }));
-    setHasChanges(true);
   };
 
   const handleAddHurdle = () => {
@@ -289,7 +258,6 @@ export function DealMemoDialog({ dealId, companyName, dealNarrative, onGoToDataR
       setHurdlesList(updated);
       setLocalValues(prev => ({ ...prev, hurdles: stringifyHurdles(updated) }));
       setNewHurdle('');
-      setHasChanges(true);
     }
   };
 
@@ -299,7 +267,6 @@ export function DealMemoDialog({ dealId, companyName, dealNarrative, onGoToDataR
     setLocalValues(prev => ({ ...prev, hurdles: stringifyHurdles(updated) }));
     setEditingHurdle(null);
     setEditingRemedy(null);
-    setHasChanges(true);
   };
 
   const handleEditHurdle = (index: number, value: string) => {
@@ -307,7 +274,6 @@ export function DealMemoDialog({ dealId, companyName, dealNarrative, onGoToDataR
     updated[index] = { ...updated[index], hurdle: value };
     setHurdlesList(updated);
     setLocalValues(prev => ({ ...prev, hurdles: stringifyHurdles(updated) }));
-    setHasChanges(true);
   };
 
   const handleEditRemedy = (index: number, value: string) => {
@@ -315,7 +281,6 @@ export function DealMemoDialog({ dealId, companyName, dealNarrative, onGoToDataR
     updated[index] = { ...updated[index], remedy: value };
     setHurdlesList(updated);
     setLocalValues(prev => ({ ...prev, hurdles: stringifyHurdles(updated) }));
-    setHasChanges(true);
   };
 
   const handleToggleHurdleResolved = (index: number) => {
@@ -329,7 +294,6 @@ export function DealMemoDialog({ dealId, companyName, dealNarrative, onGoToDataR
     };
     setHurdlesList(updated);
     setLocalValues(prev => ({ ...prev, hurdles: stringifyHurdles(updated) }));
-    setHasChanges(true);
   };
 
   const handleHighlightKeyDown = (e: React.KeyboardEvent) => {
@@ -359,13 +323,13 @@ export function DealMemoDialog({ dealId, companyName, dealNarrative, onGoToDataR
     onDelete: deleteComment,
   });
 
-  const handleSave = async () => {
-    saveNow();
+  const handleSave = () => {
+    void persist();
   };
 
   const handleRevert = (entry: import('@/hooks/useDealMemoAuditLog').MemoAuditEntry) => {
     if (entry.old_value !== null) {
-      const field = entry.field_changed;
+      const field = entry.field_changed as MemoField;
       setLocalValues(prev => ({ ...prev, [field]: entry.old_value || '' }));
       // Update lists if highlights or hurdles
       if (field === 'highlights') {
@@ -373,22 +337,37 @@ export function DealMemoDialog({ dealId, companyName, dealNarrative, onGoToDataR
       } else if (field === 'hurdles') {
         setHurdlesList(parseHurdles(entry.old_value));
       }
-      setHasChanges(true);
     }
   };
 
+  // Loads the latest memo, after any save still on its way.
+  const loadLatest = () => {
+    setIsRefreshing(true);
+    void saveQueueRef.current.then(refetch).finally(() => setIsRefreshing(false));
+  };
+
+  const closeDialog = () => {
+    void persist();
+    setIsOpen(false);
+  };
+
   const handleOpenChange = (open: boolean) => {
-    // If closing and there are pending changes, save immediately
-    if (!open && hasChanges) {
-      saveNow();
+    if (!open) {
+      closeDialog();
+      return;
     }
-    setIsOpen(open);
-    if (open && hasUnreadUpdates) {
+    setIsOpen(true);
+    loadLatest();
+    if (hasUnreadUpdates) {
       markAsViewed();
     }
   };
 
   // Auto-save status label
+  const autoSaveStatus = isWriting ? 'saving'
+    : hasChanges ? (saveFailed ? 'error' : 'pending')
+    : justSaved ? 'saved'
+    : 'idle';
   const autoSaveLabel = autoSaveStatus === 'pending' ? 'Unsaved changes...' 
     : autoSaveStatus === 'saving' ? 'Saving...' 
     : autoSaveStatus === 'saved' ? 'All changes saved'
@@ -434,7 +413,7 @@ export function DealMemoDialog({ dealId, companyName, dealNarrative, onGoToDataR
                     : autoSaveStatus === 'saved' ? 'text-[#5EEAD4]/80'
                     : 'text-[#ecedf4]/50'
                   }`}
-                  onClick={autoSaveStatus === 'error' ? saveNow : undefined}
+                  onClick={autoSaveStatus === 'error' ? handleSave : undefined}
                 >
                   {autoSaveStatus === 'saving' && <Loader2 className="h-3 w-3 animate-spin" />}
                   {autoSaveStatus === 'saved' && <Check className="h-3 w-3" />}
@@ -502,7 +481,7 @@ export function DealMemoDialog({ dealId, companyName, dealNarrative, onGoToDataR
                   size="icon"
                   className="h-8 w-8 border-white/[0.10] bg-white/[0.04] hover:bg-white/[0.08]"
                   onClick={() => {
-                    setIsOpen(false);
+                    closeDialog();
                     onGoToDataRoom();
                   }}
                 >
@@ -513,13 +492,13 @@ export function DealMemoDialog({ dealId, companyName, dealNarrative, onGoToDataR
                 variant="ghost"
                 size="sm"
                 onClick={handleSave}
-                disabled={!hasChanges || isSaving}
+                disabled={!hasChanges || isSaving || !isReady}
                 className="h-8 gap-1.5 text-[#ecedf4]/85 hover:bg-white/[0.06]"
               >
                 {isSaving ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Save className="h-3.5 w-3.5" />}
                 Save
               </Button>
-              {isApprovalEnabled && memo && (
+              {isApprovalEnabled && memo && isReady && (
                 localValues.narrative.trim() || localValues.highlights.trim() || localValues.hurdles.trim() || localValues.lender_notes.trim() || localValues.analyst_notes.trim() || localValues.other_notes.trim()
               ) && !isCurrentApprover && (
                 (userRole !== 'admin') || (approvalInfo.approvalState !== 'approved' || hasChanges)
@@ -534,7 +513,7 @@ export function DealMemoDialog({ dealId, companyName, dealNarrative, onGoToDataR
                   {userRole === 'admin' ? 'Approve' : (approvalInfo.approvalState === 'not_submitted' ? 'Submit for approval' : 'Resubmit')}
                 </Button>
               )}
-              <MemoAuditLogPopover entries={auditEntries} isLoading={auditLoading} onRevert={handleRevert} />
+              <MemoAuditLogPopover entries={auditEntries} isLoading={auditLoading} onRevert={isReady ? handleRevert : undefined} />
             </div>
           </div>
           {/* Reject reason input */}
@@ -576,9 +555,14 @@ export function DealMemoDialog({ dealId, companyName, dealNarrative, onGoToDataR
           )}
         </DialogHeader>
 
-        {isLoading ? (
+        {isBusy ? (
           <div className="flex-1 flex items-center justify-center">
             <Loader2 className="h-6 w-6 animate-spin text-[#ecedf4]/50" />
+          </div>
+        ) : loadError ? (
+          <div role="alert" className="flex-1 flex flex-col items-center justify-center gap-3">
+            <p className="text-sm text-[#ecedf4]/80">Couldn't load the deal memo.</p>
+            <Button size="sm" variant="outline" onClick={loadLatest}>Retry</Button>
           </div>
         ) : (
           <div className="flex-1 min-h-0 grid grid-cols-1 md:grid-cols-[45fr_55fr] gap-4 p-4 overflow-y-auto">
@@ -646,7 +630,6 @@ export function DealMemoDialog({ dealId, companyName, dealNarrative, onGoToDataR
                                   const updated = [...highlightsList, v];
                                   setHighlightsList(updated);
                                   setLocalValues((prev) => ({ ...prev, highlights: updated.join('\n') }));
-                                  setHasChanges(true);
                                 }
                               }}
                               onBlur={handleFieldBlur}
@@ -676,7 +659,6 @@ export function DealMemoDialog({ dealId, companyName, dealNarrative, onGoToDataR
                         const updated = [...highlightsList, ''];
                         setHighlightsList(updated);
                         setLocalValues((prev) => ({ ...prev, highlights: updated.join('\n') }));
-                        setHasChanges(true);
                       }}
                     >
                       <Plus className="h-3 w-3" /> Add highlight
@@ -705,7 +687,6 @@ export function DealMemoDialog({ dealId, companyName, dealNarrative, onGoToDataR
                             const updated = [...hurdlesList, { hurdle: '', remedy: '', resolved: false, resolvedBy: '' }];
                             setHurdlesList(updated);
                             setLocalValues((prev) => ({ ...prev, hurdles: stringifyHurdles(updated) }));
-                            setHasChanges(true);
                             return updated.length - 1;
                           }
                           return index;
@@ -771,7 +752,6 @@ export function DealMemoDialog({ dealId, companyName, dealNarrative, onGoToDataR
                         const updated = [...hurdlesList, { hurdle: '', remedy: '', resolved: false, resolvedBy: '' }];
                         setHurdlesList(updated);
                         setLocalValues((prev) => ({ ...prev, hurdles: stringifyHurdles(updated) }));
-                        setHasChanges(true);
                       }}
                     >
                       <Plus className="h-3 w-3" /> Add hurdle / remedy
