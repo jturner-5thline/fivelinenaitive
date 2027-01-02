@@ -4,6 +4,9 @@ import {
   localDate,
   missingPnlPeriods,
   monthEndsBetween,
+  pendingPnlBatches,
+  pnlBatches,
+  pnlHistoryRange,
   planMonthEndBackfill,
   monthEndOf,
   needsAgingReport,
@@ -184,4 +187,26 @@ Deno.test("a period that was not refreshed is reported", () => {
     { period_start: "2026-11-01", period_end: "2026-11-30" },
   ]);
   assertEquals(missing.map(span), ["2026-10-01..2026-12-31"]);
+});
+
+Deno.test("weekly history covers January of the prior year through the current month, a quarter at a time", () => {
+  assertEquals(pnlHistoryRange(new Date("2027-01-02T07:21:00Z")), { from: "2026-01", through: "2027-01" });
+  assertEquals(pnlHistoryRange(new Date("2027-12-31T20:00:00Z")), { from: "2026-01", through: "2027-12" });
+  const batches = pnlBatches({ from: "2026-01", through: "2027-01" });
+  assertEquals(batches.map((b) => `${b.from}..${b.through}`), [
+    "2026-01..2026-03", "2026-04..2026-06", "2026-07..2026-09", "2026-10..2026-12", "2027-01..2027-01",
+  ]);
+  // Every month and quarter of the range, each once.
+  const covered = batches.flatMap((b) => pnlPeriodsBetween(b.from, b.through).map(span));
+  assertEquals(new Set(covered).size, 13 + 5);
+  assertEquals(covered.length, 13 + 5);
+});
+
+Deno.test("a repeat history run does only the quarters left over, newest last", () => {
+  const batches = pnlBatches({ from: "2026-01", through: "2026-09" });
+  const all = batches.flatMap((b) => pnlPeriodsBetween(b.from, b.through))
+    .map((p) => ({ period_start: p.start_date, period_end: p.end_date }));
+  assertEquals(pendingPnlBatches(batches, all), []);
+  const oneMissing = all.filter((p) => p.period_start !== "2026-02-01");
+  assertEquals(pendingPnlBatches(batches, oneMissing).map((b) => b.from), ["2026-01", "2026-07"]);
 });

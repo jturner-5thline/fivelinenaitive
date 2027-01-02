@@ -25846,6 +25846,37 @@ export type Database = {
         }
         Relationships: []
       }
+      quickbooks_bills_archive: {
+        Row: {
+          id: string
+          qb_id: string
+          realm_id: string
+          reason: string
+          removed_at: string
+          row_data: NonNullable<Json>
+          user_id: string
+        }
+        ComputedFields: never
+        Insert: {
+          id?: string
+          qb_id: string
+          realm_id: string
+          reason: string
+          removed_at?: string
+          row_data: NonNullable<Json>
+          user_id: string
+        }
+        Update: {
+          id?: string
+          qb_id?: string
+          realm_id?: string
+          reason?: string
+          removed_at?: string
+          row_data?: NonNullable<Json>
+          user_id?: string
+        }
+        Relationships: []
+      }
       quickbooks_credit_memos: {
         Row: {
           balance: number | null
@@ -25947,6 +25978,74 @@ export type Database = {
           realm_id?: string
           synced_at?: string
           user_id?: string
+        }
+        Relationships: []
+      }
+      quickbooks_deletion_runs: {
+        Row: {
+          candidate_count: number
+          candidates: NonNullable<Json>
+          created_at: string
+          dry_run: boolean
+          entity: string
+          id: string
+          live_count: number | null
+          message: string | null
+          method: string
+          realm_id: string
+          removed_count: number
+          status: string
+          user_id: string
+        }
+        ComputedFields: never
+        Insert: {
+          candidate_count?: number
+          candidates?: NonNullable<Json>
+          created_at?: string
+          dry_run: boolean
+          entity: string
+          id?: string
+          live_count?: number | null
+          message?: string | null
+          method: string
+          realm_id: string
+          removed_count?: number
+          status: string
+          user_id: string
+        }
+        Update: {
+          candidate_count?: number
+          candidates?: NonNullable<Json>
+          created_at?: string
+          dry_run?: boolean
+          entity?: string
+          id?: string
+          live_count?: number | null
+          message?: string | null
+          method?: string
+          realm_id?: string
+          removed_count?: number
+          status?: string
+          user_id?: string
+        }
+        Relationships: []
+      }
+      quickbooks_deletion_settings: {
+        Row: {
+          id: boolean
+          removal_enabled: boolean
+          updated_at: string
+        }
+        ComputedFields: never
+        Insert: {
+          id?: boolean
+          removal_enabled?: boolean
+          updated_at?: string
+        }
+        Update: {
+          id?: boolean
+          removal_enabled?: boolean
+          updated_at?: string
         }
         Relationships: []
       }
@@ -26063,6 +26162,37 @@ export type Database = {
           user_id?: string
           vendor_ref_id?: string | null
           vendor_ref_name?: string | null
+        }
+        Relationships: []
+      }
+      quickbooks_expenses_archive: {
+        Row: {
+          id: string
+          qb_id: string
+          realm_id: string
+          reason: string
+          removed_at: string
+          row_data: NonNullable<Json>
+          user_id: string
+        }
+        ComputedFields: never
+        Insert: {
+          id?: string
+          qb_id: string
+          realm_id: string
+          reason: string
+          removed_at?: string
+          row_data: NonNullable<Json>
+          user_id: string
+        }
+        Update: {
+          id?: string
+          qb_id?: string
+          realm_id?: string
+          reason?: string
+          removed_at?: string
+          row_data?: NonNullable<Json>
+          user_id?: string
         }
         Relationships: []
       }
@@ -33485,6 +33615,15 @@ export type Database = {
           _role?: Database["public"]["Enums"]["company_role"]
         }
         Returns: undefined
+      }
+      archive_deleted_quickbooks_rows: {
+        Args: {
+          p_entity: string
+          p_qb_ids: string[]
+          p_realm_id: string
+          p_reason: string
+        }
+        Returns: number
       }
       backfill_claap_recordings_from_meetings: {
         Args: Record<PropertyKey, never>

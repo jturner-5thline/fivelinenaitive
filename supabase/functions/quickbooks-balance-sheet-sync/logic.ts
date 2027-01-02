@@ -216,3 +216,47 @@ export function missingPnlPeriods(
     (p) => !stored.some((row) => row.period_start === p.start_date && row.period_end === p.end_date),
   );
 }
+
+/** The weekly history refresh: January of the prior calendar year through the current month. */
+export function pnlHistoryRange(now: Date, timeZone: string = BUSINESS_TIME_ZONE): PnlRange {
+  const through = localDate(now, timeZone).slice(0, 7);
+  return { from: `${Number(through.slice(0, 4)) - 1}-01`, through };
+}
+
+export interface PnlRange {
+  from: string;
+  through: string;
+}
+
+/** The range cut at calendar quarters, oldest first; each batch is one `pnl` from/through. */
+export function pnlBatches({ from, through }: PnlRange): PnlRange[] {
+  const batches = new Map<string, PnlRange>();
+  for (const month of pnlPeriodsBetween(from, through)) {
+    // pnlPeriodsBetween also returns quarters; their first month is already listed.
+    const key = month.start_date.slice(0, 7);
+    const quarter = `${key.slice(0, 4)}-${Math.floor((Number(key.slice(5)) - 1) / 3)}`;
+    const batch = batches.get(quarter);
+    if (!batch) batches.set(quarter, { from: key, through: key });
+    else if (key > batch.through) batch.through = key;
+  }
+  return [...batches.values()];
+}
+
+/** A scheduled history run skips a quarter refreshed within this many days. */
+export const PNL_HISTORY_MAX_AGE_DAYS = 6;
+
+/**
+ * Batches that still have a period not refreshed lately. When there are any,
+ * the newest batch runs last, so the latest stored P&L stays the current one.
+ */
+export function pendingPnlBatches(
+  batches: PnlRange[],
+  refreshed: Array<{ period_start: string | null; period_end: string | null }>,
+): PnlRange[] {
+  const pending = batches.filter(
+    (b) => missingPnlPeriods(pnlPeriodsBetween(b.from, b.through), refreshed).length > 0,
+  );
+  const newest = batches[batches.length - 1];
+  if (pending.length && pending[pending.length - 1] !== newest) pending.push(newest);
+  return pending;
+}

@@ -1,18 +1,15 @@
 import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2.49.4";
+import { fetchAllRecords, getAccessToken, qbGet, queryRunner, QB_API_BASE } from "../_shared/quickbooksApi.ts";
+import { mapBill, mapExpense, toStoredRow } from "../_shared/quickbooksRows.ts";
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
   "Access-Control-Allow-Headers": "authorization, x-client-info, apikey, content-type",
 };
 
-const QUICKBOOKS_CLIENT_ID = Deno.env.get("QUICKBOOKS_CLIENT_ID")!;
-const QUICKBOOKS_CLIENT_SECRET = Deno.env.get("QUICKBOOKS_CLIENT_SECRET")!;
 const SUPABASE_URL = Deno.env.get("SUPABASE_URL")!;
 const SUPABASE_SERVICE_ROLE_KEY = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!;
-
-const QB_TOKEN_URL = "https://oauth.platform.intuit.com/oauth2/v1/tokens/bearer";
-const QB_API_BASE = "https://quickbooks.api.intuit.com/v3/company";
 
 // All supported sync scopes
 const ALL_SCOPES = [
@@ -181,39 +178,13 @@ serve(async (req) => {
       const companyLabel = tokenData.company_name || realmId;
       console.log(`[QuickBooks Sync] Syncing company: ${companyLabel} (${realmId})`);
 
-      // Refresh token if expired
-      let accessToken = tokenData.access_token;
-      if (new Date(tokenData.expires_at) < new Date()) {
-        console.log("[QuickBooks Sync] Token expired, refreshing...");
-        const refreshResponse = await fetch(QB_TOKEN_URL, {
-          method: "POST",
-          headers: {
-            "Content-Type": "application/x-www-form-urlencoded",
-            "Authorization": `Basic ${btoa(`${QUICKBOOKS_CLIENT_ID}:${QUICKBOOKS_CLIENT_SECRET}`)}`,
-          },
-          body: new URLSearchParams({
-            grant_type: "refresh_token",
-            refresh_token: tokenData.refresh_token,
-          }),
-        });
-
-        if (!refreshResponse.ok) {
-          console.error(`[QuickBooks Sync] Token refresh failed for realm ${realmId}`);
-          allResults[companyLabel] = { _error: { synced: 0, errors: 1 } };
-          continue;
-        }
-
-        const newTokens = await refreshResponse.json();
-        accessToken = newTokens.access_token;
-
-        await supabase
-          .from("quickbooks_tokens")
-          .update({
-            access_token: newTokens.access_token,
-            refresh_token: newTokens.refresh_token || tokenData.refresh_token,
-            expires_at: new Date(Date.now() + newTokens.expires_in * 1000).toISOString(),
-          })
-          .eq("id", tokenData.id);
+      let accessToken: string;
+      try {
+        accessToken = await getAccessToken(supabase, tokenData);
+      } catch (e) {
+        console.error(`[QuickBooks Sync] Token refresh failed for realm ${realmId}`, e);
+        allResults[companyLabel] = { _error: { synced: 0, errors: 1 } };
+        continue;
       }
 
       const results: Record<string, { synced: number; errors: number }> = {};
@@ -232,36 +203,15 @@ serve(async (req) => {
 
       const syncId = syncRecord?.id;
 
-      async function fetchQBData(endpoint: string) {
-        const response = await fetch(`${QB_API_BASE}/${realmId}/${endpoint}`, {
-          headers: {
-            "Authorization": `Bearer ${accessToken}`,
-            "Accept": "application/json",
-          },
-        });
-        if (!response.ok) {
-          const error = await response.text();
-          console.error(`[QuickBooks Sync] API error for ${endpoint}:`, error);
-          throw new Error(`API error: ${response.status}`);
-        }
-        return response.json();
-      }
+      // Both retry rate limits and timeouts, and throw on anything incomplete.
+      const query = queryRunner(realmId, accessToken);
 
       async function fetchQBReport(reportName: string, params: Record<string, string> = {}) {
         const qs = new URLSearchParams(params).toString();
-        const url = `${QB_API_BASE}/${realmId}/reports/${reportName}${qs ? "?" + qs : ""}`;
-        const response = await fetch(url, {
-          headers: {
-            "Authorization": `Bearer ${accessToken}`,
-            "Accept": "application/json",
-          },
-        });
-        if (!response.ok) {
-          const error = await response.text();
-          console.error(`[QuickBooks Sync] Report API error for ${reportName}:`, error);
-          throw new Error(`Report API error: ${response.status}`);
-        }
-        return response.json();
+        const report = await qbGet(`${QB_API_BASE}/${realmId}/reports/${reportName}${qs ? "?" + qs : ""}`, accessToken);
+        // A failed read must never replace a stored figure.
+        if (!report?.Header) throw new Error(`Report API error: unreadable ${reportName} response`);
+        return report;
       }
 
       function shouldSync(scope: SyncScope): boolean {
@@ -269,7 +219,7 @@ serve(async (req) => {
         return activeScopes.includes(scope);
       }
 
-      async function syncQuery<T>(
+      async function syncQuery<T extends { Id: string }>(
         scope: SyncScope,
         qbEntity: string,
         tableName: string,
@@ -279,11 +229,11 @@ serve(async (req) => {
         if (!shouldSync(scope)) return;
         try {
           console.log(`[QuickBooks Sync] Fetching ${scope}...`);
-          const data = await fetchQBData(`query?query=SELECT * FROM ${qbEntity} MAXRESULTS 1000`);
-          const items: T[] = data.QueryResponse?.[qbEntity] || [];
+          // Every page, or nothing is written.
+          const items = await fetchAllRecords<T>(query, qbEntity);
           console.log(`[QuickBooks Sync] Got ${items.length} ${scope} records, upserting in batches...`);
           const now = new Date().toISOString();
-          const rows = items.map(item => ({ user_id: user.id, realm_id: realmId, ...mapFn(item), synced_at: now }));
+          const rows = items.map(item => toStoredRow(mapFn(item as T), user.id, realmId, now));
           let synced = 0;
           const BATCH_SIZE = 100;
           for (let i = 0; i < rows.length; i += BATCH_SIZE) {
@@ -344,22 +294,10 @@ serve(async (req) => {
         }));
 
         // ─── Expenses (Purchase) ───────────────────────────
-        await syncQuery("expenses", "Purchase", "quickbooks_expenses", (e: any) => ({
-          qb_id: e.Id, txn_date: e.TxnDate, total_amt: e.TotalAmt,
-          account_ref_id: e.AccountRef?.value, account_ref_name: e.AccountRef?.name,
-          vendor_ref_id: e.EntityRef?.value, vendor_ref_name: e.EntityRef?.name,
-          payment_type: e.PaymentType, doc_number: e.DocNumber,
-          private_note: e.PrivateNote, line_items: e.Line, metadata: e,
-        }));
+        await syncQuery("expenses", "Purchase", "quickbooks_expenses", mapExpense);
 
         // ─── Bills ─────────────────────────────────────────
-        await syncQuery("bills", "Bill", "quickbooks_bills", (b: any) => ({
-          qb_id: b.Id, vendor_ref_id: b.VendorRef?.value, vendor_ref_name: b.VendorRef?.name,
-          txn_date: b.TxnDate, due_date: b.DueDate,
-          total_amt: b.TotalAmt, balance: b.Balance,
-          doc_number: b.DocNumber, private_note: b.PrivateNote,
-          line_items: b.Line, metadata: b,
-        }));
+        await syncQuery("bills", "Bill", "quickbooks_bills", mapBill);
 
         // ─── Purchase Orders ───────────────────────────────
         await syncQuery("purchase_orders", "PurchaseOrder", "quickbooks_purchase_orders", (po: any) => ({
@@ -394,17 +332,15 @@ serve(async (req) => {
         // ─── Bank Deposits ─────────────────────────────────
         if (shouldSync("bank_deposits")) {
           try {
-            const data = await fetchQBData("query?query=SELECT * FROM Deposit MAXRESULTS 1000");
-            const items = data.QueryResponse?.Deposit || [];
+            const items = await fetchAllRecords<any>(query, "Deposit");
             const now = new Date().toISOString();
-            const rows = items.map((d: any) => ({
-              user_id: user.id, realm_id: realmId, qb_id: d.Id, txn_type: "Deposit",
+            const rows = items.map((d: any) => toStoredRow({
+              qb_id: d.Id, txn_type: "Deposit",
               txn_date: d.TxnDate, total_amt: d.TotalAmt,
               account_ref_id: d.DepositToAccountRef?.value,
               account_ref_name: d.DepositToAccountRef?.name,
               private_note: d.PrivateNote, line_items: d.Line, metadata: d,
-              synced_at: now,
-            }));
+            }, user.id, realmId, now));
             let synced = 0;
             const BATCH_SIZE = 100;
             for (let i = 0; i < rows.length; i += BATCH_SIZE) {
@@ -423,17 +359,15 @@ serve(async (req) => {
         // ─── Bank Transfers ────────────────────────────────
         if (shouldSync("bank_transfers")) {
           try {
-            const data = await fetchQBData("query?query=SELECT * FROM Transfer MAXRESULTS 1000");
-            const items = data.QueryResponse?.Transfer || [];
+            const items = await fetchAllRecords<any>(query, "Transfer");
             const now = new Date().toISOString();
-            const rows = items.map((t: any) => ({
-              user_id: user.id, realm_id: realmId, qb_id: t.Id, txn_type: "Transfer",
+            const rows = items.map((t: any) => toStoredRow({
+              qb_id: t.Id, txn_type: "Transfer",
               txn_date: t.TxnDate, total_amt: t.Amount,
               account_ref_id: t.FromAccountRef?.value,
               account_ref_name: t.FromAccountRef?.name,
               private_note: t.PrivateNote, metadata: t,
-              synced_at: now,
-            }));
+            }, user.id, realmId, now));
             let synced = 0;
             const BATCH_SIZE = 100;
             for (let i = 0; i < rows.length; i += BATCH_SIZE) {

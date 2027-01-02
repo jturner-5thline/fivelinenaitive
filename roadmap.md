@@ -1,5 +1,10 @@
 # Roadmap
 
+## QuickBooks corrections
+- [x] Weekly P&L history refresh, complete paging and deletion checks are live (backend only); 2026 P&L re-fetched; removal switched off.
+- [ ] James to approve the dry-run list of rows to remove. Parent bills (21) and Debt bills (45) exceed the safety stop, so they need an approved one-time removal.
+- [ ] Found, not changed (needs James's yes): journal entries, credit memos, deposits, transfers, purchase orders and estimates copy only on manual Sync; deletions of other record types are not detected; some screens and assistant answers read only the first 1,000 rows; finance P&L table date ranges fetch once; stored balance sheet and cash flow months are never re-fetched.
+
 ## Deal page lost work
 - [x] Deal Memo, calendar edit, starred contact and open notes no longer overwrite saved work. Mocked tests pass; no real record edited.
 - [ ] Publish so the live site gets the fix — James will publish.

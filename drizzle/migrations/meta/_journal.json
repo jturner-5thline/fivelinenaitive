@@ -1100,6 +1100,13 @@
       "when": 1798830929864,
       "tag": "0156_close_workspace_self_add",
       "breakpoints": true
+    },
+    {
+      "idx": 157,
+      "version": "7",
+      "when": 1798848633013,
+      "tag": "0157_quickbooks_deleted_records",
+      "breakpoints": true
     }
   ]
 }

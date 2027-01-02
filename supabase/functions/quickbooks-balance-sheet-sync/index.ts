@@ -2,8 +2,9 @@
 // today and for the previous month-end once that month has closed, AR and AP
 // aging as of now, year-to-date cash flow for the same two dates, and a refresh
 // of the Accrual P&L for the current month, the prior months and their quarters.
-// Runs on the managed `quickbooks-balance-sheet-daily` schedule; platform admins
-// may run it by hand. Through quickbooks-sync it only reads from QuickBooks;
+// Runs on the managed `quickbooks-balance-sheet-daily` schedule, and on the
+// weekly `quickbooks-pnl-history-weekly` one, which refreshes the P&L back to
+// January of the prior year; platform admins may run it by hand. Through quickbooks-sync it only reads from QuickBooks;
 // stored report rows are only added, while P&L snapshots are overwritten.
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2.49.4";
 import { corsHeaders } from "npm:@supabase/supabase-js@2/cors";
@@ -16,6 +17,10 @@ import {
   localDate,
   missingPnlPeriods,
   monthEndsBetween,
+  PNL_HISTORY_MAX_AGE_DAYS,
+  pendingPnlBatches,
+  pnlBatches,
+  pnlHistoryRange,
   planMonthEndBackfill,
   needsAgingReport,
   planBalanceSheetDates,
@@ -32,7 +37,9 @@ const SUPABASE_SERVICE_ROLE_KEY = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!;
 // `backfill` runs only the month-end balance sheets missing since `from`, at
 // most `max_per_realm` per realm per call; call again while `remaining` > 0.
 // `pnl` refreshes only the P&L, for the months `from` through `through`
-// (YYYY-MM) and their quarters.
+// (YYYY-MM) and their quarters. `pnl_history` does the same a quarter at a
+// time: over `from`..`through` when given, otherwise from January of the prior
+// year to the current month, skipping quarters refreshed in the last days.
 const MonthSchema = z.string().regex(/^\d{4}-(0[1-9]|1[0-2])$/);
 const BodySchema = z.object({
   dry_run: z.boolean().optional(),
@@ -44,10 +51,17 @@ const BodySchema = z.object({
     .refine((p) => p.from <= p.through, "from must not be after through")
     .refine((p) => Number(p.through.slice(0, 4)) - Number(p.from.slice(0, 4)) <= 1, "range is too long")
     .optional(),
-}).strict().refine((b) => !(b.backfill && b.pnl), "use backfill or pnl, not both");
+  pnl_history: z.object({ from: MonthSchema.optional(), through: MonthSchema.optional() }).strict()
+    .refine((p) => !p.from === !p.through, "give both from and through, or neither")
+    .refine((p) => !p.from || p.from <= p.through!, "from must not be after through")
+    .refine((p) => !p.from || Number(p.through!.slice(0, 4)) - Number(p.from.slice(0, 4)) <= 1, "range is too long")
+    .optional(),
+}).strict().refine((b) => [b.backfill, b.pnl, b.pnl_history].filter(Boolean).length <= 1, "use only one of backfill, pnl or pnl_history");
 
 const BACKFILL_DEFAULT_PER_REALM = 6;
 const BACKFILL_PAUSE_MS = 400;
+/** A history run starts no new quarter after this, to answer before the request times out. */
+const HISTORY_TIME_BUDGET_MS = 110_000;
 const pause = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
 const json = (body: unknown, status = 200) =>
@@ -70,6 +84,7 @@ Deno.serve(async (req) => {
   const dryRun = parsed.data.dry_run === true;
   const backfill = parsed.data.backfill;
   const pnl = parsed.data.pnl;
+  const history = parsed.data.pnl_history;
 
   try {
     const supabase = createClient(SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY, {
@@ -101,7 +116,27 @@ Deno.serve(async (req) => {
     const historyStart = backfill?.from ?? MONTH_END_HISTORY_START;
     const remaining = new Map<string, number>();
 
-    const planFor = async (realmId: string): Promise<Task[]> => {
+    const planFor = async (realmId: string, companyId: string | null): Promise<Task[]> => {
+      if (history) {
+        const explicit = history.from ? { from: history.from, through: history.through! } : null;
+        const range = explicit ?? pnlHistoryRange(now);
+        let batches = pnlBatches(range);
+        if (!explicit) {
+          let snapshots = supabase
+            .from("qbo_pnl_snapshots")
+            .select("period_start, period_end")
+            .eq("realm_id", realmId)
+            .eq("accounting_method", "Accrual")
+            .gte("period_start", `${range.from}-01`)
+            .gte("fetched_at", new Date(now.getTime() - PNL_HISTORY_MAX_AGE_DAYS * 86_400_000).toISOString());
+          if (companyId) snapshots = snapshots.eq("company_id", companyId);
+          const { data, error } = await snapshots;
+          if (error) throw error;
+          batches = pendingPnlBatches(batches, data ?? []);
+        }
+        return batches.map((b) => ({ report: "profit_and_loss" as const, periods: pnlPeriodsBetween(b.from, b.through) }));
+      }
+
       if (pnl) {
         return [{ report: "profit_and_loss", periods: pnlPeriodsBetween(pnl.from, pnl.through) }];
       }
@@ -220,14 +255,19 @@ Deno.serve(async (req) => {
     const realms = await Promise.all(connected.map(async (token) => {
       const entry: Record<string, unknown> = { realm_id: token.realm_id };
       try {
-        const tasks = await planFor(token.realm_id);
+        const tasks = await planFor(token.realm_id, token.company_id);
         entry.planned = tasks.map(label);
         if (backfill) entry.remaining = remaining.get(token.realm_id) ?? 0;
         if (dryRun) return entry;
 
         const stored: string[] = [];
         const failed: Array<{ report: string; error: string }> = [];
-        for (const task of tasks) {
+        for (const [index, task] of tasks.entries()) {
+          if (history && Date.now() - now.getTime() > HISTORY_TIME_BUDGET_MS) {
+            // Left for the next scheduled run, or a second call.
+            entry.deferred = tasks.slice(index).map(label);
+            break;
+          }
           const res = await fetch(`${SUPABASE_URL}/functions/v1/quickbooks-sync`, {
             method: "POST",
             headers: {
